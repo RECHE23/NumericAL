@@ -32,9 +32,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Linux builds glibc (manylinux) and musl (musllinux) wheels in jobs of their own: the six of one runner in
+        # turn took 32 to 45 minutes on x86_64 (about 7.5 each, its tests a minute), past the ceiling below.
         include:
-          - os: ubuntu-latest      # manylinux x86_64
-          - os: ubuntu-24.04-arm   # manylinux aarch64 (native)
+          - os: ubuntu-latest      # x86_64
+            libc: manylinux
+          - os: ubuntu-latest
+            libc: musllinux
+          - os: ubuntu-24.04-arm   # aarch64 (native)
+            libc: manylinux
+          - os: ubuntu-24.04-arm
+            libc: musllinux
           - os: macos-latest       # universal: x86_64 + arm64
           - os: windows-latest     # amd64
     runs-on: ${{ matrix.os }}
@@ -45,9 +53,11 @@ jobs:
         run: pipx run cibuildwheel==4.3.1 --output-dir wheelhouse
         env:
           CIBW_ARCHS_MACOS: "x86_64 arm64"
+          # The other libc's wheels skipped; empty elsewhere (an empty CIBW_BUILD would select every Python)
+          CIBW_SKIP: ${{ matrix.libc == 'manylinux' && '*musllinux*' || matrix.libc == 'musllinux' && '*manylinux*' || '' }}
       - uses: actions/upload-artifact@v7
         with:
-          name: wheels-${{ matrix.os }}
+          name: wheels-${{ matrix.os }}${{ matrix.libc && format('-{0}', matrix.libc) || '' }}
           path: wheelhouse/*.whl
 
   sdist:
