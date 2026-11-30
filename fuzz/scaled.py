@@ -2,7 +2,9 @@
 10^±150 (A random, real or complex, orders 1 to 16), and strongly non-normal triangular pencils. Every call must end
 (a watchdog ends the run with every thread's traceback past WATCHDOG seconds); then
 
-- det is NumPy's to 1e-10 wherever NumPy's is finite and not 0 (its pivots' product passed the doubles midway);
+- det is NumPy's to 1e-10 wherever NumPy's is finite and not 0 (its pivots' product passed the doubles midway), or,
+  where they differ, the exact determinant's to 1e-10 or a subnormal's last place: below the normals a
+  rounding is absolute, and NumPy's product of the pivots misses a correctly rounded 5e-324 by one;
 - the eigenvalues sum to the trace (eig's balancing swept forever near the subnormals);
 - solve, inv and lstsq have a backward error within n·1e3·ε, or within 100 times NumPy's;
 - eig(a, b)'s vectors are finite and solve the pencil where SciPy's are finite (its back substitution overflowed);
@@ -18,6 +20,7 @@ import faulthandler
 import sys
 import time
 import warnings
+from fractions import Fraction
 
 import numpy as np
 
@@ -25,7 +28,6 @@ import numerical as nm
 
 EPS = np.finfo(float).eps
 WATCHDOG = 120
-norm = np.linalg.norm
 
 
 def scaled(rng, n, cplx, spread):
@@ -34,19 +36,83 @@ def scaled(rng, n, cplx, spread):
     return (10.0 ** rng.uniform(-spread, spread, n))[:, None] * a * (10.0 ** rng.uniform(-spread, spread, n))[None, :]
 
 
+def exact_det(a):
+    """The determinant of `a`, exactly: each double times 2^1074 is an integer, so 2^1074·a is a matrix of Gaussian
+    integers, whose determinant Bareiss's elimination keeps in them (each division exact); then 2^-1074n of it, as
+    two Fractions. (mpmath's det at 300 digits answers 0 for a matrix of entries 1e-300 to 1e300: its LU takes
+    pivots that small beside the largest for zero.)"""
+    n = len(a)
+    if n == 0:
+        return Fraction(1), Fraction(0)
+    rows = [[(int(Fraction(complex(x).real) * 2**1074), int(Fraction(complex(x).imag) * 2**1074)) for x in row]
+            for row in np.asarray(a).tolist()]
+
+    def times(p, q):
+        return p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]
+
+    def over(p, q):  # exact in Bareiss's elimination
+        size = q[0] * q[0] + q[1] * q[1]
+        re, im = p[0] * q[0] + p[1] * q[1], p[1] * q[0] - p[0] * q[1]
+        assert re % size == 0 and im % size == 0
+        return re // size, im // size
+
+    sign, previous = 1, (1, 0)
+    for k in range(n - 1):
+        pivot = next((i for i in range(k, n) if rows[i][k] != (0, 0)), None)
+        if pivot is None:
+            return Fraction(0), Fraction(0)
+        if pivot != k:
+            rows[k], rows[pivot], sign = rows[pivot], rows[k], -sign
+        for i in range(k + 1, n):
+            for j in range(k + 1, n):
+                lead, cross = times(rows[k][k], rows[i][j]), times(rows[i][k], rows[k][j])
+                rows[i][j] = over((lead[0] - cross[0], lead[1] - cross[1]), previous)
+        previous = rows[k][k]
+    scale = Fraction(1, 2 ** (1074 * n))
+    return sign * rows[n - 1][n - 1][0] * scale, sign * rows[n - 1][n - 1][1] * scale
+
+
+def det_misses(a, ours):
+    """Whether `ours` misses the exact determinant of `a` by more than 1e-10 of it and the subnormals' spacing, twice
+    2^-1074 (half a place in each part)."""
+    re, im = exact_det(a)
+    off = (Fraction(ours.real) - re) ** 2 + (Fraction(ours.imag) - im) ** 2
+    return not off <= max(Fraction(1, 10**20) * (re * re + im * im), 4 * Fraction(1, 2**2148))
+
+
+def log_norm(v):
+    """The logarithm of `v`'s 2-norm (Frobenius for a matrix), its elements scaled by the largest first: a residual of
+    10^155 has a square past the doubles (np.linalg.norm answers inf), and the norms' products pass them sooner
+    (‖a‖²·‖x‖ near 10^420). Infinite for a non-finite element, -inf for zeros."""
+    v = np.abs(np.asarray(v)).ravel()
+    if not np.isfinite(v).all():
+        return np.inf
+    largest = v.max(initial=0.0)
+    return float(np.log(largest) + np.log(np.linalg.norm(v / largest))) if largest > 0 else -np.inf
+
+
 def backward(name, a, solver):
-    """The backward error of `solver`'s answer to problem `name` on `a`: infinite for an exception or a non-finite one."""
+    """The backward error of `solver`'s answer to problem `name` on `a`, from the norms' logarithms: infinite for an
+    exception or a non-finite answer."""
     try:
         if name == "solve":
             b = np.ones(len(a))
             x = np.asarray(solver(a, b))
-            return norm(a @ x - b) / (norm(a) * norm(x) + norm(b))
+            if not np.isfinite(x).all():
+                return np.inf
+            return float(np.exp(log_norm(a @ x - b) - np.logaddexp(log_norm(a) + log_norm(x), log_norm(b))))
         if name == "inv":
             x = np.asarray(solver(a))
-            return min(norm(a @ x - np.eye(len(a))), norm(x @ a - np.eye(len(a)))) / (norm(a) * norm(x))
+            if not np.isfinite(x).all():
+                return np.inf
+            residual = min(log_norm(a @ x - np.eye(len(a))), log_norm(x @ a - np.eye(len(a))))
+            return float(np.exp(residual - (log_norm(a) + log_norm(x))))
         b = np.ones(len(a))
         x = np.asarray(solver(a, b))
-        return norm(a.conj().T @ (a @ x - b)) / (norm(a) ** 2 * norm(x) + norm(a) * norm(b))
+        if not np.isfinite(x).all():
+            return np.inf
+        scale = log_norm(a) + np.logaddexp(log_norm(a) + log_norm(x), log_norm(b))  # ‖a‖²‖x‖ + ‖a‖‖b‖
+        return float(np.exp(log_norm(a.conj().T @ (a @ x - b)) - scale))
     except Exception:  # noqa: BLE001 - judged against NumPy's answer
         return np.inf
 
@@ -66,7 +132,8 @@ def scaled_checks(rng, failures, label):
     where = f"{label}: {'complex ' if cplx else ''}{n}×{n} scaled to 1e±{spread:g}"
     their_det = complex(np.linalg.det(a))
     ours_det = complex(nm.linalg.det(a))
-    if their_det != 0 and np.isfinite(their_det) and not abs(ours_det - their_det) <= 1e-10 * abs(their_det):
+    if their_det != 0 and np.isfinite(their_det) and not abs(ours_det - their_det) <= 1e-10 * abs(their_det) \
+            and det_misses(a, ours_det):
         failures.append(f"{where}: det {ours_det:.6e}, NumPy's {their_det:.6e}")
     values = np.asarray(nm.linalg.eigvals(a))
     if not abs(values.sum() - np.trace(a)) <= 1e-6 * n * np.abs(a).max():
