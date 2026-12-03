@@ -3479,12 +3479,15 @@ constexpr int array_c_contiguous {0x1};
 constexpr int array_f_contiguous {0x2};
 constexpr int array_aligned {0x100};
 
-// An operand a product reads where it lies: a Tensor's elements, or a NumPy array's (through its __array_struct__) when
-// they are row-major, contiguous, aligned, in this machine's byte order and of one of the four dtypes. `owner` (a new
-// reference: the Tensor, or the capsule, which holds the array) keeps them alive.
+// An operand a product reads where it lies: a Tensor's elements, or a NumPy array's (through its buffer or its
+// __array_struct__) when they are row-major, contiguous, aligned, in this machine's byte order and of one of the four
+// dtypes. `owner` (a new reference: the Tensor, or the capsule, which holds the array) or `buffer` (an exported buffer,
+// `buffered`) keeps them alive.
 struct borrowed_operand
 {
     PyObject*                owner {nullptr};
+    Py_buffer                buffer {};
+    bool                     buffered {false};
     std::size_t              dtype {0}; // the any_tensor index of the elements' type
     std::vector<std::size_t> shape;
     const void*              data {nullptr};
@@ -3495,7 +3498,28 @@ struct borrowed_operand
     borrowed_operand() = default;
     borrowed_operand(const borrowed_operand&) = delete;
     borrowed_operand& operator=(const borrowed_operand&) = delete;
-    ~borrowed_operand() { Py_XDECREF(owner); }
+    ~borrowed_operand()
+    {
+        if (buffered) {
+            PyBuffer_Release(&buffer);
+        }
+        Py_XDECREF(owner);
+    }
+};
+
+// An array as borrow_operand reads it, from a NumPy __array_struct__ (Index Py_intptr_t) or a buffer (Py_ssize_t).
+template <typename Index>
+struct array_view
+{
+    const void*  data {nullptr};
+    int          nd {0};
+    const Index* shape {nullptr};   // nd extents
+    const Index* strides {nullptr}; // nd byte strides
+    int          itemsize {0};
+    int          dtype {-1};            // the any_tensor index of the elements' type, -1 for one not read
+    bool         plain {false};         // aligned and in this machine's byte order
+    bool         c_contiguous {false};  // row-major with no gaps
+    bool         f_contiguous {false};  // column-major with no gaps
 };
 
 // The most elements of a strided NumPy array borrow_operand copies itself: past them the copy outweighs the converting
@@ -3503,10 +3527,12 @@ struct borrowed_operand
 // around it, where a contiguous pair took 0.7).
 constexpr std::size_t gathered_most {std::size_t {1} << 16};
 
-// The elements of `view` (aligned, in this machine's byte order, of a dtype index `dtype`) gathered in C order into
-// `out.gathered`, `out.data` pointing there; false, nothing copied, past gathered_most elements.
-inline bool gather_operand(const array_struct& view, int dtype, borrowed_operand& out)
+// The elements of `view` (plain, of a dtype it reads) gathered in C order into `out.gathered`, `out.data` pointing
+// there; false, nothing copied, past gathered_most elements.
+template <typename Index>
+bool gather_operand(const array_view<Index>& view, borrowed_operand& out)
 {
+    const int dtype {view.dtype};
     std::vector<std::size_t> shape;
     std::vector<Py_ssize_t>  strides;
     std::size_t              count {1};
@@ -3532,6 +3558,110 @@ inline bool gather_operand(const array_struct& view, int dtype, borrowed_operand
     }
     out.data = out.gathered.data();
     return true;
+}
+
+// `out` (but its owner) filled from `view` as borrow_operand reads an array: row-major, else with `columns` a
+// column-major matrix, else with `rows_apart` a matrix of rows apart, else (up to gathered_most elements) a copy in C
+// order; false, `out` holding nothing to release, for one not read.
+template <typename Index>
+bool borrow_view(const array_view<Index>& view, borrowed_operand& out, bool columns, bool rows_apart)
+{
+    if (view.dtype < 0 || view.data == nullptr || !view.plain) {
+        return false;
+    }
+    const bool rows_usable {view.c_contiguous};
+    const bool columns_usable {columns && !rows_usable && view.nd == 2 && view.f_contiguous};
+    const bool apart_usable {rows_apart && !rows_usable && !columns_usable && view.nd == 2 && view.shape[1] > 1
+                             && view.strides[1] == view.itemsize && view.strides[0] % view.itemsize == 0
+                             && view.strides[0] / view.itemsize >= view.shape[1]};
+    const bool gatherable {!rows_usable && !columns_usable && !apart_usable};
+    if (gatherable && !gather_operand(view, out)) {
+        return false;
+    }
+    out.dtype      = static_cast<std::size_t>(view.dtype);
+    out.data       = gatherable ? out.data : view.data;
+    out.transposed = columns_usable;
+    out.shape.assign(view.shape, view.shape + view.nd); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): view.nd extents
+    out.ld = view.nd != 2 ? 0
+             : apart_usable ? static_cast<std::size_t>(view.strides[0] / view.itemsize)
+             : columns_usable ? out.shape[0]
+                              : out.shape[1];
+    return true;
+}
+
+// numpy.ndarray once NumPy is imported, null before: the one type whose instances borrow_operand reads through the
+// buffer protocol. A subclass (a matrix, a masked array) and any other object read through __array_struct__ as before.
+// The type is kept (one reference, never released) from the first call that finds NumPy in sys.modules.
+inline PyObject* numpy_ndarray()
+{
+    static std::atomic<PyObject*> known {nullptr};
+    PyObject* type {known.load(std::memory_order_acquire)};
+    if (type != nullptr) {
+        return type;
+    }
+    PyObject* modules {PySys_GetObject("modules")}; // borrowed
+    PyObject* numpy {modules != nullptr && PyDict_Check(modules) != 0 ? PyDict_GetItemString(modules, "numpy") : nullptr}; // borrowed
+    PyObject* found {numpy == nullptr ? nullptr : PyObject_GetAttrString(numpy, "ndarray")};                              // new ref
+    if (found == nullptr || PyType_Check(found) == 0) {
+        PyErr_Clear();
+        Py_XDECREF(found);
+        return nullptr;
+    }
+    PyObject* expected {nullptr};
+    if (!known.compare_exchange_strong(expected, found, std::memory_order_acq_rel)) { // another thread's first
+        Py_DECREF(found);
+        return expected;
+    }
+    return found;
+}
+
+// The any_tensor index of the elements of a NumPy buffer whose format names them with no byte-order prefix, -1 for any
+// other format. NumPy writes no prefix only for elements aligned and in this machine's byte order ('=d' unaligned,
+// '>d' swapped), the conditions __array_struct__'s flags give. int64 is 'l' where a long has 8 bytes, 'q' elsewhere.
+inline int buffer_dtype(const char* format, bool integers)
+{
+    const std::string_view f {format == nullptr ? "B" : format};
+    return f == "d" ? 0 : f == "Zd" ? 1 : f == "f" ? 2 : f == "Zf" ? 3
+           : integers && (f == "q" || (f == "l" && sizeof(long) == 8)) ? static_cast<int>(int_index) // NOLINT(google-runtime-int): the C type NumPy's format names
+                                                                       : -1;
+}
+
+enum class borrowed_buffer : std::uint8_t {
+    read,     // read where it lies, `out` holding the buffer
+    not_read, // of a dtype read but too large to gather: not borrowed, as through __array_struct__
+    other,    // no buffer, or a format buffer_dtype does not name: __array_struct__ decides
+};
+
+// A NumPy array (exactly numpy.ndarray) read through the buffer protocol, as through its __array_struct__ but without
+// the capsule, the PyArrayInterface NumPy allocates for it and the attribute lookup: 39 ns against 74, M1 Pro, NumPy
+// 2.4, a 9 × 9 float64 array.
+inline borrowed_buffer borrow_buffer(PyObject* obj, borrowed_operand& out, bool columns, bool rows_apart, bool integers)
+{
+    if (PyObject_GetBuffer(obj, &out.buffer, PyBUF_RECORDS_RO) != 0) {
+        PyErr_Clear();
+        return borrowed_buffer::other;
+    }
+    out.buffered = true;
+    const int dtype {buffer_dtype(out.buffer.format, integers)};
+    if (dtype >= 0) {
+        const array_view<Py_ssize_t> described {
+            .data         = out.buffer.buf,
+            .nd           = out.buffer.ndim,
+            .shape        = out.buffer.shape,
+            .strides      = out.buffer.strides,
+            .itemsize     = static_cast<int>(out.buffer.itemsize),
+            .dtype        = dtype,
+            .plain        = true,
+            .c_contiguous = PyBuffer_IsContiguous(&out.buffer, 'C') != 0,
+            .f_contiguous = PyBuffer_IsContiguous(&out.buffer, 'F') != 0,
+        };
+        if (borrow_view(described, out, columns, rows_apart)) {
+            return borrowed_buffer::read;
+        }
+    }
+    PyBuffer_Release(&out.buffer);
+    out.buffered = false;
+    return dtype >= 0 ? borrowed_buffer::not_read : borrowed_buffer::other;
 }
 
 // Whether `obj` is read where it lies, into `out`; false (no error set) when it is not a Tensor or such an array. With
@@ -3578,44 +3708,43 @@ inline bool borrow_operand(PyObject* obj, borrowed_operand& out, bool columns = 
         out.ld         = out.shape.empty() ? 0 : out.shape.back();
         return true;
     }
+    if (Py_IS_TYPE(obj, reinterpret_cast<PyTypeObject*>(numpy_ndarray()))) {
+        const borrowed_buffer read {borrow_buffer(obj, out, columns, rows_apart, integers)};
+        if (read != borrowed_buffer::other) {
+            return read == borrowed_buffer::read;
+        }
+    }
     PyObject* capsule = PyObject_GetAttr(obj, interned_name<array_struct_name>()); // new ref
     if (capsule == nullptr) {
         PyErr_Clear();
         return false;
     }
     const auto* view {static_cast<const array_struct*>(PyCapsule_GetPointer(capsule, nullptr))};
-    constexpr int needed {array_c_contiguous | array_aligned | array_not_swapped};
-    constexpr int needed_columns {array_f_contiguous | array_aligned | array_not_swapped};
-    const bool    rows_usable {view != nullptr && view->two == 2 && view->data != nullptr && (view->flags & needed) == needed};
-    const bool    columns_usable {columns && !rows_usable && view != nullptr && view->two == 2 && view->data != nullptr && view->nd == 2
-                                  && (view->flags & needed_columns) == needed_columns};
-    constexpr int needed_gathered {array_aligned | array_not_swapped};
-    const bool    plain {view != nullptr && view->two == 2 && view->data != nullptr && (view->flags & needed_gathered) == needed_gathered};
-    const bool    apart_usable {rows_apart && !rows_usable && !columns_usable && plain && view->nd == 2 && view->shape[1] > 1
-                                && view->strides[1] == view->itemsize && view->strides[0] % view->itemsize == 0
-                                && view->strides[0] / view->itemsize >= view->shape[1]};
-    const bool    gatherable {!rows_usable && !columns_usable && !apart_usable && plain};
-    const bool    usable {rows_usable || columns_usable || apart_usable || gatherable};
     if (view == nullptr) {
         PyErr_Clear();
-    }
-    const char kind {usable ? view->typekind : '\0'};
-    const int  size {usable ? view->itemsize : 0};
-    const int  dtype {kind == 'f' && size == 8 ? 0 : kind == 'c' && size == 16 ? 1 : kind == 'f' && size == 4 ? 2 : kind == 'c' && size == 8 ? 3
-                      : integers && kind == 'i' && size == 8 ? static_cast<int>(int_index) : -1};
-    if (dtype < 0 || (gatherable && !gather_operand(*view, dtype, out))) {
         Py_DECREF(capsule);
         return false;
     }
-    out.owner      = capsule;
-    out.dtype      = static_cast<std::size_t>(dtype);
-    out.data       = gatherable ? out.data : view->data;
-    out.transposed = columns_usable;
-    out.shape.assign(view->shape, view->shape + view->nd); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): view->nd extents
-    out.ld = view->nd != 2 ? 0
-             : apart_usable ? static_cast<std::size_t>(view->strides[0] / view->itemsize)
-             : columns_usable ? out.shape[0]
-                              : out.shape[1];
+    const char    kind {view->typekind};
+    const int     size {view->itemsize};
+    constexpr int needed_plain {array_aligned | array_not_swapped};
+    const array_view<Py_intptr_t> described {
+        .data         = view->two == 2 ? view->data : nullptr,
+        .nd           = view->nd,
+        .shape        = view->shape,
+        .strides      = view->strides,
+        .itemsize     = size,
+        .dtype        = kind == 'f' && size == 8 ? 0 : kind == 'c' && size == 16 ? 1 : kind == 'f' && size == 4 ? 2 : kind == 'c' && size == 8 ? 3
+                        : integers && kind == 'i' && size == 8 ? static_cast<int>(int_index) : -1,
+        .plain        = (view->flags & needed_plain) == needed_plain,
+        .c_contiguous = (view->flags & array_c_contiguous) != 0,
+        .f_contiguous = (view->flags & array_f_contiguous) != 0,
+    };
+    if (!borrow_view(described, out, columns, rows_apart)) {
+        Py_DECREF(capsule);
+        return false;
+    }
+    out.owner = capsule;
     return true;
 }
 

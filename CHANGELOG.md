@@ -8,6 +8,16 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **A NumPy array is read through its buffer**: the functions that read an array where it lies (`+ - * /`, the
+  comparisons, `matmul`, `einsum`, the reductions, the element functions, the transforms, `vector_norm`) take a
+  `numpy.ndarray`'s elements by the buffer protocol, which Python 3.11's limited API opened, rather than its
+  `__array_struct__` capsule: 39 ns an operand where the capsule, its attribute lookup and the structure NumPy
+  allocates for it took 74 (M1 Pro, NumPy 2.4). `add` of two 9 × 9 float64 arrays 656 → 585 ns with a lighter check
+  of their types (NumPy 285). A subclass (a matrix, a masked array) is read through `__array_struct__` as before. The
+  same bits.
+
 ## 2026.12.2 — 2026-12-03
 
 2026.12.1 was tagged but never published: its 32-bit Windows wheel failed two tests of the same kind, which compared a

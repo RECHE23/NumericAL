@@ -12,6 +12,71 @@ except ImportError:  # pragma: no cover - the CI images install NumPy
     np = None
 
 
+if np is not None:
+    class _Subclass(np.ndarray):
+        """An ndarray subclass: read through __array_struct__, where an ndarray itself is read through its buffer."""
+
+
+@unittest.skipIf(np is None, "NumPy is not installed")
+class BufferAndArrayStruct(unittest.TestCase):
+    """An ndarray is read through the buffer protocol, any other array (a subclass) through __array_struct__: the two
+    readings give one answer, to the bit, whatever the layout, dtype and reader, and the buffer is released."""
+
+    def arrays(self):
+        rng = np.random.default_rng(8)
+        base = rng.standard_normal((6, 8))
+        unaligned = np.zeros(6 * 8 * 8 + 1, np.uint8)[1:].view(np.float64).reshape(6, 8)
+        unaligned[...] = base
+        layouts = {"C": base, "Fortran": base.T, "rows apart": base[::2], "columns apart": base[:, ::2],
+                   "reversed": base[::-1, ::-1], "0-d": np.array(2.5), "empty": np.zeros((0, 3)),
+                   "swapped": base.astype(">f8"), "unaligned": unaligned, "longdouble": base.astype(np.longdouble)}
+        yield from layouts.items()
+        for dtype in (np.complex128, np.float32, np.complex64, np.int64, np.int32, np.bool_):
+            kind = np.dtype(dtype).kind
+            values = base * 3 if kind in "iub" else base + 1j * base[::-1] if kind == "c" else base
+            yield np.dtype(dtype).name, values.astype(dtype)
+
+    @staticmethod
+    def answers(x):
+        readers = {
+            "add": lambda v: numerical.add(v, v), "less": lambda v: numerical.less(v, 0.5),
+            "sum": numerical.sum, "exp": numerical.exp, "norm": numerical.linalg.vector_norm,
+            "matmul": lambda v: numerical.matmul(v, v.T) if v.ndim == 2 else None,
+            "einsum": lambda v: numerical.einsum("ij->i", v) if v.ndim == 2 else None,
+            "fft": lambda v: numerical.fft.fft(v) if v.ndim >= 1 and v.shape[-1] else None,
+        }
+        out = {}
+        for name, read in readers.items():
+            try:
+                answer = read(x)
+            except Exception as caught:  # the same refusal for both readings
+                answer = (type(caught), str(caught))
+            out[name] = answer if answer is None or isinstance(answer, tuple) else np.asarray(answer)
+        return out
+
+    def test_an_ndarray_and_a_subclass_of_it_give_one_answer(self):
+        for name, x in self.arrays():
+            with self.subTest(layout=name):
+                plain, sub = self.answers(x), self.answers(x.view(_Subclass))
+                for reader, want in sub.items():
+                    got = plain[reader]
+                    if isinstance(want, np.ndarray):
+                        self.assertIsInstance(got, np.ndarray, reader)
+                        self.assertEqual((got.dtype, got.shape), (want.dtype, want.shape), reader)
+                        self.assertEqual(got.tobytes(), want.tobytes(), reader)
+                    else:
+                        self.assertEqual(got, want, reader)
+
+    def test_the_buffer_is_released(self):
+        import sys
+        x = np.random.default_rng(9).standard_normal((9, 9))
+        before = sys.getrefcount(x)
+        for _ in range(1000):
+            numerical.add(x, x)
+            numerical.matmul(x, x)
+        self.assertEqual(sys.getrefcount(x), before)  # an exported buffer holds a reference to its array
+
+
 @unittest.skipIf(np is None, "NumPy is not installed")
 class BorrowedOperands(unittest.TestCase):
     def setUp(self):
