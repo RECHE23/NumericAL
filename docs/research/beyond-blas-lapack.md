@@ -196,6 +196,28 @@ aux noyaux réels :
 - **Lecture réaliste.** Avec 48 multiplications contre 49 pour Strassen sur deux niveaux, le gain se perd dans les
   additions pour n ≤ 10⁴. C'est un terrain d'expérimentation, utile surtout si un générateur de code (§2.3) rend
   l'essai peu coûteux.
+- **L'exposant 9/4 (lu le 3 décembre 2026).** Il n'apporte rien d'exploitable ; Strassen (§3.1) reste la seule
+  piste « moins de flops » réaliste.
+  - **Borne supérieure.** Une
+    [prépublication d'OpenAI du 2 octobre 2026](https://github.com/openai/math/blob/main/preprints/Matrix-Multiplication-Nine-Fourths-October-2-2026/paper.pdf)
+    montre ω ≤ 9/4 sur ℂ ;
+    [Amanov, van den Berg et Zuiddam](https://arxiv.org/abs/2610.30054) étendent la borne à tout corps.
+    La preuve passe par le spectre asymptotique de Strassen et un point fixe de Schauder–Tychonoff : elle établit
+    l'existence d'une décomposition de rang < u^(9/4+δ) à une taille u, sans dire laquelle, et ne précise
+    « aucune taille finie compétitive ».
+  - **Borne inférieure.** La
+    [prépublication du 24 novembre 2026](https://github.com/openai/math/blob/main/preprints/The-matrix-multiplication-exponent-is-nine-fourths-November-24-2026/paper.pdf)
+    affirme qu'il faut au moins ⌈n^(9/4)/2⌉ multiplications ou divisions pour tout n ≥ 2, d'où ω = 9/4 sur tout
+    corps. Elle fait 111 pages, n'est pas relue par des pairs et n'est formalisée en Lean que pour les circuits
+    sans division. Aux petites tailles, elle demande au moins 5, 12 et 23 produits pour 2×2, 3×3 et 4×4, contre 7, 23
+    et 48 connus : rien ne change en pratique, mais ω = 2 serait exclu.
+  - **Algorithme explicite.** [Shpilka (ECCC TR26-281)](https://eccc.weizmann.ac.il/report/2026/281/) est le seul à
+    en donner un : exact, d'exposant < 9/4 + ε, sur une matrice de base de taille 2^((1/ε)^O(1)), sans constante,
+    nombre de produits concret ni analyse de stabilité. Passer sous Strassen (2,807) demande déjà ε ≈ 0,5.
+  - **Incompatible avec la discipline.** Ses briques sont l'évaluation-interpolation des polynômes (Vandermonde),
+    des projections de Fourier sur des racines de l'unité et l'interpolation de Bini sur des dégénérescences de degré
+    (M−1)². Elles perdent des chiffres à chaque niveau en virgule flottante, ce que ni le contrat **B** ni le
+    contrat **O** n'admettent.
 
 ### 3.3 Produits structurés : AAᵀ et SYRK
 
