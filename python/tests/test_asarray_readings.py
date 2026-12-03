@@ -13,6 +13,12 @@ except ImportError:  # pragma: no cover - the CI images install NumPy
     np = None
 
 
+def _ours(dtype):
+    """NumPy's default integer (intp, int32 on a 32-bit Python) as NumericAL's one integer dtype, int64; any other
+    dtype as itself."""
+    return np.dtype(np.int64) if np.dtype(dtype) == np.dtype(np.intp) else np.dtype(dtype)
+
+
 class WithArray:
     def __array__(self, dtype=None, copy=None):
         return np.arange(3.0)
@@ -22,7 +28,7 @@ class WithArray:
 class AsarrayReadings(unittest.TestCase):
     def assert_numpys(self, source, dtype=None):
         got, want = numerical.asarray(source), np.asarray(source)
-        self.assertEqual((got.shape, got.dtype, got.tolist()), (want.shape, dtype or str(want.dtype), want.tolist()))
+        self.assertEqual((got.shape, got.dtype, got.tolist()), (want.shape, dtype or str(_ours(want.dtype)), want.tolist()))
 
     def test_ranges_buffers_and_array_holders(self):
         for source in (range(3), range(0), range(1, 10, 3), array.array("d", [0.0, 1.0]), array.array("f", [0.5]),
@@ -52,7 +58,7 @@ class NanReductionsOfNumpyBools(unittest.TestCase):
                     got = getattr(numerical, name)(b, axis=axis)
                     want = getattr(np, name)(b, axis=axis)
                     self.assertEqual((np.asarray(got).tolist(), str(np.asarray(got).dtype)),
-                                     (np.asarray(want).tolist(), str(np.asarray(want).dtype)))
+                                     (np.asarray(want).tolist(), str(_ours(np.asarray(want).dtype))))
 
 
 class RankZeroAsAFloat(unittest.TestCase):

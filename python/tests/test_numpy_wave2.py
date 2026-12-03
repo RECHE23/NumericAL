@@ -15,6 +15,12 @@ except ImportError:
     np = None
 
 
+def _ours(dtype):
+    """NumPy's default integer (intp, int32 on a 32-bit Python) as NumericAL's one integer dtype, int64; any other
+    dtype as itself."""
+    return np.dtype(np.int64) if np.dtype(dtype) == np.dtype(np.intp) else np.dtype(dtype)
+
+
 class CubeRoot(unittest.TestCase):
     @staticmethod
     def within(root, x, single):
@@ -57,7 +63,7 @@ class NumpyWave2(unittest.TestCase):
     def same(self, got, expected, ulps=0):
         got, expected = np.asarray(got), np.asarray(expected)
         self.assertEqual(got.shape, expected.shape)
-        self.assertEqual(got.dtype, expected.dtype)
+        self.assertEqual(got.dtype, _ours(expected.dtype))
         if ulps:
             np.testing.assert_array_max_ulp(got, expected, maxulp=ulps)
         else:

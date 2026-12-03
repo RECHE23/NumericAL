@@ -306,7 +306,9 @@ class TestViews(unittest.TestCase):
                     numerical.set_num_threads(previous)
 
     def test_bool_and_int64_views(self):
-        x = np.arange(960).reshape(6, 8, 20)  # past the elements a slice copies at once
+        # past the elements a slice copies at once; int64 as ours, where NumPy's default (intp) is int32 on a 32-bit
+        # Python and its prod along an axis wraps
+        x = np.arange(960, dtype=np.int64).reshape(6, 8, 20)
         for source in (x, x % 3 == 0):
             t = numerical.asarray(source)
             for name, permute, expected in _VIEWS:
