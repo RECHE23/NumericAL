@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.0 — 2026-12-03
+
 ### Breaking
 
 - **`arange` and `full` of integers are int64**, as NumPy's: `arange(5)`, `arange(1, 7, 2)` (every bound and the step
