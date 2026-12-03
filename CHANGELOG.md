@@ -8,6 +8,17 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+2026.12.0 was tagged but never published: its 32-bit Windows wheel failed 35 tests, which compared NumPy's default
+integer (`intp`, int32 there) with NumericAL's (int64 everywhere). This release carries all of it.
+
+### Development
+- **The tests compare NumPy's default integer as ours on a 32-bit Python**: where a dtype is compared, NumPy's `intp` is
+  read as int64, and an integer oracle computed by NumPy is made in int64 (NumPy's `prod` of an int32 `arange` wrapped
+  where ours did not). Nothing changes on a 64-bit Python.
+- **The Linux wheels are built in a job per libc** (manylinux and musllinux side by side): the six wheels of one
+  runner were built in turn, up to 45 minutes, and the 2026.11.24 job was cancelled at its ceiling; now 12 to 22
+  minutes each.
+
 ## 2026.12.0 — 2026-12-03
 
 ### Breaking
