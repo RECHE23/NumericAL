@@ -8,6 +8,10 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+2026.12.1 was tagged but never published: its 32-bit Windows wheel failed two tests of the same kind, which compared a
+shape converted by NumPy (its `intp`, int32 there) with NumPy's read as int64. This release carries all of 2026.12.0
+and 2026.12.1.
+
 ## 2026.12.1 — 2026-12-03
 
 2026.12.0 was tagged but never published: its 32-bit Windows wheel failed 35 tests, which compared NumPy's default
