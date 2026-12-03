@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.1 — 2026-12-03
+
 2026.12.0 was tagged but never published: its 32-bit Windows wheel failed 35 tests, which compared NumPy's default
 integer (`intp`, int32 there) with NumericAL's (int64 everywhere). This release carries all of it.
 
