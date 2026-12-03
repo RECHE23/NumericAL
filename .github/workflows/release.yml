@@ -4,7 +4,8 @@ name: Release
 # Publishing uses PyPI Trusted Publishing (OIDC) — no API token is stored.
 # One-time PyPI setup (Trusted Publisher) is documented in RELEASING.md.
 # Every week, and by hand, the same wheels are built and tested without publishing (publish and github-release take a
-# tag only): the 32-bit Windows and musllinux wheels, which no push builds, met their first test at a tag otherwise.
+# tag only). Every push builds and tests the cp311 wheels of Linux (both libcs, both architectures), 32-bit Windows
+# and Intel macOS (ci.yml's wheels job); the free-threaded cp314t and cp315t wheels meet their tests here only.
 on:
   push:
     tags: ["v*"]
