@@ -8672,7 +8672,10 @@ def _borrowed_arithmetic(op, x1, x2):
             raise _ShapeError(*caught.args) from None
         if fast is not NotImplemented or (kind1 is Tensor and kind2 is Tensor):
             return fast
-    if (kind1 is Tensor and kind2 is Tensor) or not (_array_like(x1) or _array_like(x2)):
+    # _ARRAY_LIKE_TYPES read here first: an array's type is known after its first call, and _array_like's call cost
+    # a small add of two NumPy arrays 2 x 30 ns.
+    if (kind1 is Tensor and kind2 is Tensor) or not (_ARRAY_LIKE_TYPES.get(kind1) or _ARRAY_LIKE_TYPES.get(kind2)
+                                                     or _array_like(x1) or _array_like(x2)):
         return NotImplemented
     if not _numpy_loops_measured and op in "*/":
         _numpy_loops()
