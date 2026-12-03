@@ -15,7 +15,8 @@ except ImportError:
 
 def _ours(dtype):
     """NumPy's default integer (intp, int32 on a 32-bit Python) as NumericAL's one integer dtype, int64; any other
-    dtype as itself."""
+    dtype as itself. Taken on both sides: a value NumPy converts itself (a shape, a tuple) is intp there too, while a
+    Tensor's integers are int64 everywhere."""
     return np.dtype(np.int64) if np.dtype(dtype) == np.dtype(np.intp) else np.dtype(dtype)
 
 
@@ -60,7 +61,7 @@ class AgainstNumPy(unittest.TestCase):
             with self.subTest(name=name):
                 want = np.asarray(call(np))
                 got = np.asarray(call(numerical))
-                self.assertEqual((got.dtype, got.shape), (_ours(want.dtype), want.shape))
+                self.assertEqual((_ours(got.dtype), got.shape), (_ours(want.dtype), want.shape))
                 np.testing.assert_array_equal(got, want)
 
     def test_methods(self):
@@ -85,7 +86,7 @@ class AgainstNumPy(unittest.TestCase):
             with self.subTest(name=name):
                 want = np.asarray(call(a))
                 got = np.asarray(call(t))
-                self.assertEqual((got.dtype, got.shape), (_ours(want.dtype), want.shape))
+                self.assertEqual((_ours(got.dtype), got.shape), (_ours(want.dtype), want.shape))
                 np.testing.assert_array_equal(got, want)
 
     def test_out_and_order_refused(self):

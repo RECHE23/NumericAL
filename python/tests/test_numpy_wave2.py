@@ -17,7 +17,8 @@ except ImportError:
 
 def _ours(dtype):
     """NumPy's default integer (intp, int32 on a 32-bit Python) as NumericAL's one integer dtype, int64; any other
-    dtype as itself."""
+    dtype as itself. Taken on both sides: a value NumPy converts itself (a shape, a tuple) is intp there too, while a
+    Tensor's integers are int64 everywhere."""
     return np.dtype(np.int64) if np.dtype(dtype) == np.dtype(np.intp) else np.dtype(dtype)
 
 
@@ -63,7 +64,7 @@ class NumpyWave2(unittest.TestCase):
     def same(self, got, expected, ulps=0):
         got, expected = np.asarray(got), np.asarray(expected)
         self.assertEqual(got.shape, expected.shape)
-        self.assertEqual(got.dtype, _ours(expected.dtype))
+        self.assertEqual(_ours(got.dtype), _ours(expected.dtype))
         if ulps:
             np.testing.assert_array_max_ulp(got, expected, maxulp=ulps)
         else:
