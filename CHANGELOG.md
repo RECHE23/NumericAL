@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.3 — 2026-12-04
+
 ### Changed
 
 - **A NumPy array is read through its buffer**: the functions that read an array where it lies (`+ - * /`, the
