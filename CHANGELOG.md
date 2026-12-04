@@ -17,10 +17,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   allocates for it took 74 (M1 Pro, NumPy 2.4). `add` of two 9 × 9 float64 arrays 656 → 585 ns with a lighter check
   of their types (NumPy 285). A subclass (a matrix, a masked array) is read through `__array_struct__` as before. The
   same bits.
-- **A Tensor's `+ - * /` are methods in C**: two Tensors of one dtype, or a Tensor and a Python float or int, are
-  computed without the Python method's frame and argument tuple, which took a third of the time; any other operand
-  goes to the Python method as before. Of 9 × 9 float64 Tensors (M1 Pro): `t + t` 370 → 225 ns (NumPy's `a + a` 285),
-  `t * 2.0` 441 → 274, `2.0 - t` 400 → 281, `t / t` 342 → 225. The same answers and errors.
+- **A Tensor's `+ - * /` and comparisons are methods in C**: two Tensors of one dtype, or a Tensor and a Python
+  float or int, are computed without the Python method's frame and argument tuple, which took a third of the time;
+  any other operand goes to the Python method as before. Of 9 × 9 float64 Tensors (M1 Pro): `t + t` 370 → 225 ns
+  (NumPy's `a + a` 285), `t * 2.0` 441 → 274, `2.0 - t` 400 → 281, `t / t` 342 → 225, `t < t` 307 → 190 (NumPy
+  285), `t > 0.5` 376 → 294 (NumPy 430). The same answers and errors.
 
 ## 2026.12.2 — 2026-12-03
 

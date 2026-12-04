@@ -240,13 +240,18 @@ class FastOperators(unittest.TestCase):
 
 
 class OperatorsInC(unittest.TestCase):
-    """Tensor's + - * / and their reflections are methods in C (numerical._numerical._fast_operators) that keep the
-    Python methods (numerical._arithmetic's) for all but their short path: for every operand, the Python method's
-    answer, to the bit, or its exception."""
+    """Tensor's + - * /, their reflections and its comparisons are methods in C (numerical._numerical._fast_operators)
+    that keep the Python methods (numerical._arithmetic's and _comparison's) for all but their short path: for every
+    operand, the Python method's answer, to the bit, or its exception."""
 
     METHODS = {"__add__": ("+", False), "__radd__": ("+", True), "__sub__": ("-", False), "__rsub__": ("-", True),
                "__mul__": ("*", False), "__rmul__": ("*", True), "__truediv__": ("/", False),
-               "__rtruediv__": ("/", True)}
+               "__rtruediv__": ("/", True), "__lt__": ("<", None), "__le__": ("<=", None), "__eq__": ("==", None),
+               "__ne__": ("!=", None), "__gt__": (">", None), "__ge__": (">=", None)}
+
+    @staticmethod
+    def python_method(op, reflected):
+        return numerical._comparison(op) if reflected is None else numerical._arithmetic(op, reflected=reflected)
 
     @staticmethod
     def outcome(call):
@@ -272,7 +277,7 @@ class OperatorsInC(unittest.TestCase):
     def test_each_method_gives_the_python_methods_answer(self):
         tensors, others = self.operands()
         for name, (op, reflected) in self.METHODS.items():
-            python_method = numerical._arithmetic(op, reflected=reflected)
+            python_method = self.python_method(op, reflected)
             self.assertNotEqual(type(numerical.Tensor.__dict__[name]).__name__, "function", name)
             for self_operand in tensors:
                 for other in tensors + others:
@@ -285,12 +290,14 @@ class OperatorsInC(unittest.TestCase):
     def test_the_operators_take_the_c_methods(self):
         t, u = numerical.asarray([1.0, 2.0]), numerical.asarray([3.0, 5.0])
         for op, want in ((t + u, [4.0, 7.0]), (t - u, [-2.0, -3.0]), (t * u, [3.0, 10.0]), (t / u, [1 / 3, 0.4]),
-                         (2.0 - t, [1.0, 0.0]), (2 / u, [2 / 3, 0.4]), (3 * t, [3.0, 6.0]), (1 + t, [2.0, 3.0])):
+                         (2.0 - t, [1.0, 0.0]), (2 / u, [2 / 3, 0.4]), (3 * t, [3.0, 6.0]), (1 + t, [2.0, 3.0]),
+                         (t < u, [True, True]), (t >= 2, [False, True]), (t == 1.0, [True, False]),
+                         (2 > t, [True, False]), (t != u, [True, True])):
             self.assertEqual(op.tolist(), want)
         with self.assertRaises(TypeError):
             numerical.Tensor.__add__(t)  # one operand: the Python method's error
         with self.assertRaises(RuntimeError):
-            numerical._numerical._fast_operators(numerical.Tensor, {name: numerical._arithmetic("+") for name in self.METHODS})
+            numerical._numerical._fast_operators(numerical.Tensor, {name: numerical._comparison("<") for name in self.METHODS})
 
 
 if __name__ == "__main__":

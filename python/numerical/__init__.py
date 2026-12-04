@@ -3890,10 +3890,12 @@ Tensor.__mul__ = _arithmetic("*")
 Tensor.__rmul__ = _arithmetic("*", reflected=True)
 Tensor.__truediv__ = _arithmetic("/")
 Tensor.__rtruediv__ = _arithmetic("/", reflected=True)
-# + - * / and their reflections as methods in C: two Tensors, or a Tensor and a Python float or int, go to
-# _fast_binary without the Python method's frame (a third of t + t of 81 doubles); anything else to the methods above.
+# + - * /, their reflections and the comparisons as methods in C: two Tensors, or a Tensor and a Python float or int, go
+# to _fast_binary or _fast_compare without the Python method's frame (a third of t + t of 81 doubles); anything else to
+# the Python methods (above, and _comparison's).
 _numerical._fast_operators(Tensor, {name: Tensor.__dict__[name] for name in (
-    "__add__", "__radd__", "__sub__", "__rsub__", "__mul__", "__rmul__", "__truediv__", "__rtruediv__")})
+    "__add__", "__radd__", "__sub__", "__rsub__", "__mul__", "__rmul__", "__truediv__", "__rtruediv__", "__lt__",
+    "__le__", "__eq__", "__ne__", "__gt__", "__ge__")})
 Tensor.__pow__ = _arithmetic("^")
 Tensor.__rpow__ = _arithmetic("^", reflected=True)
 Tensor.__floordiv__ = _arithmetic("|")
