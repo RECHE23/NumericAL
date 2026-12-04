@@ -1603,6 +1603,14 @@ inline numerical::detail::numpy_loops& numpy_loops_beside()
     return loops;
 }
 
+// Whether numerical._numpy_loops has measured NumPy's loops (set_numpy_loops called): the Tensor operators in C take a
+// product or a quotient only once it has, as the Python ones measure first.
+inline std::atomic<bool>& numpy_loops_measured()
+{
+    static std::atomic<bool> measured {false};
+    return measured;
+}
+
 // _set_numpy_loops(products, scalar_products, quotients, reductions, late_reductions): which of NumPy's complex loops
 // fuse, as measured.
 inline void set_numpy_loops(bool products, bool scalar_products, bool quotients, bool reductions, bool late_reductions)
@@ -1612,6 +1620,7 @@ inline void set_numpy_loops(bool products, bool scalar_products, bool quotients,
                                                            .quotients       = quotients,
                                                            .reductions      = reductions,
                                                            .late_reductions = late_reductions};
+    numpy_loops_measured().store(true, std::memory_order_release);
 }
 
 // NumPy's prod and cumprod: a real type's in order, the library's (IEEE's products); a complex type's each product as
@@ -3804,6 +3813,10 @@ PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args); // in elem
 // _fast_binary(op, x, y) -> Tensor or NotImplemented: x op y of two Tensors of one dtype, or of a float or complex Tensor
 // and a weak Python float or int, as _binary computes them (binary_on).
 PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
+
+// _fast_operators(Tensor, fallbacks): Tensor's + - * / and their reflections as methods in C, fallbacks the Python
+// methods (numerical._arithmetic's) they call for anything but _fast_binary's operands.
+PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
 
 // _fast_compare(op, x, y) -> bool Tensor or NotImplemented: _compare of a Tensor and a Tensor of its dtype or, of a float
 // or complex one, a weak Python float or int.

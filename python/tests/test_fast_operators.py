@@ -239,5 +239,59 @@ class FastOperators(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(ints < 2**70), [True, True])
 
 
+class OperatorsInC(unittest.TestCase):
+    """Tensor's + - * / and their reflections are methods in C (numerical._numerical._fast_operators) that keep the
+    Python methods (numerical._arithmetic's) for all but their short path: for every operand, the Python method's
+    answer, to the bit, or its exception."""
+
+    METHODS = {"__add__": ("+", False), "__radd__": ("+", True), "__sub__": ("-", False), "__rsub__": ("-", True),
+               "__mul__": ("*", False), "__rmul__": ("*", True), "__truediv__": ("/", False),
+               "__rtruediv__": ("/", True)}
+
+    @staticmethod
+    def outcome(call):
+        try:
+            answer = call()
+        except Exception as caught:
+            return type(caught), str(caught)
+        if isinstance(answer, numerical.Tensor):
+            return answer.dtype, answer.shape, answer.tobytes()
+        return answer
+
+    def operands(self):
+        tensors = [numerical.asarray([[1.5, -2.0, 0.0], [3.0, 0.25, -0.0]]), numerical.asarray([2.0, -1.0, 0.5]),
+                   numerical.asarray([[1 + 2j, -3j, 0.5]]), numerical.asarray([1.5, 2.5, -0.5], "float32"),
+                   numerical.asarray([1j, 2.0, -1.0], "complex64"), numerical.asarray([[3, -4, 0]]),
+                   numerical.asarray([True, False, True]), numerical.asarray(2.5), numerical.zeros((0, 3)),
+                   numerical.ones(4)]
+        others = [2.0, 3, -0.0, 0, 2 ** 70, 1e308, float("nan"), True, 1 + 2j, [1.0, 2.0, 3.0], (1, 2, 3), "x", None]
+        if np is not None:
+            others += [np.float64(2.0), np.arange(3.0), np.ones((2, 3), np.float32), np.int64(4)]
+        return tensors, others
+
+    def test_each_method_gives_the_python_methods_answer(self):
+        tensors, others = self.operands()
+        for name, (op, reflected) in self.METHODS.items():
+            python_method = numerical._arithmetic(op, reflected=reflected)
+            self.assertNotEqual(type(numerical.Tensor.__dict__[name]).__name__, "function", name)
+            for self_operand in tensors:
+                for other in tensors + others:
+                    with self.subTest(method=name, operand=(self_operand.dtype, self_operand.shape), other=repr(other)[:40]):
+                        got = self.outcome(lambda: getattr(self_operand, name)(other))
+                        want = self.outcome(lambda: python_method(self_operand, other))
+                        self.assertEqual(got, want)
+                        self.assertEqual(self.outcome(lambda: getattr(self_operand, name)(other=other)), want)
+
+    def test_the_operators_take_the_c_methods(self):
+        t, u = numerical.asarray([1.0, 2.0]), numerical.asarray([3.0, 5.0])
+        for op, want in ((t + u, [4.0, 7.0]), (t - u, [-2.0, -3.0]), (t * u, [3.0, 10.0]), (t / u, [1 / 3, 0.4]),
+                         (2.0 - t, [1.0, 0.0]), (2 / u, [2 / 3, 0.4]), (3 * t, [3.0, 6.0]), (1 + t, [2.0, 3.0])):
+            self.assertEqual(op.tolist(), want)
+        with self.assertRaises(TypeError):
+            numerical.Tensor.__add__(t)  # one operand: the Python method's error
+        with self.assertRaises(RuntimeError):
+            numerical._numerical._fast_operators(numerical.Tensor, {name: numerical._arithmetic("+") for name in self.METHODS})
+
+
 if __name__ == "__main__":
     unittest.main()

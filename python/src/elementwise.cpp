@@ -3248,18 +3248,11 @@ PyObject* module_borrowed_where(PyObject* /*self*/, PyObject* args)
 // computes them after the operator read the number through asarray. NotImplemented for anything else (two dtypes, a
 // bool Tensor, an int64 Tensor beside a number, an int no double holds), which the operator then reads as before. Of a
 // Tensor of 16 doubles, t * 2.0 took 1.0 µs, most of it asarray, and t + t 0.48, half of it the operator's checks.
-PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args)
+namespace {
+
+// _fast_binary's x op y, op one of + - * / ^ | %.
+PyObject* fast_binary(char op, PyObject* x, PyObject* y)
 {
-    const char* op = nullptr;
-    PyObject*   x  = nullptr;
-    PyObject*   y  = nullptr;
-    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
-        return nullptr;
-    }
-    const std::string_view name {op};
-    if (name.size() != 1 || std::string_view {"+-*/^|%"}.find(name[0]) == std::string_view::npos) {
-        return Py_NewRef(Py_NotImplemented);
-    }
     auto* const       type {reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())};
     const auto        held {[type](PyObject* obj) -> const any_tensor* {
         return PyObject_TypeCheck(obj, type) != 0 ? reinterpret_cast<sb::wrapper<any_tensor>*>(obj)->held : nullptr;
@@ -3276,17 +3269,168 @@ PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args)
     }
     try {
         if (pair) {
-            return visit_arithmetic([&](const auto& p) { return binary_on(name[0], p, std::get<std::decay_t<decltype(p)>>(*b)); }, *a);
+            return visit_arithmetic([&](const auto& p) { return binary_on(op, p, std::get<std::decay_t<decltype(p)>>(*b)); }, *a);
         }
         return visit_numeric([&](const auto& tensor) {
             using T = element_of_t<std::decay_t<decltype(tensor)>>;
             const numerical::tensor<T> number {{}, numerical::buffer<T> {static_cast<T>(value)}};
-            return x_number ? binary_on(name[0], number, tensor) : binary_on(name[0], tensor, number);
+            return x_number ? binary_on(op, number, tensor) : binary_on(op, tensor, number);
         }, *t);
     }
     catch (...) {
         return set_cpp_error();
     }
+}
+
+// The Python methods (numerical._arithmetic's) the operators below leave all but their fast path to, set once by
+// _fast_operators and never released: __add__, __radd__, __sub__, __rsub__, __mul__, __rmul__, __truediv__,
+// __rtruediv__.
+std::array<std::atomic<PyObject*>, 8> operator_fallbacks {};
+
+// Whether numerical._numpy_loops has nothing left to do before a product or a quotient: NumPy's loops measured, or no
+// NumPy imported (it looks for one in sys.modules at each call until it finds it).
+bool numpy_loops_settled()
+{
+    if (numpy_loops_measured().load(std::memory_order_acquire)) {
+        return true;
+    }
+    PyObject* const modules {PySys_GetObject("modules")}; // borrowed
+    return modules == nullptr || PyDict_Check(modules) == 0 || PyDict_GetItemString(modules, "numpy") == nullptr;
+}
+
+// The fallback for `slot` called as the operator was, self first: (self, *args, **kwargs). Python 3.11's limited API
+// has no PyObject_Vectorcall: a tuple and a dict, on this path alone.
+PyObject* call_fallback(std::size_t slot, PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    PyObject* const  fallback {operator_fallbacks.at(slot).load(std::memory_order_acquire)};
+    const Py_ssize_t keywords {kwnames == nullptr ? 0 : PyTuple_Size(kwnames)};
+    PyObject*        positional {PyTuple_New(nargs + 1)};
+    PyObject*        named {keywords > 0 ? PyDict_New() : nullptr};
+    if (positional == nullptr || (keywords > 0 && named == nullptr)) {
+        Py_XDECREF(positional);
+        Py_XDECREF(named);
+        return nullptr;
+    }
+    PyTuple_SetItem(positional, 0, Py_NewRef(self));
+    for (Py_ssize_t i = 0; i < nargs; ++i) {
+        PyTuple_SetItem(positional, i + 1, Py_NewRef(args[i])); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): nargs arguments
+    }
+    for (Py_ssize_t k = 0; k < keywords; ++k) {
+        if (PyDict_SetItem(named, PyTuple_GetItem(kwnames, k), args[nargs + k]) != 0) { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the keywords' values after them
+            Py_DECREF(positional);
+            Py_DECREF(named);
+            return nullptr;
+        }
+    }
+    PyObject* const result {PyObject_Call(fallback, positional, named)};
+    Py_DECREF(positional);
+    Py_XDECREF(named);
+    return result;
+}
+
+// Tensor's `op` (reflected: other op self) as a method in C: of an other of exactly the types the Python method sends
+// to _fast_binary first (a Tensor, a Python float or int), _fast_binary's answer; anything else, its NotImplemented,
+// and its error (shapes that do not broadcast, which the Python method raises as a ValueError of its own) by the
+// Python method, which computes it again. A product or a quotient goes to the Python method until NumPy's loops are
+// measured or no NumPy is imported, as it measures them first. Python's frame of the method was a third of t + t of 81 doubles (370 ns).
+template <char Op, bool Reflected, std::size_t Slot>
+PyObject* fast_operator(PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    if (nargs == 1 && kwnames == nullptr
+        && (Op == '+' || Op == '-' || numpy_loops_settled())) {
+        PyObject* const other {args[0]};
+        auto* const     type {reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())};
+        if (Py_IS_TYPE(other, type) || PyFloat_CheckExact(other) || PyLong_CheckExact(other)) {
+            PyObject* const fast {Reflected ? fast_binary(Op, other, self) : fast_binary(Op, self, other)};
+            if (fast != nullptr && fast != Py_NotImplemented) {
+                return fast;
+            }
+            if (fast == nullptr) {
+                if (PyErr_ExceptionMatches(sciforge_module_error()) == 0) {
+                    return nullptr;
+                }
+                PyErr_Clear();
+            }
+            else {
+                Py_DECREF(fast);
+            }
+        }
+    }
+    return call_fallback(Slot, self, args, nargs, kwnames);
+}
+
+template <char Op, bool Reflected, std::size_t Slot>
+PyMethodDef operator_method(const char* name, const char* doc)
+{
+    // The two-step cast stores a METH_FASTCALL | METH_KEYWORDS function in the PyCFunction slot (CPython's idiom).
+    return PyMethodDef {.ml_name  = name,
+                        .ml_meth  = reinterpret_cast<PyCFunction>(reinterpret_cast<void (*)()>(&fast_operator<Op, Reflected, Slot>)), // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                        .ml_flags = METH_FASTCALL | METH_KEYWORDS,
+                        .ml_doc   = doc};
+}
+
+} // namespace
+
+PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args)
+{
+    const char* op = nullptr;
+    PyObject*   x  = nullptr;
+    PyObject*   y  = nullptr;
+    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
+        return nullptr;
+    }
+    const std::string_view name {op};
+    if (name.size() != 1 || std::string_view {"+-*/^|%"}.find(name[0]) == std::string_view::npos) {
+        return Py_NewRef(Py_NotImplemented);
+    }
+    return fast_binary(name[0], x, y);
+}
+
+// _fast_operators(Tensor, fallbacks): each of the eight methods set on Tensor as a method descriptor in C
+// (fast_operator), the Python method fallbacks[name] kept for what it leaves. A method descriptor is called by Tensor's
+// slot (slot_nb_add) without a frame or an argument tuple. Called once, by numerical/__init__.py.
+PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* type      = nullptr;
+    PyObject* fallbacks = nullptr;
+    if (PyArg_ParseTuple(args, "O!O!", &PyType_Type, &type, &PyDict_Type, &fallbacks) == 0) {
+        return nullptr;
+    }
+    if (type != sb::class_type<any_tensor>()) {
+        PyErr_SetString(PyExc_TypeError, "_fast_operators: numerical.Tensor");
+        return nullptr;
+    }
+    static std::array<PyMethodDef, 8> methods {
+        operator_method<'+', false, 0>("__add__", "__add__($self, other)\n--\n\nself + other, element-wise and broadcast as NumPy's."),
+        operator_method<'+', true, 1>("__radd__", "__radd__($self, other)\n--\n\nother + self, element-wise and broadcast as NumPy's."),
+        operator_method<'-', false, 2>("__sub__", "__sub__($self, other)\n--\n\nself - other, element-wise and broadcast as NumPy's."),
+        operator_method<'-', true, 3>("__rsub__", "__rsub__($self, other)\n--\n\nother - self, element-wise and broadcast as NumPy's."),
+        operator_method<'*', false, 4>("__mul__", "__mul__($self, other)\n--\n\nself * other, element-wise and broadcast as NumPy's."),
+        operator_method<'*', true, 5>("__rmul__", "__rmul__($self, other)\n--\n\nother * self, element-wise and broadcast as NumPy's."),
+        operator_method<'/', false, 6>("__truediv__", "__truediv__($self, other)\n--\n\nself / other, element-wise and broadcast as NumPy's."),
+        operator_method<'/', true, 7>("__rtruediv__", "__rtruediv__($self, other)\n--\n\nother / self, element-wise and broadcast as NumPy's."),
+    };
+    for (std::size_t slot = 0; slot < methods.size(); ++slot) {
+        PyMethodDef&    method {methods.at(slot)};
+        PyObject* const fallback {PyDict_GetItemString(fallbacks, method.ml_name)}; // borrowed
+        if (fallback == nullptr || PyCallable_Check(fallback) == 0) {
+            PyErr_Format(PyExc_TypeError, "_fast_operators: no Python method for %s", method.ml_name);
+            return nullptr;
+        }
+        PyObject* expected {nullptr};
+        if (!operator_fallbacks.at(slot).compare_exchange_strong(expected, Py_NewRef(fallback))) { // installed already
+            Py_DECREF(fallback);
+            PyErr_SetString(PyExc_RuntimeError, "_fast_operators: the operators are installed already");
+            return nullptr;
+        }
+        PyObject* const descriptor {PyDescr_NewMethod(reinterpret_cast<PyTypeObject*>(type), &method)};
+        if (descriptor == nullptr || PyObject_SetAttrString(type, method.ml_name, descriptor) != 0) {
+            Py_XDECREF(descriptor);
+            return nullptr;
+        }
+        Py_DECREF(descriptor);
+    }
+    Py_RETURN_NONE;
 }
 
 // _fast_compare(op, x, y) -> bool Tensor or NotImplemented: _compare of the Tensor x and y, a Tensor of x's dtype or,
