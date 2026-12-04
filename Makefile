@@ -36,7 +36,7 @@ SCIFORGE_INCLUDE ?= ../sciforge/include
 SCIFORGE_LINT ?= ../sciforge/lint
 FORMAT_FILES := $(shell find include tests blas -name '*.hpp' -o -name '*.cpp')
 
-.PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone always actionlint check-pins ci-arm-gcc all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
+.PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone always actionlint check-pins ci-arm-gcc python-oldest all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
         lint misra doc doc-no-coverage docs-venv doc-xml docs-site docs-site-gate format format-check full-local-gate test-gcc test-gcc-neon lint-gate stubtest-gate bench-diff-selftest \
         python python-test python-sanitize python-stubtest fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-numpy-push fuzz-scipy bench-diff bench-linalg bench-python bench-fuzz bench-gemm version-check install uninstall release release-bump clean help
 
@@ -293,6 +293,26 @@ python-sanitize:
 	$(SAN_RUN) fuzz/edges.py --cases 5000 --seed 20261104
 	$(SAN_RUN) fuzz/views.py --cases 2000 --seed 20261104
 
+# The binding built against the oldest Python the wheels support (pyproject's requires-python and Py_LIMITED_API,
+# 3.11) and its suite run there: every other step builds against $(PYTHON)'s headers, and a name they declare that
+# 3.11's do not (PyCFunctionFastWithKeywords, public from 3.13) broke every CI build of a push the gate had passed.
+# PYTHON_OLDEST is uv's CPython 3.11 (`uv python install 3.11`); its venv is made once, NumPy in it checked each time
+# (without it, most of the suite would be skipped, not failed).
+PYTHON_OLDEST ?= $(shell uv python find 3.11 2>/dev/null)
+OLDEST_DIR    := $(CURDIR)/$(BUILD)/python-oldest
+python-oldest:
+	@[ -n "$(PYTHON_OLDEST)" ] || { echo "python-oldest: Python 3.11 is required (uv python install 3.11)"; exit 1; }
+	@[ -x $(OLDEST_DIR)/venv/bin/python ] || $(PYTHON_OLDEST) -m venv $(OLDEST_DIR)/venv
+	@$(OLDEST_DIR)/venv/bin/python -c 'import numpy, setuptools' 2>/dev/null \
+	  || uv pip install -q --python $(OLDEST_DIR)/venv/bin/python numpy setuptools
+	rm -rf $(OLDEST_DIR)/lib && mkdir -p $(OLDEST_DIR)/lib
+	cp -R python/numerical $(OLDEST_DIR)/lib/
+	find $(OLDEST_DIR)/lib \( -name '*.so' -o -name '*.pyd' -o -name '__pycache__' \) -prune -exec rm -rf {} +
+	SCIFORGE_INCLUDE=$(SCIFORGE_INCLUDE) $(OLDEST_DIR)/venv/bin/python setup.py -q build_ext --build-lib $(OLDEST_DIR)/lib \
+	  --build-temp $(OLDEST_DIR)/objects --force
+	cd $(OLDEST_DIR) && PYTHONPATH=$(OLDEST_DIR)/lib:$(abspath $(SCIFORGE_PYTHON)) $(OLDEST_DIR)/venv/bin/python -m unittest \
+	  discover -s $(CURDIR)/python/tests
+
 # The stubs are checked against the runtime surface (mypy.stubtest): a function or Tensor method added to the
 # binding or the package and not to numerical/__init__.pyi or _numerical.pyi fails here. MYPY_PYTHON carries mypy.
 MYPY_PYTHON ?= $(PYTHON)
@@ -504,7 +524,7 @@ SCIFORGE_MAKE    ?= ../sciforge/make
 # Cheapest first, so a slip in a comment or a stub fails in seconds, not after the suites: Doxygen before coverage, the
 # static checks (MISRA, the stubs, lint) before the builds and runs.
 QUALITY_COMMIT   := format-check actionlint headers-alone doc-no-coverage coverage-gate
-QUALITY_PUSH     := docs-site-gate version-check check-pins misra stubtest-gate lint-gate bench-diff-selftest python-test fuzz-numpy-push test test-gcc test-gcc-neon \
+QUALITY_PUSH     := docs-site-gate version-check check-pins misra stubtest-gate lint-gate bench-diff-selftest python-test python-oldest fuzz-numpy-push test test-gcc test-gcc-neon \
                     ci-arm-gcc sanitize tsan
 QUALITY_RELEASE  := bench-diff fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-scipy
 -include $(SCIFORGE_MAKE)/quality.mk
