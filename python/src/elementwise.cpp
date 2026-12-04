@@ -3435,8 +3435,12 @@ PyObject* fast_relation(PyObject* self, PyObject* const* args, Py_ssize_t nargs,
     return answer_or_fallback(fast, taken, Slot, self, args, nargs, kwnames);
 }
 
+// A METH_FASTCALL | METH_KEYWORDS function: Python's headers name its type PyCFunctionFastWithKeywords from 3.13 on,
+// _PyCFunctionFastWithKeywords before, and the wheels build against 3.11's.
+using fast_keywords_function = PyObject* (*)(PyObject*, PyObject* const*, Py_ssize_t, PyObject*);
+
 // A method entry for a METH_FASTCALL | METH_KEYWORDS function, stored in the PyCFunction slot by CPython's two-step cast.
-PyMethodDef operator_method(const char* name, PyCFunctionFastWithKeywords function, const char* doc)
+PyMethodDef operator_method(const char* name, fast_keywords_function function, const char* doc)
 {
     return PyMethodDef {.ml_name  = name,
                         .ml_meth  = reinterpret_cast<PyCFunction>(reinterpret_cast<void (*)()>(function)), // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
