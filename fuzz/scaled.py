@@ -7,6 +7,11 @@
   rounding is absolute, and NumPy's product of the pivots misses a correctly rounded 5e-324 by one;
 - the eigenvalues sum to the trace (eig's balancing swept forever near the subnormals);
 - solve, inv and lstsq have a backward error within n·1e3·ε, or within 100 times NumPy's;
+- svd's and eigh's factors (and, with SciPy, the complex schur's and the vectors of eig(a, b) with b scaled alike)
+  are finite and within n·1e3·ε of the matrix, or within 100 times NumPy's or SciPy's, wherever theirs answer: the
+  bidiagonal QR's rotation of two underflowed entries made NaNs and ran out of steps, and eig(a, b)'s β B passed the
+  doubles; a pencil's residual is |β A v − α B v| / ((|β| ‖A‖ + |α| ‖B‖) ‖v‖), from A, B and (α, β) scaled by powers
+  of 2 so that the measure does not overflow;
 - eig(a, b)'s vectors are finite and solve the pencil where SciPy's are finite (its back substitution overflowed);
 - a structured matrix (diagonal, upper triangular, Hermitian, Hermitian positive definite) and the same matrix with
   one zero entry nudged to 1e-300 of its largest (the structure gone, the problem the same to rounding) give expm,
@@ -25,6 +30,11 @@ from fractions import Fraction
 import numpy as np
 
 import numerical as nm
+
+try:
+    import scipy.linalg as sl
+except ImportError:  # the factors' checks that need SciPy are skipped
+    sl = None
 
 EPS = np.finfo(float).eps
 WATCHDOG = 120
@@ -130,6 +140,64 @@ SOLVERS = {
 }
 
 
+def largest(m):
+    return max(float(np.abs(m).max(initial=0.0)), np.finfo(float).tiny)
+
+
+def factors_error(name, a, decompose):
+    """How far `decompose`'s factors of `a` are from it, against its largest entry, and from orthonormal: infinite
+    for an exception or a non-finite factor."""
+    n = len(a)
+    try:
+        if name == "svd":
+            u, s, vt = (np.asarray(x) for x in decompose(a))
+            parts, rebuilt, basis = (u, s, vt), (u * s) @ vt, u
+        elif name == "eigh":
+            h = (a + a.conj().T) / 2
+            w, v = (np.asarray(x) for x in decompose(h))
+            parts, rebuilt, basis, a = (w, v), (v * w) @ v.conj().T, v, h
+        else:
+            t, q = (np.asarray(x) for x in decompose(a))
+            parts, rebuilt, basis = (t, q), q @ t @ q.conj().T, q
+    except Exception:  # noqa: BLE001 - judged against the reference's answer
+        return np.inf
+    if not all(np.isfinite(part).all() for part in parts) or not np.isfinite(rebuilt).all():
+        return np.inf
+    return max(float(np.abs(rebuilt - a).max()) / largest(a), float(np.abs(basis.conj().T @ basis - np.eye(n)).max()))
+
+
+def pencil_error(a, b, decompose):
+    """The largest |β A v − α B v| / ((|β| ‖A‖ + |α| ‖B‖) ‖v‖) over `decompose`'s eigenvectors of (a, b), from A and B
+    divided by powers of 2 near their largest entries and (α, β) scaled with them: infinite for an exception or a
+    non-finite answer."""
+    try:
+        (alpha, beta), v = (np.asarray(x) for x in decompose(a, b))
+    except Exception:  # noqa: BLE001
+        return np.inf
+    if not (np.isfinite(v).all() and np.isfinite(alpha).all() and np.isfinite(beta).all()):
+        return np.inf
+    ea, eb = np.frexp(largest(a))[1], np.frexp(largest(b))[1]
+    an, bn = np.ldexp(a.real, -ea) + 1j * np.ldexp(a.imag, -ea), np.ldexp(b.real, -eb) + 1j * np.ldexp(b.imag, -eb)
+    worst = 0.0
+    for k in range(v.shape[1]):
+        x = v[:, k] / max(np.abs(v[:, k]).max(), np.finfo(float).tiny)
+        p, q = complex(beta[k]), complex(alpha[k])
+        shift = max(ea + np.frexp(abs(p))[1] if p else -10**6, eb + np.frexp(abs(q))[1] if q else -10**6)
+        ps = complex(np.ldexp(p.real, ea - shift), np.ldexp(p.imag, ea - shift))
+        qs = complex(np.ldexp(q.real, eb - shift), np.ldexp(q.imag, eb - shift))
+        scale = max(abs(ps) * float(np.abs(an).max()) + abs(qs) * float(np.abs(bn).max()), np.finfo(float).tiny)
+        worst = max(worst, float(np.abs(ps * (an @ x) - qs * (bn @ x)).max()) / scale)
+    return worst
+
+
+FACTORS = {
+    "svd": (lambda m: nm.linalg.svd(m), lambda m: np.linalg.svd(m)),
+    "eigh": (lambda m: nm.linalg.eigh(m), lambda m: np.linalg.eigh(m)),
+}
+if sl is not None:
+    FACTORS["schur"] = (lambda m: nm.schur(m, output="complex"), lambda m: sl.schur(m, output="complex"))
+
+
 def scaled_checks(rng, failures, label):
     n = int(rng.choice([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16]))
     cplx = bool(rng.random() < 0.4)
@@ -148,6 +216,16 @@ def scaled_checks(rng, failures, label):
         ours_error, their_error = backward(name, a, ours), backward(name, a, theirs)
         if ours_error > n * 1e3 * EPS and ours_error > 100 * their_error:
             failures.append(f"{where}: {name} backward error {ours_error:.2e}, NumPy's {their_error:.2e}")
+    for name, (ours, theirs) in FACTORS.items():
+        ours_error, their_error = factors_error(name, a, ours), factors_error(name, a, theirs)
+        if np.isfinite(their_error) and ours_error > n * 1e3 * EPS and ours_error > 100 * their_error:
+            failures.append(f"{where}: {name} factors {ours_error:.2e} off, the reference's {their_error:.2e}")
+    if sl is not None:
+        b = scaled(rng, n, cplx, spread)
+        ours_error = pencil_error(a, b, lambda x, y: nm.eig(x, y, homogeneous_eigvals=True))
+        their_error = pencil_error(a, b, lambda x, y: sl.eig(x, y, homogeneous_eigvals=True))
+        if np.isfinite(their_error) and ours_error > n * 1e3 * EPS and ours_error > 100 * their_error:
+            failures.append(f"{where}: eig(a, b) residual {ours_error:.2e}, SciPy's {their_error:.2e}")
 
 
 def pencil_checks(rng, failures, label):
