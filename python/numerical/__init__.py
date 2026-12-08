@@ -8747,6 +8747,14 @@ def multiply(x1, x2, /):
     return x1 * x2
 
 
+# add, subtract, multiply, divide and the six comparisons as functions in C (_numerical._fast_functions): Tensors and
+# weak numbers go to _fast_binary or _fast_compare without the Python function's frame (add(t, t) of 81 doubles took
+# 395 ns, t + t 225); anything else to the Python functions above, which the C functions keep.
+globals().update(_numerical._fast_functions({name: globals()[name] for name in (
+    "add", "subtract", "multiply", "divide", "less", "less_equal", "equal", "not_equal", "greater", "greater_equal")}))
+true_divide = divide
+
+
 acos, asin, atan = arccos, arcsin, arctan  # the array API's names, NumPy 2's aliases
 acosh, asinh, atanh = arccosh, arcsinh, arctanh
 pow = power

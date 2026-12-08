@@ -3061,24 +3061,11 @@ bool borrow_pair(PyObject* x, PyObject* y, bool x_number, bool y_number, borrowe
 
 } // namespace
 
-// _borrowed_binary(op, x, y) -> Tensor or NotImplemented: x op y for op one of + - * /, each operand a Tensor or a NumPy
-// array read where it lies (borrow_operand), or one of them a Python float or int (weak: of the other's dtype), the two
-// of one float or complex dtype or int64 (beside which a weak number is an int it holds: weak_integer; wrapped, the
-// quotient in float64); by the functions _binary applies to Tensors, so its answer to the bit and its errors.
-// NotImplemented for any other op or operand, or two dtypes, which the converting path then promotes. A NumPy array was
-// copied into a Tensor first: 10^5 doubles added, M1 Pro, 93 µs where two Tensors take 25.
-PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args)
+namespace {
+
+// _borrowed_binary's answer (below) for op one of + - * /.
+PyObject* borrowed_binary(char op, PyObject* x, PyObject* y)
 {
-    const char* op = nullptr;
-    PyObject*   x  = nullptr;
-    PyObject*   y  = nullptr;
-    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
-        return nullptr;
-    }
-    const std::string_view name {op};
-    if (name.size() != 1 || std::string_view {"+-*/"}.find(name[0]) == std::string_view::npos) {
-        return Py_NewRef(Py_NotImplemented);
-    }
     double           x_value {0.0};
     double           y_value {0.0};
     const bool       x_number {weak_number(x, x_value)};
@@ -3107,7 +3094,7 @@ PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args)
             const binary_operand<T> left {x_number ? &x_scalar : static_cast<const T*>(a.data), x_shape};
             const binary_operand<T> right {y_number ? &y_scalar : static_cast<const T*>(b.data), y_shape};
             const sb::scoped_gil_release unlocked {releases_gil(std::max(elements_of(left), elements_of(right)))};
-            any_tensor answer {borrowed_arithmetic(name[0], left, right, loops)};
+            any_tensor answer {borrowed_arithmetic(op, left, right, loops)};
             if (pair.columns) { // the elements as the operands lie: transposed back to their shape
                 std::visit([](auto& t) { t = t.transposed(); }, answer);
             }
@@ -3125,6 +3112,29 @@ PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args)
     catch (...) {
         return set_cpp_error();
     }
+}
+
+} // namespace
+
+// _borrowed_binary(op, x, y) -> Tensor or NotImplemented: x op y for op one of + - * /, each operand a Tensor or a NumPy
+// array read where it lies (borrow_operand), or one of them a Python float or int (weak: of the other's dtype), the two
+// of one float or complex dtype or int64 (beside which a weak number is an int it holds: weak_integer; wrapped, the
+// quotient in float64); by the functions _binary applies to Tensors, so its answer to the bit and its errors.
+// NotImplemented for any other op or operand, or two dtypes, which the converting path then promotes. A NumPy array was
+// copied into a Tensor first: 10^5 doubles added, M1 Pro, 93 µs where two Tensors take 25.
+PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args)
+{
+    const char* op = nullptr;
+    PyObject*   x  = nullptr;
+    PyObject*   y  = nullptr;
+    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
+        return nullptr;
+    }
+    const std::string_view name {op};
+    if (name.size() != 1 || std::string_view {"+-*/"}.find(name[0]) == std::string_view::npos) {
+        return Py_NewRef(Py_NotImplemented);
+    }
+    return borrowed_binary(name[0], x, y);
 }
 
 
@@ -3344,22 +3354,24 @@ bool numpy_loops_settled()
     return modules == nullptr || PyDict_Check(modules) == 0 || PyDict_GetItemString(modules, "numpy") == nullptr;
 }
 
-// The fallback for `slot` called as the operator was, self first: (self, *args, **kwargs). Python 3.11's limited API
-// has no PyObject_Vectorcall: a tuple and a dict, on this path alone.
-PyObject* call_fallback(std::size_t slot, PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+// `fallback` called as the C function was, self first where there is one: (self, *args, **kwargs). Python 3.11's
+// limited API has no PyObject_Vectorcall: a tuple and a dict, on this path alone.
+PyObject* call_python(PyObject* fallback, PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
 {
-    PyObject* const  fallback {operator_fallbacks.at(slot).load(std::memory_order_acquire)};
+    const Py_ssize_t first {self == nullptr ? 0 : 1};
     const Py_ssize_t keywords {kwnames == nullptr ? 0 : PyTuple_Size(kwnames)};
-    PyObject*        positional {PyTuple_New(nargs + 1)};
+    PyObject*        positional {PyTuple_New(nargs + first)};
     PyObject*        named {keywords > 0 ? PyDict_New() : nullptr};
     if (positional == nullptr || (keywords > 0 && named == nullptr)) {
         Py_XDECREF(positional);
         Py_XDECREF(named);
         return nullptr;
     }
-    PyTuple_SetItem(positional, 0, Py_NewRef(self));
+    if (self != nullptr) {
+        PyTuple_SetItem(positional, 0, Py_NewRef(self));
+    }
     for (Py_ssize_t i = 0; i < nargs; ++i) {
-        PyTuple_SetItem(positional, i + 1, Py_NewRef(args[i])); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): nargs arguments
+        PyTuple_SetItem(positional, i + first, Py_NewRef(args[i])); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): nargs arguments
     }
     for (Py_ssize_t k = 0; k < keywords; ++k) {
         if (PyDict_SetItem(named, PyTuple_GetItem(kwnames, k), args[nargs + k]) != 0) { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): the keywords' values after them
@@ -3374,15 +3386,10 @@ PyObject* call_fallback(std::size_t slot, PyObject* self, PyObject* const* args,
     return result;
 }
 
-// Tensor's `op` (reflected: other op self) as a method in C: of an other of exactly the types the Python method sends
-// to _fast_binary first (a Tensor, a Python float or int), _fast_binary's answer; anything else, its NotImplemented,
-// and its error (shapes that do not broadcast, which the Python method raises as a ValueError of its own) by the
-// Python method, which computes it again. A product or a quotient goes to the Python method until NumPy's loops are
-// measured or no NumPy is imported, as it measures them first. Python's frame of the method was a third of t + t of 81 doubles (370 ns).
-// The fast path's answer `fast` (computed, or null when not taken) returned, or the Python method for `slot` called as
-// the operator was: for a NotImplemented, a module error (shapes that do not broadcast, which the Python method raises
-// as a ValueError of its own: it computes it again), or no fast path. Any other error is the operator's.
-PyObject* answer_or_fallback(PyObject* fast, bool taken, std::size_t slot, PyObject* self, PyObject* const* args,
+// The fast path's answer `fast` (computed, or null when not taken) returned, or the Python `fallback` called as the C
+// function was: for a NotImplemented, a module error (shapes that do not broadcast, which the Python function raises as
+// a ValueError of its own: it computes it again), or no fast path. Any other error is the C function's.
+PyObject* answer_or_fallback(PyObject* fast, bool taken, PyObject* fallback, PyObject* self, PyObject* const* args,
                              Py_ssize_t nargs, PyObject* kwnames)
 {
     if (taken) {
@@ -3399,7 +3406,7 @@ PyObject* answer_or_fallback(PyObject* fast, bool taken, std::size_t slot, PyObj
             Py_DECREF(fast);
         }
     }
-    return call_fallback(slot, self, args, nargs, kwnames);
+    return call_python(fallback, self, args, nargs, kwnames);
 }
 
 // Whether the operator's one argument is of exactly the types the Python methods send to _fast_binary or
@@ -3422,7 +3429,7 @@ PyObject* fast_operator(PyObject* self, PyObject* const* args, Py_ssize_t nargs,
 {
     const bool taken {fast_operand(nargs, kwnames, args) && (Op == '+' || Op == '-' || numpy_loops_settled())};
     PyObject* const fast {!taken ? nullptr : Reflected ? fast_binary(Op, args[0], self) : fast_binary(Op, self, args[0])};
-    return answer_or_fallback(fast, taken, Slot, self, args, nargs, kwnames);
+    return answer_or_fallback(fast, taken, operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
 }
 
 // Tensor's comparison relation_names[Which] as a method in C: of an other fast_operand takes, _fast_compare's answer;
@@ -3432,7 +3439,7 @@ PyObject* fast_relation(PyObject* self, PyObject* const* args, Py_ssize_t nargs,
 {
     const bool      taken {fast_operand(nargs, kwnames, args)};
     PyObject* const fast {taken ? fast_compare(Which, self, args[0]) : nullptr};
-    return answer_or_fallback(fast, taken, Slot, self, args, nargs, kwnames);
+    return answer_or_fallback(fast, taken, operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
 }
 
 // A METH_FASTCALL | METH_KEYWORDS function: Python's headers name its type PyCFunctionFastWithKeywords from 3.13 on,
@@ -3446,6 +3453,75 @@ PyMethodDef operator_method(const char* name, fast_keywords_function function, c
                         .ml_meth  = reinterpret_cast<PyCFunction>(reinterpret_cast<void (*)()>(function)), // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                         .ml_flags = METH_FASTCALL | METH_KEYWORDS,
                         .ml_doc   = doc};
+}
+
+PyObject* borrowed_compare(std::size_t which, PyObject* x, PyObject* y); // below
+
+// The Python functions (numerical.add's and the others) the functions below leave all but their fast path to, set once
+// by _fast_functions and never released, in its order.
+std::array<std::atomic<PyObject*>, 10> function_fallbacks {};
+
+// Whether a function's arguments are two positional ones of exactly the types the Python function sends to _fast_binary
+// first: a Tensor, a Python float or int, one of them a Tensor.
+bool fast_operands(Py_ssize_t nargs, PyObject* kwnames, PyObject* const* args)
+{
+    if (nargs != 2 || kwnames != nullptr) {
+        return false;
+    }
+    auto* const type {reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())};
+    const auto  fast = [type](PyObject* x) { return Py_IS_TYPE(x, type) || PyFloat_CheckExact(x) || PyLong_CheckExact(x); };
+    return (Py_IS_TYPE(args[0], type) || Py_IS_TYPE(args[1], type)) && fast(args[0]) && fast(args[1]); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+}
+
+// Whether a function's arguments are two positional ones, one exactly a numpy.ndarray and the other one too, a Tensor,
+// a Python float or int: operands the Python function sends to _borrowed_binary or _borrowed_compare (an array-like).
+// A subclass of ndarray, or another array, goes to the Python function.
+bool borrowed_operands(Py_ssize_t nargs, PyObject* kwnames, PyObject* const* args)
+{
+    auto* const ndarray {reinterpret_cast<PyTypeObject*>(numpy_ndarray())};
+    if (nargs != 2 || kwnames != nullptr || ndarray == nullptr) {
+        return false;
+    }
+    auto* const type {reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())};
+    const auto  other = [type](PyObject* x) { return Py_IS_TYPE(x, type) || PyFloat_CheckExact(x) || PyLong_CheckExact(x); };
+    PyObject* const x {args[0]};
+    PyObject* const y {args[1]}; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+    return (Py_IS_TYPE(x, ndarray) && (Py_IS_TYPE(y, ndarray) || other(y))) || (Py_IS_TYPE(y, ndarray) && other(x));
+}
+
+// numerical's `op` function (add, subtract, multiply, divide) in C: of operands fast_operands takes, _fast_binary's
+// answer, and of those borrowed_operands takes, _borrowed_binary's; anything else by the Python function
+// (answer_or_fallback), as for the operators. A product or a quotient goes to the Python function until NumPy's loops
+// are measured, as it measures them first. Python's frames of the function and of _borrowed_arithmetic were 150 ns of
+// add(t, t) of 81 doubles (378 ns).
+template <char Op, std::size_t Slot>
+PyObject* fast_function(PyObject* /*module*/, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    const bool settled {Op == '+' || Op == '-' || numpy_loops_settled()};
+    const bool fast_taken {settled && fast_operands(nargs, kwnames, args)};
+    const bool borrowed_taken {settled && !fast_taken && borrowed_operands(nargs, kwnames, args)};
+    PyObject* const fast {fast_taken       ? fast_binary(Op, args[0], args[1]) // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+                          : borrowed_taken ? borrowed_binary(Op, args[0], args[1]) // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+                                           : nullptr};
+    return answer_or_fallback(fast, fast_taken || borrowed_taken, function_fallbacks.at(Slot).load(std::memory_order_acquire), nullptr, args,
+                              nargs, kwnames);
+}
+
+// numerical's comparison relation_names[Which] (less, equal, ...) in C: of a Tensor and a Tensor, a Python float or
+// int, as the Python function sends them to _fast_compare, its answer, and of operands borrowed_operands takes,
+// _borrowed_compare's; anything else by the Python function.
+template <std::size_t Which, std::size_t Slot>
+PyObject* fast_relation_function(PyObject* /*module*/, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    auto* const type {reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())};
+    const bool  fast_taken {nargs == 2 && kwnames == nullptr && Py_IS_TYPE(args[0], type)
+                           && (Py_IS_TYPE(args[1], type) || PyFloat_CheckExact(args[1]) || PyLong_CheckExact(args[1]))}; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+    const bool  borrowed_taken {!fast_taken && borrowed_operands(nargs, kwnames, args)};
+    PyObject* const fast {fast_taken       ? fast_compare(Which, args[0], args[1]) // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+                          : borrowed_taken ? borrowed_compare(Which, args[0], args[1]) // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): two arguments
+                                           : nullptr};
+    return answer_or_fallback(fast, fast_taken || borrowed_taken, function_fallbacks.at(Slot).load(std::memory_order_acquire), nullptr, args,
+                              nargs, kwnames);
 }
 
 } // namespace
@@ -3516,6 +3592,74 @@ PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args)
         Py_DECREF(descriptor);
     }
     Py_RETURN_NONE;
+}
+
+// _fast_functions(fallbacks) -> dict: add, subtract, multiply, divide and the six comparisons as functions in C
+// (fast_function, fast_relation_function) of module numerical, by name, the Python function fallbacks[name] kept for
+// what each leaves; bound to _numerical, as its own functions are (their signature's $module). Called once, by
+// numerical/__init__.py, which puts them in its namespace.
+PyObject* module_fast_functions(PyObject* self, PyObject* args)
+{
+    PyObject* fallbacks = nullptr;
+    if (PyArg_ParseTuple(args, "O!", &PyDict_Type, &fallbacks) == 0) {
+        return nullptr;
+    }
+    static std::array<PyMethodDef, 10> functions {
+        operator_method("add", &fast_function<'+', 0>, "add($module, x1, x2, /)\n--\n\n``x1 + x2`` element-wise, as ``numpy.add``."),
+        operator_method("subtract", &fast_function<'-', 1>, "subtract($module, x1, x2, /)\n--\n\n``x1 - x2`` element-wise, as ``numpy.subtract``."),
+        operator_method("multiply", &fast_function<'*', 2>, "multiply($module, x1, x2, /)\n--\n\n``x1 * x2`` element-wise, as ``numpy.multiply``."),
+        operator_method("divide", &fast_function<'/', 3>,
+                        "divide($module, x1, x2, /)\n--\n\n``x1 / x2`` element-wise, as ``numpy.divide`` (``numpy.true_divide``)."),
+        operator_method("less", &fast_relation_function<0, 4>,
+                        "less($module, x1, x2, /)\n--\n\n``x1 < x2`` element by element, broadcast, as ``numpy.less``: a bool Tensor."),
+        operator_method("less_equal", &fast_relation_function<1, 5>,
+                        "less_equal($module, x1, x2, /)\n--\n\n``x1 <= x2`` element by element, broadcast, as ``numpy.less_equal``: a bool Tensor."),
+        operator_method("equal", &fast_relation_function<2, 6>,
+                        "equal($module, x1, x2, /)\n--\n\n``x1 == x2`` element by element, broadcast, as ``numpy.equal``: a bool Tensor."),
+        operator_method("not_equal", &fast_relation_function<3, 7>,
+                        "not_equal($module, x1, x2, /)\n--\n\n``x1 != x2`` element by element, broadcast, as ``numpy.not_equal``: a bool Tensor."),
+        operator_method("greater", &fast_relation_function<4, 8>,
+                        "greater($module, x1, x2, /)\n--\n\n``x1 > x2`` element by element, broadcast, as ``numpy.greater``: a bool Tensor."),
+        operator_method("greater_equal", &fast_relation_function<5, 9>,
+                        "greater_equal($module, x1, x2, /)\n--\n\n``x1 >= x2`` element by element, broadcast, as ``numpy.greater_equal``: a bool Tensor."),
+    };
+    PyObject* const module_name {PyUnicode_FromString("numerical")};
+    PyObject* const made {PyDict_New()};
+    if (module_name == nullptr || made == nullptr) {
+        Py_XDECREF(module_name);
+        Py_XDECREF(made);
+        return nullptr;
+    }
+    const auto made_one = [&](std::size_t slot) {
+        PyMethodDef&    function {functions.at(slot)};
+        PyObject* const fallback {PyDict_GetItemString(fallbacks, function.ml_name)}; // borrowed
+        if (fallback == nullptr || PyCallable_Check(fallback) == 0) {
+            PyErr_Format(PyExc_TypeError, "_fast_functions: no Python function for %s", function.ml_name);
+            return false;
+        }
+        PyObject* expected {nullptr};
+        if (!function_fallbacks.at(slot).compare_exchange_strong(expected, Py_NewRef(fallback))) { // made already
+            Py_DECREF(fallback);
+            PyErr_SetString(PyExc_RuntimeError, "_fast_functions: the functions are made already");
+            return false;
+        }
+        PyObject* const made_function {PyCFunction_NewEx(&function, self, module_name)};
+        if (made_function == nullptr) {
+            return false;
+        }
+        const int stored {PyDict_SetItemString(made, function.ml_name, made_function)};
+        Py_DECREF(made_function);
+        return stored == 0;
+    };
+    for (std::size_t slot = 0; slot < functions.size(); ++slot) {
+        if (!made_one(slot)) {
+            Py_DECREF(module_name);
+            Py_DECREF(made);
+            return nullptr;
+        }
+    }
+    Py_DECREF(module_name);
+    return made;
 }
 
 // _fast_compare(op, x, y) -> bool Tensor or NotImplemented: _compare of the Tensor x and y, a Tensor of x's dtype or,
@@ -3646,27 +3790,11 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
     }
 }
 
-// _borrowed_compare(op, x, y) -> bool Tensor or NotImplemented: x op y for op one of < <= == != > >=, each operand a
-// Tensor or a NumPy array read where they lie (borrow_operand), or one of them a Python float or int (weak: of the
-// other's dtype), the two of one float or complex dtype (a complex one compared by == and != alone) or int64 (beside
-// which a weak number is an int it holds: weak_integer); by the relations
-// _compare applies, through broadcast_rows, so its answer and its errors. NotImplemented for anything else, which the
-// converting path then takes. A NumPy array was copied into a Tensor first: greater of a 9 × 9 array and 0, M1 Pro,
-// 1.4 µs where NumPy takes 0.5.
-PyObject* module_borrowed_compare(PyObject* /*self*/, PyObject* args)
+namespace {
+
+// _borrowed_compare's answer (below) for the relation relation_names[which].
+PyObject* borrowed_compare(std::size_t which, PyObject* x, PyObject* y)
 {
-    const char* op = nullptr;
-    PyObject*   x  = nullptr;
-    PyObject*   y  = nullptr;
-    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
-        return nullptr;
-    }
-    static constexpr std::array<std::string_view, 6> names {"<", "<=", "==", "!=", ">", ">="};
-    const auto found {std::find(names.begin(), names.end(), std::string_view {op})};
-    if (found == names.end()) {
-        return Py_NewRef(Py_NotImplemented);
-    }
-    const auto       which {static_cast<std::size_t>(found - names.begin())};
     double           x_value {0.0};
     double           y_value {0.0};
     const bool       x_number {weak_number(x, x_value)};
@@ -3730,6 +3858,30 @@ PyObject* module_borrowed_compare(PyObject* /*self*/, PyObject* args)
     catch (...) {
         return set_cpp_error();
     }
+}
+
+} // namespace
+
+// _borrowed_compare(op, x, y) -> bool Tensor or NotImplemented: x op y for op one of < <= == != > >=, each operand a
+// Tensor or a NumPy array read where they lie (borrow_operand), or one of them a Python float or int (weak: of the
+// other's dtype), the two of one float or complex dtype (a complex one compared by == and != alone) or int64 (beside
+// which a weak number is an int it holds: weak_integer); by the relations
+// _compare applies, through broadcast_rows, so its answer and its errors. NotImplemented for anything else, which the
+// converting path then takes. A NumPy array was copied into a Tensor first: greater of a 9 × 9 array and 0, M1 Pro,
+// 1.4 µs where NumPy takes 0.5.
+PyObject* module_borrowed_compare(PyObject* /*self*/, PyObject* args)
+{
+    const char* op = nullptr;
+    PyObject*   x  = nullptr;
+    PyObject*   y  = nullptr;
+    if (PyArg_ParseTuple(args, "sOO", &op, &x, &y) == 0) {
+        return nullptr;
+    }
+    const auto found {std::find(relation_names.begin(), relation_names.end(), std::string_view {op})};
+    if (found == relation_names.end()) {
+        return Py_NewRef(Py_NotImplemented);
+    }
+    return borrowed_compare(static_cast<std::size_t>(found - relation_names.begin()), x, y);
 }
 
 // _isin_table(a, b, invert) -> bool Tensor or NotImplemented: whether each element of the int64 Tensor `a` (in C order)

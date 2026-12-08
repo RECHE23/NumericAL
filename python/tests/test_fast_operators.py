@@ -300,5 +300,76 @@ class OperatorsInC(unittest.TestCase):
             numerical._numerical._fast_operators(numerical.Tensor, {name: numerical._comparison("<") for name in self.METHODS})
 
 
+
+class FunctionsInC(unittest.TestCase):
+    """add, subtract, multiply, divide and the six comparisons are functions in C (numerical._numerical._fast_functions)
+    that keep the Python functions for all but Tensors, weak numbers and NumPy arrays: for every pair of operands, the
+    Python function's answer, to the bit, or its exception."""
+
+    ARITHMETIC = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/"}
+    RELATIONS = {"less": "<", "less_equal": "<=", "equal": "==", "not_equal": "!=", "greater": ">",
+                 "greater_equal": ">="}
+
+    @staticmethod
+    def python_function(name):
+        """The Python function numerical/__init__.py defines for `name`, built again from the same steps."""
+        if name in FunctionsInC.RELATIONS:
+            return numerical._compared(FunctionsInC.RELATIONS[name], name)
+        op = FunctionsInC.ARITHMETIC[name]
+
+        def function(x1, x2, /):
+            result = numerical._borrowed_arithmetic(op, x1, x2)
+            if result is not NotImplemented:
+                return result
+            return ARITHMETIC[op](*numerical._binary_operands(x1, x2))
+
+        return function
+
+    @staticmethod
+    def outcome(call):
+        """OperatorsInC.outcome, a NumPy array's answer by its dtype, shape and bytes."""
+        answer = OperatorsInC.outcome(call)
+        if np is not None and isinstance(answer, np.ndarray):
+            return type(answer), answer.dtype, answer.shape, answer.tobytes()
+        return answer
+
+    def test_each_function_gives_the_python_functions_answer(self):
+        tensors, others = OperatorsInC().operands()
+        if np is not None:
+            class Sub(np.ndarray):
+                pass
+
+            others += [np.arange(3.0).view(Sub), np.array([[1 + 1j, 2, 3]]), np.array([True, False, True]),
+                       np.arange(3), np.ones(4)]
+        operands = tensors + others
+        for name in list(self.ARITHMETIC) + list(self.RELATIONS):
+            ours, python_function = getattr(numerical, name), self.python_function(name)
+            self.assertEqual(type(ours).__name__, "builtin_function_or_method", name)
+            for x in operands:
+                for y in operands:
+                    with self.subTest(function=name, x=repr(x)[:40], y=repr(y)[:40]):
+                        want = self.outcome(lambda: python_function(x, y))
+                        self.assertEqual(self.outcome(lambda: ours(x, y)), want)
+            t = numerical.asarray([1.0, 2.0])
+            for args, keywords in (((t,), {}), ((t, t, t), {}), ((), {"x1": t, "x2": t}), ((t,), {"x2": t})):
+                with self.subTest(function=name, arguments=len(args), keywords=sorted(keywords)):
+                    with self.assertRaises(TypeError):  # the Python function's: x1 and x2 positional, two of them
+                        ours(*args, **keywords)
+
+    def test_the_functions_read_as_numericals(self):
+        import inspect
+        import pickle
+        for name in list(self.ARITHMETIC) + list(self.RELATIONS):
+            function = getattr(numerical, name)
+            self.assertEqual((function.__name__, function.__module__), (name, "numerical"))
+            self.assertEqual(str(inspect.signature(function)), "(x1, x2, /)")
+            op = self.ARITHMETIC.get(name) or self.RELATIONS[name]
+            self.assertTrue(function.__doc__.startswith(f"``x1 {op} x2`` element") and f"``numpy.{name}``" in function.__doc__)
+            self.assertIs(pickle.loads(pickle.dumps(function)), function)
+        self.assertIs(numerical.true_divide, numerical.divide)
+        with self.assertRaises(RuntimeError):
+            numerical._numerical._fast_functions({name: print for name in list(self.ARITHMETIC) + list(self.RELATIONS)})
+
+
 if __name__ == "__main__":
     unittest.main()

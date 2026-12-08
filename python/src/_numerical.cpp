@@ -287,6 +287,9 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.raw("_fast_operators", module_fast_operators, METH_VARARGS,
           "_fast_operators(Tensor, fallbacks) -> None\nTensor's + - * /, their reflections and its comparisons as methods "
           "in C, the Python methods in fallbacks for all but two Tensors or a Tensor and a weak number.");
+    m.raw("_fast_functions", module_fast_functions, METH_VARARGS,
+          "_fast_functions(fallbacks) -> dict\nadd, subtract, multiply, divide and the six comparisons as functions in C, by "
+          "name, the Python functions in fallbacks for all but Tensors and weak numbers.");
     m.raw("_fast_compare", module_fast_compare, METH_VARARGS,
           "_fast_compare(op, x, y) -> Tensor or NotImplemented\n_compare of a Tensor and a Tensor of its dtype or a weak Python number.");
     m.raw("_gather_index", module_gather_index, METH_VARARGS,

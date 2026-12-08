@@ -3817,6 +3817,7 @@ PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args); // in elementw
 // _fast_operators(Tensor, fallbacks): Tensor's + - * /, their reflections and its comparisons as methods in C,
 // fallbacks the Python methods (numerical._arithmetic's and _comparison's) they call for all but their fast path.
 PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
+PyObject* module_fast_functions(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
 
 // _fast_compare(op, x, y) -> bool Tensor or NotImplemented: _compare of a Tensor and a Tensor of its dtype or, of a float
 // or complex one, a weak Python float or int.

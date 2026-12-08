@@ -23,6 +23,15 @@ A change that can break code is listed under **Breaking** and held for a month's
   was the unit vector of its place, 2.8e-5 off `B`'s kernel. A pencil whose products stayed in range gets the same
   bits.
 
+### Changed
+
+- **`add`, `subtract`, `multiply`, `divide` and the six comparison functions are functions in C**: of Tensors, Python
+  floats and ints, and NumPy arrays, they compute without the Python function's frames; any other operand (a list, an
+  `ndarray` subclass, a NumPy scalar) goes to the Python function as before. Of 9 × 9 float64 operands (M1 Pro):
+  `add(t, t)` 378 → 229 ns (the operator's 225), `multiply(t, 2.0)` 441 → 273, `less(t, t)` 483 → 194,
+  `equal(t, 1)` 736 → 302, `add(a, t)` of a NumPy array and a Tensor 536 → 356, `less(a, t)` 449 → 319. A list
+  operand pays the detour, 1.48 → 1.51 µs. The same answers and errors.
+
 ## 2026.12.3 — 2026-12-04
 
 ### Changed
