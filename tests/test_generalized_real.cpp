@@ -788,3 +788,19 @@ TEST(real_pencil_eigenvectors_of_entries_spanning_the_doubles)
     }
   }
 }
+
+// T's last pivot (−8.9e-259) is below ε ‖T‖, so the second eigenvalue is infinite: β 0 and α −1.4e-163, whose products
+// with T's entries (7.5e-184, 2.1e-188) fall below the doubles unless (α, β) is scaled up. Its vector then spans B's
+// kernel, B v = 0: v₀ / v₁ = −b₁₁ / b₁₀ (−2.8e-5). Scaled down only, every entry of β S − α T was 0 and the vector
+// came out (0, 1), 2.8e-5 off the pencil's.
+TEST(real_pencil_infinite_eigenvector_beside_a_tiny_t)
+{
+  const matrix<double>                    a {{-9.9802017217227904e-174, -1.4302986679436623e-163}, {1.4316318974906859e-042, -3.1595721551256562e-031}};
+  const matrix<double>                    b {{-1.5110849796763172e-255, -9.3564722859005679e-259}, {7.5253672286031033e-184, 2.1123117558833906e-188}};
+  const numerical::real_generalized_schur d {a, b};
+  const matrix<C>                         v {numerical::generalized_eigenvectors(d, false)};
+  EXPECT(d.values()[1].beta == 0.0 && d.values()[1].alphar != 0.0);
+  EXPECT(v(1, 1).real() != 0.0 && v(0, 1).imag() == 0.0 && v(1, 1).imag() == 0.0);
+  EXPECT(std::abs(((v(0, 1).real() / v(1, 1).real()) / (-b(1, 1) / b(1, 0))) - 1.0) < 1e-14);
+  EXPECT(std::abs(v(0, 0)) == 1.0 && std::abs(v(1, 0)) < 1e-15);
+}

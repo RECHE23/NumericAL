@@ -2344,16 +2344,19 @@ namespace numerical {
                      if (std::abs(alpha) <= std::numeric_limits<double>::min() && std::abs(beta) <= std::numeric_limits<double>::min()) {
                        return;
                      }
-                     // (α, β) brought, by a power of 2, to where |β| ‖S‖ and |α| ‖T‖ are at most near 1, as ztgevc scales
-                     // them (its ACOEF and BCOEF): an eigenvalue of the pencil is the pair up to a factor, and each
-                     // entry of β S − α T, each pivot and SMIN take the same power of 2, so x is the same to the bit
-                     // where nothing overflowed. Unscaled, β S passed the doubles (β 3.8e115 beside S's 1.3e226: ∞, then
-                     // NaN in the vector) where SciPy's eig(a, b) answers.
+                     // (α, β) brought, by a power of 2, to where the larger of |β| ‖S‖ and |α| ‖T‖ is near 1, as ztgevc
+                     // scales them (its ACOEF and BCOEF), up as well as down: an eigenvalue of the pencil is the pair up
+                     // to a factor, and each entry of β S − α T, each pivot and SMIN take the same power of 2, so x is
+                     // the same to the bit where nothing overflowed or underflowed. Unscaled, β S passed the doubles
+                     // (β 3.8e115 beside S's 1.3e226: ∞, then NaN in the vector); scaled down only, α T fell below them
+                     // (β 0 and α 1.4e-163 beside T's 7.5e-184 and 2.1e-188: every entry 0, and the vector the unit one
+                     // of its place, 2.8e-5 off the pencil's). The pair kept finite, at most 2¹⁰²² by its larger part.
                      const auto exponent = [](double value, double norm) {
                                              return value == 0.0 || norm == 0.0 ? std::numeric_limits<int>::min() : std::ilogb(value) + std::ilogb(norm);
                                            };
-                     const int scale {std::max(exponent(std::abs(beta), s_norm), exponent(std::abs(alpha), t_norm))};
-                     if (scale > 0) {
+                     int scale {std::max(exponent(std::abs(beta), s_norm), exponent(std::abs(alpha), t_norm))};
+                     if (scale != std::numeric_limits<int>::min()) {
+                       scale = std::max(scale, std::ilogb(std::max(std::abs(alpha), std::abs(beta))) - (std::numeric_limits<double>::max_exponent - 2));
                        alpha = C {std::ldexp(alpha.real(), -scale), std::ldexp(alpha.imag(), -scale)};
                        beta  = C {std::ldexp(beta.real(), -scale), std::ldexp(beta.imag(), -scale)};
                      }
