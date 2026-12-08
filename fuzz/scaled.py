@@ -72,12 +72,18 @@ def exact_det(a):
     return sign * rows[n - 1][n - 1][0] * scale, sign * rows[n - 1][n - 1][1] * scale
 
 
-def det_misses(a, ours):
-    """Whether `ours` misses the exact determinant of `a` by more than 1e-10 of it and the subnormals' spacing, twice
-    2^-1074 (half a place in each part)."""
+def det_misses(a, ours, theirs):
+    """Whether `ours` misses the exact determinant of `a` by more than 1e-10 of it, the subnormals' spacing (twice
+    2^-1074, half a place in each part) and 100 times NumPy's own miss, `theirs`'s: a determinant ill-conditioned
+    enough that no elimination comes within 1e-10 of it (7 × 7 at 1e±75, singular in doubles, exact 1.68e-63: NumPy's
+    1.05e-10 off, ours 4.4e-11 under clang and past 1e-10 under arm64 GCC) is judged as the backward errors are."""
     re, im = exact_det(a)
-    off = (Fraction(ours.real) - re) ** 2 + (Fraction(ours.imag) - im) ** 2
-    return not off <= max(Fraction(1, 10**20) * (re * re + im * im), 4 * Fraction(1, 2**2148))
+
+    def miss(value):
+        return (Fraction(value.real) - re) ** 2 + (Fraction(value.imag) - im) ** 2
+
+    return not miss(ours) <= max(Fraction(1, 10**20) * (re * re + im * im), 4 * Fraction(1, 2**2148),
+                                 10**4 * miss(theirs))
 
 
 def log_norm(v):
@@ -133,7 +139,7 @@ def scaled_checks(rng, failures, label):
     their_det = complex(np.linalg.det(a))
     ours_det = complex(nm.linalg.det(a))
     if their_det != 0 and np.isfinite(their_det) and not abs(ours_det - their_det) <= 1e-10 * abs(their_det) \
-            and det_misses(a, ours_det):
+            and det_misses(a, ours_det, their_det):
         failures.append(f"{where}: det {ours_det:.6e}, NumPy's {their_det:.6e}")
     values = np.asarray(nm.linalg.eigvals(a))
     if not abs(values.sum() - np.trace(a)) <= 1e-6 * n * np.abs(a).max():
