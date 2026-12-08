@@ -659,6 +659,31 @@ namespace numerical {
      * \param[in]     max_steps The bound of QR steps in all.
      * \throws convergence_error If the iteration has not converged after \p max_steps steps.
      */
+    //! \brief A plane rotation `[cs sn; −sn cs]` taking `(f, g)` to `(r, 0)`.
+    struct plane_rotation_length
+    {
+      double cs; //!< `f / r`.
+      double sn; //!< `g / r`.
+      double r;  //!< \ref rotation_length of `f` and `g`, non-negative.
+    };
+
+    /*!
+     * \brief The rotation taking `(f, g)` to `(r, 0)`, `r` their length (\ref rotation_length), and the identity for
+     *        `f = g = 0`, as LAPACK's `dlartg` takes it, where the quotients would be `0 / 0`. Both underflow in a block
+     *        whose entries lie near the smallest doubles: a 12 × 12 of entries from 1e-240 to 1e263 left one at 1e-257
+     *        beside two at 1e-283, the first QR step made NaNs, and the iteration ran out of steps (`dbdsqr` converges
+     *        on it).
+     */
+    [[nodiscard]] inline plane_rotation_length rotation_to_zero(double f,
+                                                                double g) noexcept
+    {
+      const double r {rotation_length(f, g)};
+      if (r == 0.0) {
+        return {1.0, 0.0, 0.0};
+      }
+      return {f / r, g / r, r};
+    }
+
     template <typename T>
     void bidiagonal_qr(buffer<double>&      d,
                        buffer<double>&      e,
@@ -702,11 +727,11 @@ namespace numerical {
                             double f {((sk + sp) * (sk - sp)) + shift};
                             double g {sk * ek};
                             for (std::size_t j {first}; j + 1 < end; ++j) {
-                              double t  {rotation_length(f, g)};
-                              double cs {f / t};
-                              double sn {g / t};
+                              plane_rotation_length rotation {rotation_to_zero(f, g)};
+                              double                cs {rotation.cs};
+                              double                sn {rotation.sn};
                               if (j != first) {
-                                ee(j - 1) = t;
+                                ee(j - 1) = rotation.r;
                               }
                               f         = (cs * dd(j)) + (sn * ee(j));
                               ee(j)     = (cs * ee(j)) - (sn * dd(j));
@@ -715,10 +740,10 @@ namespace numerical {
                               if (record) {
                                 right.push_back({row_operation::kind::rotate, at(j), at(j + 1), cs, sn});
                               }
-                              t         = rotation_length(f, g);
-                              cs        = f / t;
-                              sn        = g / t;
-                              dd(j)     = t;
+                              rotation  = rotation_to_zero(f, g);
+                              cs        = rotation.cs;
+                              sn        = rotation.sn;
+                              dd(j)     = rotation.r;
                               f         = (cs * ee(j)) + (sn * dd(j + 1));
                               dd(j + 1) = (cs * dd(j + 1)) - (sn * ee(j));
                               if (j + 2 < end) { // past the block, e is zero and stays so
@@ -772,10 +797,10 @@ namespace numerical {
           double f {e[p - 2]};
           e[p - 2] = 0.0;
           for (std::size_t j {p - 1}; j-- > top;) {
-            const double t  {rotation_length(d[j], f)};
-            const double cs {d[j] / t};
-            const double sn {f / t};
-            d[j] = t;
+            const plane_rotation_length rotation {rotation_to_zero(d[j], f)};
+            const double                cs       {rotation.cs};
+            const double                sn       {rotation.sn};
+            d[j] = rotation.r;
             if (j != top) {
               f        = -sn * e[j - 1];
               e[j - 1] = cs * e[j - 1];
@@ -790,10 +815,10 @@ namespace numerical {
           double f {e[zero]};
           e[zero] = 0.0;
           for (std::size_t j {zero + 1}; j < p; ++j) {
-            const double t  {rotation_length(d[j], f)};
-            const double cs {d[j] / t};
-            const double sn {f / t};
-            d[j] = t;
+            const plane_rotation_length rotation {rotation_to_zero(d[j], f)};
+            const double                cs       {rotation.cs};
+            const double                sn       {rotation.sn};
+            d[j] = rotation.r;
             f    = -sn * e[j];
             e[j] = cs * e[j];
             if (record) {

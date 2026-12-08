@@ -8,6 +8,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **`svd` and `lstsq` no longer fail on a matrix whose entries span the doubles**: a 12 × 12 of entries from 1e-240
+  to 1e263 raised "the bidiagonal QR iteration did not converge" (`LinAlgError`), where NumPy answers. A rotation of
+  two entries that had both underflowed to zero divided by their zero length, and the NaNs ran the iteration out of
+  steps; it is now the identity, as LAPACK's `dlartg` makes it. The singular values agree with LAPACK's `dbdsqr`, and
+  `lstsq`'s backward error there is 1.1e-19 (NumPy's 3.2e-19). Any other matrix gets the same bits.
+
 ## 2026.12.3 — 2026-12-04
 
 ### Changed

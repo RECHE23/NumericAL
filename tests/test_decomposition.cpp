@@ -1585,6 +1585,52 @@ TEST(svd_converges_on_a_bidiagonal_graded_either_way)
   }
 }
 
+// The bidiagonal of a 12 × 12 with entries from 1e-240 to 1e263 (scaled.py, seed 473287463 case 224), as svd reduces
+// it: a block of 1e-257 beside two of 1e-283, where the first QR step's rotation met two entries underflowed to zero
+// and divided by their zero length (0 / 0): NaNs, and a convergence_error once the steps ran out, from svd and lstsq.
+// The rotation of (0, 0) is the identity, as LAPACK's dlartg makes it: the iteration converges, its six values above
+// the smallest doubles LAPACK's dbdsqr's (the reference LAPACK 3.12) to 1e-14, B = U Σ Vᵀ, U and V orthonormal.
+TEST(bidiagonal_qr_rotates_entries_underflowed_together)
+{
+  const auto zero              {numerical::detail::rotation_to_zero(0.0, 0.0)};
+  EXPECT(zero.cs == 1.0 && zero.sn == 0.0 && zero.r == 0.0);
+  const auto three_four        {numerical::detail::rotation_to_zero(3.0, 4.0)};
+  EXPECT(three_four.cs == 0.6 && three_four.sn == 0.8 && three_four.r == 5.0);
+  const std::vector<double> d0 {0.0024121084314436651,   2.1600982765627205e-11,  2.6317865046730978e-68,
+                                1.3158850957045991e-257, 1.4165188062909639e-283, 7.2126628431374339e-284,
+                                2.5520597553516062e-304, 0.0, 0.0, 0.0, 0.0, 0.0};
+  const std::vector<double> e0 {1.1572702062812135,      1.4254579479560417e-39,  1.101518350074871e-102,
+                                3.3487214602776287e-273, 7.0345707516678382e-284, 7.2554334757511001e-289,
+                                3.7039590695517427e-300, 0.0, 0.0, 0.0, 0.0, 0.0};
+  const std::array<double, 6> lapack {1.1572727200678532,      4.5023019857742541e-14,  2.6317865046730978e-68,
+                                      1.3158850957045991e-257, 1.6198022110930585e-283, 6.307481550164192e-284};
+  EXPECT(bidiagonal_qr_reconstructs(numerical::buffer<double>(d0.begin(), d0.end()), numerical::buffer<double>(e0.begin(), e0.end())));
+  const std::size_t         n {d0.size()};
+  numerical::buffer<double> d(d0.begin(), d0.end());
+  numerical::buffer<double> e(e0.begin(), e0.end());
+  numerical::buffer<double> ut(n * n, 0.0);
+  numerical::buffer<double> vt(n * n, 0.0);
+  for (std::size_t i {0}; i < n; ++i) {
+    ut[(i * n) + i] = 1.0;
+    vt[(i * n) + i] = 1.0;
+  }
+  numerical::detail::bidiagonal_qr(d, e, ut, vt, n, numerical::detail::svd_qr_steps_per_value * n);
+  for (std::size_t k {0}; k < lapack.size(); ++k) {
+    EXPECT(std::abs((d[k] / lapack[k]) - 1.0) < 1e-14);
+  }
+  for (std::size_t i {0}; i < n; ++i) {
+    for (std::size_t j {0}; j < n; ++j) {
+      double u_dot {0.0};
+      double v_dot {0.0};
+      for (std::size_t k {0}; k < n; ++k) {
+        u_dot += ut[(i * n) + k] * ut[(j * n) + k];
+        v_dot += vt[(i * n) + k] * vt[(j * n) + k];
+      }
+      EXPECT(std::abs(u_dot - (i == j ? 1.0 : 0.0)) < 1e-14 && std::abs(v_dot - (i == j ? 1.0 : 0.0)) < 1e-14);
+    }
+  }
+}
+
 // The deflations of the bidiagonal iteration each have a bidiagonal that reaches them: a zero at the end of
 // the block (chased up from two rows away), a zero inside it (the block splits), a negative entry (its sign
 // moves into V), an order to restore, and the two ways the shift's `b` vanishes. A matrix with no column
