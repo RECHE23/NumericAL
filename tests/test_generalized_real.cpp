@@ -764,3 +764,27 @@ TEST(real_pencil_eigenvectors)
   // A rotation by 90° against I: one conjugate pair ±i, its block's two rows of equal size
   check(matrix<double> {{0.0, -1.0}, {1.0, 0.0}}, unit(2));
 }
+
+// A pencil of entries from 1e-192 to 1e226 (B's 1.3e226 beside β 3.8e115): the entries of β B − α A passed the doubles,
+// and the eigenvector of the second eigenvalue came out NaN, where SciPy's eig(a, b) answers. (α, β) scaled by a power
+// of 2 first, as ztgevc scales them: both vectors on each side are SciPy's (ggev's, of unit 2-norm) up to their sign.
+TEST(real_pencil_eigenvectors_of_entries_spanning_the_doubles)
+{
+  const matrix<double>                       a     {{-6.607195389193266e-192, -7.377859973878034e-148}, {-7.477740243174805e+64, 6.099274011413349e+109}};
+  const matrix<double>                       b     {{-8.499073706146025e+38, -1.3142708290324408e+226}, {1.3323209579966168e-72, -1.7575919705015057e+115}};
+  const numerical::real_generalized_schur    d     {a, b};
+  const std::array<std::array<double, 4>, 2> scipy {{{1.0, 1.0, 0.0, -2.220446049250313e-16},                 // right, row-major
+    {-2.220446049250313e-16, 1.5676072523446425e-111, 1.0, 1.0}}};                                                  // left
+  for (const bool left : {false, true}) {
+    const matrix<C> v    {numerical::generalized_eigenvectors(d, left)};
+    const auto&     want {scipy[left ? 1 : 0]};
+    for (std::size_t k {0}; k < 2; ++k) {
+      const double sign {(v(0, k).real() * want[k]) + (v(1, k).real() * want[2 + k]) < 0.0 ? -1.0 : 1.0};
+      for (std::size_t r {0}; r < 2; ++r) {
+        const double expected {want[(r * 2) + k]};
+        EXPECT(std::isfinite(v(r, k).real()) && v(r, k).imag() == 0.0);
+        EXPECT(expected == 0.0 ? v(r, k).real() == 0.0 : std::abs((sign * v(r, k).real() / expected) - 1.0) < 1e-14);
+      }
+    }
+  }
+}

@@ -2337,12 +2337,25 @@ namespace numerical {
       }
       buffer<C> solved(n * n, C {}); // column k the substitution's x: rows 0 … k for a right vector, k … n − 1 a left
       parallel_for(n, n * n / 2, [&](std::size_t k) {
-                     const C alpha {values[k].first};
-                     const C beta  {values[k].second};
-                     C*      x     {solved.data() + k}; // x[i] at x + i n
+                     C  alpha {values[k].first};
+                     C  beta  {values[k].second};
+                     C* x     {solved.data() + k}; // x[i] at x + i n
                      x[k * n] = C {1.0};
                      if (std::abs(alpha) <= std::numeric_limits<double>::min() && std::abs(beta) <= std::numeric_limits<double>::min()) {
                        return;
+                     }
+                     // (α, β) brought, by a power of 2, to where |β| ‖S‖ and |α| ‖T‖ are at most near 1, as ztgevc scales
+                     // them (its ACOEF and BCOEF): an eigenvalue of the pencil is the pair up to a factor, and each
+                     // entry of β S − α T, each pivot and SMIN take the same power of 2, so x is the same to the bit
+                     // where nothing overflowed. Unscaled, β S passed the doubles (β 3.8e115 beside S's 1.3e226: ∞, then
+                     // NaN in the vector) where SciPy's eig(a, b) answers.
+                     const auto exponent = [](double value, double norm) {
+                                             return value == 0.0 || norm == 0.0 ? std::numeric_limits<int>::min() : std::ilogb(value) + std::ilogb(norm);
+                                           };
+                     const int scale {std::max(exponent(std::abs(beta), s_norm), exponent(std::abs(alpha), t_norm))};
+                     if (scale > 0) {
+                       alpha = C {std::ldexp(alpha.real(), -scale), std::ldexp(alpha.imag(), -scale)};
+                       beta  = C {std::ldexp(beta.real(), -scale), std::ldexp(beta.imag(), -scale)};
                      }
                      // ztgevc's SMIN, at least the smallest normal number: of a zero S or T (`A` or `B` zero) it was 0, and
                      // each zero pivot divided 0 by 0

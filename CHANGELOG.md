@@ -15,6 +15,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   two entries that had both underflowed to zero divided by their zero length, and the NaNs ran the iteration out of
   steps; it is now the identity, as LAPACK's `dlartg` makes it. The singular values agree with LAPACK's `dbdsqr`, and
   `lstsq`'s backward error there is 1.1e-19 (NumPy's 3.2e-19). Any other matrix gets the same bits.
+- **`eig(a, b)`'s eigenvectors are finite for a pencil whose entries span the doubles**: of a 2 × 2 with entries from
+  1e-192 to 1e226, the second eigenvector came out NaN, where SciPy answers; drawn pencils scaled to 1e±150 gave a
+  vector not finite one time in five. Each entry `β B − α A` passed the doubles; `(α, β)` is now scaled by a power of
+  2 first, as LAPACK's `ztgevc` scales it, and the vectors are SciPy's to their last digits. A pencil whose products
+  stayed in range gets the same bits.
 
 ## 2026.12.3 — 2026-12-04
 
