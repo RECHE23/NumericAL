@@ -117,10 +117,19 @@ def residuals(ours, theirs, measure, their_measure=None):
     return errors
 
 
+def logm_backward(x, a):
+    """`expm(X) − A` against ‖A‖ max(1, ‖X‖): the rounding of X alone moves expm(X) by about ‖X‖ ε of itself (a
+    2 × 2 at 1e150 has log entries near 346, whose last place is 5.7e-14), and expm is taken as e^μ expm(X − μI), μ
+    the mean of X's diagonal, where scipy.linalg.expm of X itself erred 25 times its own backward error there."""
+    n = x.shape[0]
+    mu = np.trace(x) / max(n, 1)
+    shifted = sl.expm(x - mu * np.eye(n))
+    return ratio(fro(np.exp(mu) * shifted - a), fro(a) * max(1.0, float(np.abs(x).max(initial=0.0))))
+
+
 def op_logm(a, rng, scale):
     a = a + (fro(a) / np.sqrt(a.shape[0]) + scale) * np.eye(a.shape[0])  # off the negative axis
-    return residuals(lambda: np.asarray(numerical.logm(a)), lambda: sl.logm(a),
-                     lambda x: ratio(fro(sl.expm(x) - a), fro(a)))
+    return residuals(lambda: np.asarray(numerical.logm(a)), lambda: sl.logm(a), lambda x: logm_backward(x, a))
 
 
 def op_sqrtm(a, rng, scale):
