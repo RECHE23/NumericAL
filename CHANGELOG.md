@@ -29,6 +29,14 @@ A change that can break code is listed under **Breaking** and held for a month's
   answer is now refused (`LinAlgError`), as SciPy refuses it, where it was returned at 0.17 of its terms. The step
   solves its Lyapunov equation from one Schur form where it computed two; the time is unchanged at orders 8 to 200.
 
+### Changed
+
+- **`qr(a, pivoting=True)` is faster, with the same answers to the bit**: of 512 × 512, 16.8 → 12.0 ms on an M1 Pro
+  (SciPy's, through Accelerate, 12.0), 20.9 → 17.3 ms on an AVX2 core (SciPy's, through OpenBLAS, 19.9); 128 × 128
+  449 → 372 µs and 844 → 778 µs. Each step takes the reflector's products with the columns four at a time, sharing
+  each load, and the pivot row's and the block's sums over every column at once, where each was a chain of
+  dependent additions; the matrix goes to columns, and `Q` takes `R`'s phases, without reading across the rows.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

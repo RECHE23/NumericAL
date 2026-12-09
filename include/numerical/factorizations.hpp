@@ -3967,20 +3967,64 @@ namespace numerical {
 
   namespace detail {
 
-    //! \brief `Σ x[i] y[i]`, vectorised (\ref dot_product): `xᴴ y` for real numbers.
-    [[nodiscard]] inline double adjoint_dot(const double* x,
-                                            const double* y,
-                                            std::size_t   count)
-    {
-      return dot_product(x, y, count);
-    }
-
     //! \brief `Σ conj(x[i]) y[i]`, vectorised (\ref conjugate_dot_product): `xᴴ y`.
     [[nodiscard]] inline std::complex<double> adjoint_dot(const std::complex<double>* x,
                                                           const std::complex<double>* y,
                                                           std::size_t                 count)
     {
       return conjugate_dot_product(x, y, count);
+    }
+
+    //! \brief `Σ a_j[i] y[i]` of each of the \p columns real columns `a_j` at \p a (\p ld apart) with \p y, into
+    //!        \p out: four columns at a time by \ref row_dots, each the bits of its own \ref dot_product, the four
+    //!        sharing each load of \p y.
+    inline void adjoint_dots(const double* a,
+                             std::size_t   ld,
+                             std::size_t   columns,
+                             const double* y,
+                             std::size_t   count,
+                             double*       out)
+    {
+      row_dots(a, ld, columns, y, count, out);
+    }
+
+    //! \brief \ref adjoint_dot of each of the \p columns complex columns at \p a (\p ld apart) with \p y, into \p out.
+    inline void adjoint_dots(const std::complex<double>* a,
+                             std::size_t                 ld,
+                             std::size_t                 columns,
+                             const std::complex<double>* y,
+                             std::size_t                 count,
+                             std::complex<double>*       out)
+    {
+      for (std::size_t j {0}; j < columns; ++j) {
+        out[j] = adjoint_dot(a + (j * ld), y, count);
+      }
+    }
+
+    //! \brief `xᴴ` times each of the \p columns real columns at \p a (\p ld apart), into \p out: four columns at a
+    //!        time by \ref row_dots, each the bits of \ref dot_product `(x, column)` (a product's factors in either
+    //!        order, the same bits), the four sharing each load of \p x.
+    inline void reflector_dots(const double* x,
+                               const double* a,
+                               std::size_t   ld,
+                               std::size_t   columns,
+                               std::size_t   count,
+                               double*       out)
+    {
+      row_dots(a, ld, columns, x, count, out);
+    }
+
+    //! \brief \ref reflector_dots of complex numbers, a column at a time.
+    inline void reflector_dots(const std::complex<double>* x,
+                               const std::complex<double>* a,
+                               std::size_t                 ld,
+                               std::size_t                 columns,
+                               std::size_t                 count,
+                               std::complex<double>*       out)
+    {
+      for (std::size_t j {0}; j < columns; ++j) {
+        out[j] = adjoint_dot(x, a + (j * ld), count);
+      }
     }
 
     //! \brief The 2-norm of the \p count entries at \p x, scaled by the largest so no square overflows or underflows.
@@ -4030,11 +4074,7 @@ namespace numerical {
       const std::size_t k {std::min(m, n)};
       detail::require_finite(a, "pivoted QR");
       buffer<T> w(m * n); // by columns, each contiguous: the steps' sums, updates and exchanges go down them
-      for (std::size_t i {0}; i < m; ++i) {
-        for (std::size_t j {0}; j < n; ++j) {
-          w[(j * m) + i] = a(i, j);
-        }
-      }
+      detail::transpose_into(std::to_address(a.begin()), m, n, w.data());
       buffer<double> current(n);
       buffer<double> reference(n);
       permutation_.resize(n);
@@ -4051,6 +4091,7 @@ namespace numerical {
       while (start < top) {
         start += factor_block(w, m, n, start, std::min(pivoted_qr_block, top - start), current, reference, reflectors, taus);
       }
+      buffer<T> dots(n);
       for (std::size_t step {start}; step < k; ++step) {
         const std::size_t pivot {static_cast<std::size_t>(std::max_element(current.begin() + static_cast<std::ptrdiff_t>(step), current.end()) - current.begin())};
         T* const          head  {w.data() + (step * m)};
@@ -4076,9 +4117,12 @@ namespace numerical {
           head[step] = beta;
           std::fill(head + step + 1, head + m, T {});
         }
-        for (std::size_t j {step + 1}; j < n; ++j) { // Hᴴ = I − τ̄ v vᴴ on the columns right of the pivot
+        // Hᴴ = I − τ̄ v vᴴ on the columns right of the pivot: their products with v first (\ref detail::reflector_dots),
+        // a column's update touching no other's product
+        detail::reflector_dots(v.data(), w.data() + ((step + 1) * m) + step, m, n - (step + 1), m - step, dots.data());
+        for (std::size_t j {step + 1}; j < n; ++j) {
           T* const column {w.data() + (j * m)};
-          const T  dot    {detail::adjoint_dot(v.data(), column + step, m - step)};
+          const T  dot    {dots[j - (step + 1)]};
           detail::subtract_product(column + step, detail::conj_of(tau) * dot, v.data(), m - step);
           if (current[j] != 0.0) { // LAPACK's downdate of the norm by the entry the reflection took into row step
             const double ratio {std::abs(column[step]) / current[j]};
@@ -4109,7 +4153,9 @@ namespace numerical {
       }
       buffer<T> q;
       detail::form_q_into(q, blocks, m, 0, rows, false);
-      for (std::size_t i {0}; i < k; ++i) { // R's diagonal real and non-negative, Q's column i taking the phase
+      std::vector<T>    phases(k); // R's diagonal real and non-negative, Q's column i taking the phase
+      std::vector<bool> turned(k); // the columns a phase multiplies: none where R's diagonal is 0
+      for (std::size_t i {0}; i < k; ++i) {
         const double modulus {std::abs(r[(i * n) + i])};
         if (modulus == 0.0) {
           continue;
@@ -4119,8 +4165,15 @@ namespace numerical {
           r[(i * n) + j] *= detail::conj_of(phase);
         }
         r[(i * n) + i] = T {modulus};
-        for (std::size_t row {0}; row < m; ++row) {
-          q[(row * rows) + i] *= phase;
+        phases[i]      = phase;
+        turned[i]      = true;
+      }
+      for (std::size_t row {0}; row < m; ++row) { // Q by its rows: a column read across them missed on each element
+        T* const line {q.data() + (row * rows)};
+        for (std::size_t i {0}; i < k; ++i) {
+          if (turned[i]) {
+            line[i] *= phases[i];
+          }
         }
       }
       q_ = matrix<T> {m, rows, std::move(q)};
@@ -4170,11 +4223,12 @@ namespace numerical {
     {
       const double             tolerance                    {std::sqrt(std::numeric_limits<double>::epsilon())};
       const std::size_t        cols                         {n - start};
-      buffer<T>                f(cols * pivoted_qr_block, T {}); // F by rows: F(j, t) at f[j·block + t], j from start
+      buffer<T>                f(cols * pivoted_qr_block, T {}); // F by columns: F(j, t) at f[t·cols + j], j from start
       buffer<T>                coefficients(pivoted_qr_block);
+      buffer<T>                sums(cols);                       // a step's sums over F's columns, one for each j: they go down F's columns
       std::vector<std::size_t> deferred;
       std::size_t              done {0};
-      const auto               row_of_f = [&f](std::size_t j) { return f.data() + (j * pivoted_qr_block); };
+      const auto               column_of_f = [&f, cols](std::size_t t) { return f.data() + (t * cols); };
       while (done < width && deferred.empty()) {
         const std::size_t kk    {done};
         const std::size_t step  {start + kk};
@@ -4182,14 +4236,16 @@ namespace numerical {
         T* const          head  {w.data() + (step * m)};
         if (pivot != step) {
           std::swap_ranges(head, head + m, w.data() + (pivot * m));
-          std::swap_ranges(row_of_f(kk), row_of_f(kk) + kk, row_of_f(pivot - start));
+          for (std::size_t t {0}; t < kk; ++t) {
+            std::swap(column_of_f(t)[kk], column_of_f(t)[pivot - start]);
+          }
           std::swap(permutation_[step], permutation_[pivot]);
           std::swap(current[step], current[pivot]);
           std::swap(reference[step], reference[pivot]);
         }
         if (kk > 0) { // the column's share of the earlier reflections: A(step:, step) −= V(step:, ·) F(kk, ·)ᴴ
           for (std::size_t t {0}; t < kk; ++t) {
-            coefficients[t] = detail::conj_of(row_of_f(kk)[t]);
+            coefficients[t] = detail::conj_of(column_of_f(t)[kk]);
           }
           detail::subtract_products(head + step, coefficients.data(), w.data() + (start * m) + step, m, kk, m - step);
         }
@@ -4208,39 +4264,49 @@ namespace numerical {
           diagonal = beta;
         }
         std::copy(v.begin(), v.end(), head + step); // v in place (its 1 on the diagonal) while the block lasts
-        const auto conjugate_dot = [&v, m, step](const T* column) { // A(step:, j)ᴴ v, vectorised
-                                     return detail::adjoint_dot(column + step, v.data(), m - step);
-                                   };
-        // F(j, kk) = τ A(step:, j)ᴴ v, each column its own dot product: by bands of columns on the threads
+        // F(j, kk) = τ A(step:, j)ᴴ v, each column its own dot product (\ref detail::adjoint_dots, four columns sharing
+        // each load of v): by bands of columns on the threads
+        T* const          fresh {column_of_f(kk)};
         const std::size_t later {cols - (kk + 1)};
         detail::parallel_for((later + pivoted_qr_band - 1) / pivoted_qr_band, (m - step) * pivoted_qr_band, [&](std::size_t band) {
                                const std::size_t first {kk + 1 + (band * pivoted_qr_band)};
                                const std::size_t last {std::min(cols, first + pivoted_qr_band)};
+                               detail::adjoint_dots(w.data() + ((start + first) * m) + step, m, last - first, v.data(), m - step, fresh + first);
                                for (std::size_t j {first}; j < last; ++j) {
-                                 row_of_f(j)[kk] = tau * conjugate_dot(w.data() + ((start + j) * m));
+                                 fresh[j] = tau * fresh[j];
                                }
                              });
-        for (std::size_t j {0}; j <= kk; ++j) {
-          row_of_f(j)[kk] = T {};
-        }
+        std::fill(fresh, fresh + kk + 1, T {});
+        // Each j's sums below run over t in order from 0, for every j at once down F's columns: no chain of
+        // dependent additions along a row of F.
         if (kk > 0) { // less the earlier reflectors' share: F(·, kk) += F(·, 0:kk) (−τ V(step:, 0:kk)ᴴ v)
+          detail::adjoint_dots(w.data() + (start * m) + step, m, kk, v.data(), m - step, coefficients.data());
           for (std::size_t t {0}; t < kk; ++t) {
-            coefficients[t] = -tau * conjugate_dot(w.data() + ((start + t) * m));
+            coefficients[t] = -tau * coefficients[t];
+          }
+          std::fill(sums.begin(), sums.end(), T {});
+          for (std::size_t t {0}; t < kk; ++t) {
+            const T        coefficient {coefficients[t]};
+            const T* const earlier     {column_of_f(t)};
+            for (std::size_t j {0}; j < cols; ++j) {
+              sums[j] += earlier[j] * coefficient;
+            }
           }
           for (std::size_t j {0}; j < cols; ++j) {
-            T sum {};
-            for (std::size_t t {0}; t < kk; ++t) {
-              sum += row_of_f(j)[t] * coefficients[t];
-            }
-            row_of_f(j)[kk] += sum;
+            fresh[j] += sums[j];
           }
         }
-        for (std::size_t j {kk + 1}; j < cols; ++j) { // the pivot row: A(step, j) −= A(step, start:step+1) F(j, 0:kk+1)ᴴ
-          T sum {};
-          for (std::size_t t {0}; t <= kk; ++t) {
-            sum += w[((start + t) * m) + step] * detail::conj_of(row_of_f(j)[t]);
+        // the pivot row: A(step, j) −= A(step, start:step+1) F(j, 0:kk+1)ᴴ
+        std::fill(sums.begin() + static_cast<std::ptrdiff_t>(kk + 1), sums.end(), T {});
+        for (std::size_t t {0}; t <= kk; ++t) {
+          const T        entry {w[((start + t) * m) + step]};
+          const T* const share {column_of_f(t)};
+          for (std::size_t j {kk + 1}; j < cols; ++j) {
+            sums[j] += entry * detail::conj_of(share[j]);
           }
-          w[((start + j) * m) + step] -= sum;
+        }
+        for (std::size_t j {kk + 1}; j < cols; ++j) {
+          w[((start + j) * m) + step] -= sums[j];
         }
         for (std::size_t j {step + 1}; j < n; ++j) { // the norms downdated as laqp2's; one that lost too much waits
           if (current[j] != 0.0) {                     // for the product (the blocks end 128 columns before the last)
@@ -4268,7 +4334,7 @@ namespace numerical {
                              const std::size_t                last {std::min(cols, first + pivoted_qr_band)};
                              for (std::size_t j {first}; j < last; ++j) {
                                for (std::size_t t {0}; t < done; ++t) {
-                                 terms[t] = detail::conj_of(row_of_f(j)[t]);
+                                 terms[t] = detail::conj_of(column_of_f(t)[j]);
                                }
                                detail::subtract_products(w.data() + ((start + j) * m) + below, terms.data(), w.data() + (start * m) + below, m, done, m - below);
                              }
