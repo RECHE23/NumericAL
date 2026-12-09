@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.4 — 2026-12-09
+
 ### Fixed
 
 - **`svd` and `lstsq` no longer fail on a matrix whose entries span the doubles**: a 12 × 12 of entries from 1e-240
