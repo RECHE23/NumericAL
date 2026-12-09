@@ -22,6 +22,7 @@ import sys
 import time
 import warnings
 import zlib
+from fractions import Fraction
 
 import numpy as np
 
@@ -416,6 +417,28 @@ def reductions(rng):
                  axis=axis)
 
 
+def stone_ties(a, span):
+    """The numbers of equal bins NumPy's "stone" estimator gives `a` over `span` for every count of bins at which its
+    cost is least, computed exactly: the cost (2 - (n + 1) sum(p^2)) k / ptp of k bins, p the shares of the n values in
+    range, ties exactly at small n (three values in 2, 1, 0 for 3 bins and 0, 2, 0, ..., 1 for 9: -2/ptp both), and
+    the first of the rounded costs is taken, which a dot product's rounding moves (NumPy on aarch64 Linux took 1 bin
+    where NumericAL and NumPy elsewhere took 9). An empty list where `a` has no ties or the estimator stops early."""
+    if not a.size or not np.all(np.isfinite(a)):
+        return []
+    first, last = (float(span[0]), float(span[1])) if span is not None else (float(a.min()), float(a.max()))
+    x = a[(a >= first) & (a <= last)]
+    n = x.size
+    ptp = float(np.ptp(x)) if n else 0.0
+    if n <= 1 or ptp == 0 or first == last:
+        return []
+    costs = {}
+    for k in range(1, max(100, int(np.sqrt(n))) + 1):
+        squares = sum(Fraction(int(c)) ** 2 for c in np.histogram(x, bins=k, range=(first, last))[0])
+        costs[k] = (2 - (n + 1) * squares / n ** 2) * k
+    least = min(costs.values())
+    return [int(np.ceil((last - first) / (ptp / k))) for k, cost in costs.items() if cost == least]
+
+
 def histograms(rng):
     a = small_floats(rng, (int(rng.choice([0, 1, 5, 40])),))
     estimators = ["fd", "doane", "scott", "stone", "rice", "sturges", "sqrt"] + (["auto"] if NUMPY >= (2, 3) else [])
@@ -423,6 +446,14 @@ def histograms(rng):
     span = (float(rng.uniform(-6, 0)), float(rng.uniform(0, 6))) if rng.random() < 0.3 else None
     weights = rng.integers(0, 3, a.shape).astype(np.float64) if rng.random() < 0.3 and not isinstance(bins, str) \
         else None
+    if bins == "stone":  # Stone's cost tied exactly between bin counts: either side's rounding of it picks one
+        tied = stone_ties(a, span)
+        if len(tied) > 1:
+            try:
+                mine = len(numerical.histogram_bin_edges(ours(a), bins="stone", range=span)) - 1
+            except Exception:  # noqa: BLE001 (reported by the checks below, which call it again)
+                mine = None
+            bins = mine if mine in tied else bins
     # the edges end at the values' min and max: on x86-64, NumPy's take a zero's sign from its loops' order
     same(EXTREME_ZEROS, "", "histogram", a, bins=bins, range=span, weights=weights, density=bool(rng.random() < 0.2))
     same(EXTREME_ZEROS, "", "histogram_bin_edges", a, bins=bins, range=span)
