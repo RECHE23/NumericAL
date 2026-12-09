@@ -21,7 +21,9 @@ A change that can break code is listed under **Breaking** and held for a month's
   2 first, as LAPACK's `ztgevc` scales it, up as well as down, and the vectors are SciPy's to their last digits. Below
   the doubles, the same products came out zero: an infinite eigenvalue's vector beside a `B` of entries near 1e-184
   was the unit vector of its place, 2.8e-5 off `B`'s kernel. A pencil whose products stayed in range gets the same
-  bits.
+  bits. A singular pencil (`α` and `β` both negligible) is now one beside `‖S‖` and `‖T‖`, as `ztgevc` reads its
+  pencil scaled near 1, not below the smallest normal number outright: of `S = [[1, 1], [0, 0]]` beside
+  `T = diag(1e-300, 1e-310)`, the eigenvalue 0's vector was `(0, 1)` where SciPy's is `(−1, 1)/√2`.
 
 ### Changed
 

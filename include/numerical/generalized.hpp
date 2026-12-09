@@ -2314,8 +2314,8 @@ namespace numerical {
      *        \p values, as LAPACK's `ztgevc`: for each `(α, β)`, `x` with `(β S − α T) x = 0` and `x_k = 1` by back
      *        substitution (`yᴴ (β S − α T) = 0` forward for a left one), then `basis x` made of unit 2-norm; a diagonal
      *        entry of `β S − α T` below `ε (|β| ‖S‖ + |α| ‖T‖)`, or the smallest normal number, taken as that bound
-     *        (`SMIN`), and `α` and `β` both zero
-     *        (a singular pencil) given the unit vector of its place. The substitutions on the threads, each on its own;
+     *        (`SMIN`), and `α` and `β` both negligible beside `‖S‖` and `‖T‖` (a singular pencil: below the smallest
+     *        normal number to 1) given the unit vector of its place. The substitutions on the threads, each on its own;
      *        the basis applied to their nonzero parts by one product.
      * \return The vectors as columns.
      */
@@ -2341,7 +2341,14 @@ namespace numerical {
                      C  beta  {values[k].second};
                      C* x     {solved.data() + k}; // x[i] at x + i n
                      x[k * n] = C {1.0};
-                     if (std::abs(alpha) <= std::numeric_limits<double>::min() && std::abs(beta) <= std::numeric_limits<double>::min()) {
+                     // a singular pencil where α is negligible beside ‖S‖ and β beside ‖T‖ (below the smallest normal
+                     // number to 1, ztgevc's SAFMIN of its pencil scaled near 1): S and T at A's and B's scale, an
+                     // absolute SAFMIN took the eigenvalue 0 of β 1e-310 beside a T of 1e-300 for a singular pencil,
+                     // and its vector for the unit one of its place
+                     const auto negligible = [](double value, double norm) {
+                                               return value == 0.0 || std::ilogb(value) - std::ilogb(norm) < std::numeric_limits<double>::min_exponent - 1; // value ≤ norm
+                                             };
+                     if (negligible(std::abs(alpha), s_norm) && negligible(std::abs(beta), t_norm)) {
                        return;
                      }
                      // (α, β) brought, by a power of 2, to where the larger of |β| ‖S‖ and |α| ‖T‖ is near 1, as ztgevc
@@ -2423,8 +2430,9 @@ namespace numerical {
    *        `scipy.linalg.eig(a, b)`: for each eigenvalue `(α, β)` in the diagonals' order, `x` with `(β S − α T) x = 0`
    *        and `x_k = 1` by back substitution (`yᴴ (β S − α T) = 0` forward for a left one), then `Z x` (`Q y`) made of
    *        unit 2-norm, as SciPy normalises `ggev`'s; a diagonal entry of `β S − α T` below `ε (|β| ‖S‖ + |α| ‖T‖)` taken
-   *        as that bound (`ztgevc`'s `SMIN`, at least the smallest normal number), and an eigenvalue with `α` and `β` both zero (a singular pencil) given the
-   *        unit vector of its place, as `ztgevc` gives it.
+   *        as that bound (`ztgevc`'s `SMIN`, at least the smallest normal number), and an eigenvalue with `α` and `β`
+   *        both negligible beside `‖S‖` and `‖T‖` (a singular pencil) given the unit vector of its place, as `ztgevc`
+   *        gives it.
    * \return The vectors as columns.
    */
   [[nodiscard]] inline matrix<std::complex<double>> generalized_eigenvectors(const generalized_schur& d,

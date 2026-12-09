@@ -804,3 +804,22 @@ TEST(real_pencil_infinite_eigenvector_beside_a_tiny_t)
   EXPECT(std::abs(((v(0, 1).real() / v(1, 1).real()) / (-b(1, 1) / b(1, 0))) - 1.0) < 1e-14);
   EXPECT(std::abs(v(0, 0)) == 1.0 && std::abs(v(1, 0)) < 1e-15);
 }
+
+// A singular pencil is one whose α and β are negligible beside ‖S‖ and ‖T‖ (below the smallest normal number to 1, as
+// ztgevc reads its pencil scaled near 1), not below it outright: of S = [[1, 1], [0, 0]] beside T = diag(1e-300,
+// 1e-310), the second eigenvalue is 0 (β 1e-310 beside ‖T‖ 1e-300) and its vector S's kernel, (−1, 1)/√2, as SciPy's;
+// the absolute test gave (0, 1). Beside a T of norm 1, the same β is negligible: the unit vector, as SciPy's.
+TEST(real_pencil_singular_test_relative_to_its_norms)
+{
+  const matrix<double> s {{1.0, 1.0}, {0.0, 0.0}};
+  for (const double t00 : {1e-300, 1.0}) {
+    const numerical::real_generalized_schur d {s, matrix<double> {{t00, 0.0}, {0.0, 1e-310}}};
+    const matrix<C>                         v {numerical::generalized_eigenvectors(d, false)};
+    EXPECT(d.values()[1].alphar == 0.0 && d.values()[1].beta == 1e-310);
+    const double half                         {std::sqrt(0.5)};
+    const double want0                        {t00 == 1.0 ? 0.0 : -half};
+    const double want1                        {t00 == 1.0 ? 1.0 : half};
+    EXPECT(std::abs(v(0, 1).real() - want0) < 1e-15 && std::abs(v(1, 1).real() - want1) < 1e-15);
+    EXPECT(v(0, 0).real() == 1.0 && v(1, 0).real() == 0.0);
+  }
+}

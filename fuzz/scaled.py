@@ -169,7 +169,8 @@ def factors_error(name, a, decompose):
 def pencil_error(a, b, decompose):
     """The largest |β A v − α B v| / ((|β| ‖A‖ + |α| ‖B‖) ‖v‖) over `decompose`'s eigenvectors of (a, b), from A and B
     divided by powers of 2 near their largest entries and (α, β) scaled with them: infinite for an exception or a
-    non-finite answer."""
+    non-finite answer. A pair whose α and β are both below the smallest normal number beside ‖A‖ and ‖B‖ is a singular
+    pencil's (ztgevc's SAFMIN test, of a pencil scaled near 1): 0 for any vector, as SciPy's (0, 0) measures."""
     try:
         (alpha, beta), v = (np.asarray(x) for x in decompose(a, b))
     except Exception:  # noqa: BLE001
@@ -182,6 +183,8 @@ def pencil_error(a, b, decompose):
     for k in range(v.shape[1]):
         x = v[:, k] / max(np.abs(v[:, k]).max(), np.finfo(float).tiny)
         p, q = complex(beta[k]), complex(alpha[k])
+        if (q == 0 or np.frexp(abs(q))[1] - ea < -1022) and (p == 0 or np.frexp(abs(p))[1] - eb < -1022):
+            continue  # α and β negligible beside ‖A‖ and ‖B‖: a singular pencil, as ztgevc reads one, any vector its own
         shift = max(ea + np.frexp(abs(p))[1] if p else -10**6, eb + np.frexp(abs(q))[1] if q else -10**6)
         ps = complex(np.ldexp(p.real, ea - shift), np.ldexp(p.imag, ea - shift))
         qs = complex(np.ldexp(q.real, eb - shift), np.ldexp(q.imag, eb - shift))
