@@ -19,6 +19,16 @@ A change that can break code is listed under **Breaking** and held for a month's
   Of 900 drawn matrices scaled to 1e±20, those where NumPy's eigenvectors are exact to 1e-10 and ours off by more
   than 1e-8 in some component went from 23 to 3.
 
+- **`solve_continuous_are` reaches the rounding on badly scaled equations, and no longer returns a solution that does
+  not stabilise**: of 3000 drawn equations of orders 2 to 6 with a graded `A` (up to 1e9) and `B`, `Q`, `R` scaled
+  from 1e-8 to 1e10, 133 were answered at more than 1e-12 of their terms, the worst at 0.54 (SciPy's at up to 0.5 on
+  the same); now the worst is at 9.4e-16. Newton's refinement after the Schur method took one step, which a graded
+  equation's Schur answer may need several of; it now steps until the residual, relative to the equation's terms,
+  reaches the rounding or stops falling. Each step's closed loop is checked stable by the Schur form the step already
+  computes: from an answer that does not stabilise, Newton converges to another solution of the equation, and such an
+  answer is now refused (`LinAlgError`), as SciPy refuses it, where it was returned at 0.17 of its terms. The step
+  solves its Lyapunov equation from one Schur form where it computed two; the time is unchanged at orders 8 to 200.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

@@ -683,6 +683,46 @@ TEST(riccati_continuous_takes_a_step_of_newton)
   EXPECT(continuous_residual(stiff, numerical::detail::as_complex(y), false, false) < 1e-14);
 }
 
+// Newton's steps until the residual is at the rounding: a graded A (eigenvalues −6.5·10⁸ and 2.7·10⁸) with G near
+// 2·10⁻¹², X near 5·10²⁰; one step from the Schur method's answer leaves it at 1.5·10⁻⁶ of its terms (SciPy 1.18's
+// 4.6·10⁻⁴), the next ones at the rounding; the closed loop stable (−6.5·10⁸ and −2.7·10⁸).
+TEST(riccati_continuous_steps_of_newton_reach_the_rounding)
+{
+  using M = matrix<double>;
+  const M a      {{-0x1.36475633245c7p+29, 0x1.519f3381f9d3cp-10},
+    {0x1.83f2e71086574p+7, 0x1.010b12d3f421cp+28}};
+  const M b      {{0x1.1fd90d5dd1c09p-11},
+    {-0x1.3d7493418e5c9p-11}};
+  const M q      {{0x1.cd784b06390d6p+22, 0x1.823733213ae65p+20},
+    {0x1.823733213ae65p+20, 0x1.c618e38d6991ep+23}};
+  const M r      {{0x1.3a790edbed660p+18}};
+  const M x      {numerical::solve_continuous_are(a, b, q, r)};
+  EXPECT(continuous_backward(a, b, q, r, x) < 4.0 * std::numeric_limits<double>::epsilon());
+  const M closed {a - (b * numerical::solve(r, numerical::transpose(b) * x))};
+  for (const std::complex<double>& pole : numerical::eigenvalues(closed)) {
+    EXPECT(pole.real() < 0.0);
+  }
+}
+
+// Newton's steps from an X that does not stabilise converge to another solution: A of 10⁹ with one eigenvalue at
+// 5.9·10⁸, B of 3·10⁻⁶ and R of 5·10⁻⁸; the Schur method's X of 8·10¹⁴ at 0.17 of its terms, the steps would reach one
+// of 3·10⁻¹² at the rounding, its closed loop still with 5.9·10⁸. Refused, as SciPy refuses it.
+TEST(riccati_continuous_refuses_a_closed_loop_that_is_not_stable)
+{
+  using M = matrix<double>;
+  const M a {{-0x1.1baa983724d42p+29, -0x1.c8a3a415f90d8p-25, -0x1.7df1c905dfb17p-16, 0x1.39fdef2ecee5fp-16},
+    {0x1.372c5ff3486d8p-17, -0x1.1baa983722b12p+29, -0x1.b740e29786c5cp-5, 0x1.64b2be05e707bp+4},
+    {0x1.8e11700c5e270p-3, -0x1.24212506d9be5p+1, -0x1.1baa9d1097c9dp+29, 0x1.76988015976dep+16},
+    {-0x1.fd87e9ad11b8cp+7, 0x1.5f326b4d44b53p+14, 0x1.74459452bf2c6p+23, 0x1.1ba2f5c24a9b8p+29}};
+  const M b {{-0x1.afd22ac42cc96p-20}, {-0x1.735c28965e89cp-20}, {-0x1.bf825ffa8dcdfp-20}, {-0x1.71465f8c6dc6ap-25}};
+  const M q {{0x1.3ccd0f52b433ap-22, -0x1.679d3eba11734p-26, 0x1.9e9ae88a063d7p-24, 0x1.8e39aa75eaf82p-26},
+    {-0x1.679d3eba11734p-26, 0x1.5ac42b448135ep-21, -0x1.eec259ede6042p-26, -0x1.d4f8ccab9de0dp-24},
+    {0x1.9e9ae88a063d7p-24, -0x1.eec259ede6042p-26, 0x1.e4707c15b1045p-22, 0x1.5f52d10f47f19p-25},
+    {0x1.8e39aa75eaf82p-26, -0x1.d4f8ccab9de0dp-24, 0x1.5f52d10f47f19p-25, 0x1.68d000a06f1b2p-22}};
+  const M r {{0x1.d5bd81d46eb0cp-25}};
+  EXPECT_THROWS(static_cast<void>(numerical::solve_continuous_are(a, b, q, r)), numerical::singular_matrix_error);
+}
+
 // The Hamiltonian's real Schur form refusing (its basis failing the symmetry test: B of 9e6 beside an R of 3e2 and a
 // Q of 3e7), and that refusal was the answer; the pencil's, as SciPy's, answers at 3e-17 of its terms (SciPy 1.18's
 // 2e-16), the closed loop stable.

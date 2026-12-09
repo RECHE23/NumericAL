@@ -857,6 +857,38 @@ namespace numerical {
         l += nl;
       }
     }
+
+    /*!
+     * \brief The solution `X` of `A X + X Aᴴ = Q` from the Schur form \p form of `A` (`n ≥ 1`), as
+     *        \ref solve_continuous_lyapunov solves it from its own: `R Y + Y Rᴴ = Uᴴ Q U` by blocks, then `X = U Y Uᴴ`. `Rᴴ` is lower
+     *        triangular: with `J` the order reversed, `J Rᴴ J` is upper (quasi-)triangular, so `R (Y J) + (Y J)(J Rᴴ J)
+     *        = (Uᴴ Q U) J` is solved by blocks as LAPACK's `trsyl`.
+     */
+    template <typename T>
+    [[nodiscard]] matrix<T> lyapunov_from_schur(const schur_decomposition<T>& form,
+                                                const matrix<T>&              q)
+    {
+      const std::size_t n        {q.rows()};
+      const matrix<T>&  u        {form.z()};
+      const matrix<T>&  r        {form.t()};
+      const matrix<T>   f        {adjoint_of(u) * q * u};
+      buffer<T>         y(n * n);        // (Uᴴ Q U) J, then Y J
+      buffer<T>         reversed(n * n); // J Rᴴ J
+      for (std::size_t i {0}; i < n; ++i) {
+        for (std::size_t j {0}; j < n; ++j) {
+          y[(i * n) + j]        = f(i, n - 1 - j);
+          reversed[(i * n) + j] = conj_of(r(n - 1 - j, n - 1 - i));
+        }
+      }
+      triangular_sylvester(buffer<T>(r.begin(), r.end()), n, reversed, n, y);
+      buffer<T> x(n * n);
+      for (std::size_t i {0}; i < n; ++i) {
+        for (std::size_t j {0}; j < n; ++j) {
+          x[(i * n) + j] = y[(i * n) + n - 1 - j];
+        }
+      }
+      return u * matrix<T> {n, n, std::move(x)} *adjoint_of(u);
+    }
   } // namespace detail
 
   /*!
@@ -924,26 +956,7 @@ namespace numerical {
     if (n == 0) {
       return matrix<T> {0, 0, buffer<T> {}};
     }
-    const schur_decomposition<T> form {a};
-    const matrix<T>&             u    {form.z()};
-    const matrix<T>&             r    {form.t()};
-    const matrix<T>              f    {detail::adjoint_of(u) * q * u};
-    buffer<T>                    y(n * n);        // (Uᴴ Q U) J, then Y J
-    buffer<T>                    reversed(n * n); // J Rᴴ J
-    for (std::size_t i {0}; i < n; ++i) {
-      for (std::size_t j {0}; j < n; ++j) {
-        y[(i * n) + j]        = f(i, n - 1 - j);
-        reversed[(i * n) + j] = detail::conj_of(r(n - 1 - j, n - 1 - i));
-      }
-    }
-    detail::triangular_sylvester(buffer<T>(r.begin(), r.end()), n, reversed, n, y);
-    buffer<T> x(n * n);
-    for (std::size_t i {0}; i < n; ++i) {
-      for (std::size_t j {0}; j < n; ++j) {
-        x[(i * n) + j] = y[(i * n) + n - 1 - j];
-      }
-    }
-    return u * matrix<T> {n, n, std::move(x)} *detail::adjoint_of(u);
+    return detail::lyapunov_from_schur(schur_decomposition<T> {a}, q);
   }
 
   namespace detail {

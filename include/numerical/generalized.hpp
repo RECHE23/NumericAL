@@ -3001,11 +3001,13 @@ namespace numerical {
 
     /*!
      * \brief The residual `Aᴴ X E + Eᴴ X A − (Eᴴ X B + S) R⁻¹ (Bᴴ X E + Sᴴ) + Q` of the continuous equation at the
-     *        Hermitian \p x, and the closed loop `A − B K`, `K = R⁻¹ (Bᴴ X E + Sᴴ)`, into \p closed.
+     *        Hermitian \p x, and the closed loop `A − B K`, `K = R⁻¹ (Bᴴ X E + Sᴴ)`, into \p closed; the quadratic
+     *        term's size `‖Bᴴ X E + Sᴴ‖₁ ‖K‖₁` into \p quadratic where it is not null.
      */
     [[nodiscard]] inline matrix<std::complex<double>> continuous_residual(const riccati_terms&                terms,
                                                                           const matrix<std::complex<double>>& x,
-                                                                          matrix<std::complex<double>>&       closed)
+                                                                          matrix<std::complex<double>>&       closed,
+                                                                          double*                             quadratic = nullptr)
     {
       using C = std::complex<double>;
       const matrix<C> xe       {terms.e != nullptr ? x * *terms.e : x};
@@ -3016,6 +3018,9 @@ namespace numerical {
       const matrix<C> gain    {solve(terms.r, coupling)}; // r nonsingular: checked as SciPy checks it
       const matrix<C> product {adjoint_of(terms.a) * xe};
       closed = terms.a - (terms.b * gain);
+      if (quadratic != nullptr) {
+        *quadratic = norm_one(coupling) * norm_one(gain);
+      }
       return ((product + adjoint_of(product)) - (adjoint_of(coupling) * gain)) + terms.q;
     }
 
@@ -3057,36 +3062,86 @@ namespace numerical {
     }
 
     /*!
-     * \brief One step of Newton's method on the continuous equation from the Schur method's \p x (Kleinman, 1968), in
-     *        its correction form: `A_Kᴴ Δ E + Eᴴ Δ A_K = −Res(X)` for the closed loop `A_K` (\ref continuous_residual),
-     *        a Lyapunov equation solved for `Y = Eᴴ Δ E` as `Fᴴ Y + Y F = −Res(X)`, `F = E⁻¹ A_K`; `X + Δ` kept only
-     *        where its residual's 1-norm is smaller. The generalized Schur form of a badly scaled equation (a graded
-     *        `A`) loses digits that a step from a solution so near the stabilising one gains back.
+     * \brief Newton's method on the continuous equation from the Schur method's \p x (Kleinman, 1968), in its
+     *        correction form: `A_Kᴴ Δ E + Eᴴ Δ A_K = −Res(X)` for the closed loop `A_K` (\ref continuous_residual), a
+     *        Lyapunov equation solved for `Y = Eᴴ Δ E` as `Fᴴ Y + Y F = −Res(X)`, `F = E⁻¹ A_K`, from one Schur form of
+     *        `Fᴴ`; each `X + Δ` kept only where its residual is smaller relative to the terms `2 ‖A‖₁ ‖X‖₁ ‖E‖₁ +
+     *        ‖K‖₁ ‖R⁻¹ K‖₁ + ‖Q‖₁` (from far, a step shrinks `X` and may grow the residual itself: a 6 × 6 with `A` of
+     *        5e8 and `X` of 4e15, 8e23 then 3e24, at 0.03 then 0.02 of the terms, then 1e-16 four steps on). The generalized Schur form of a badly
+     *        scaled equation (a graded `A`) loses digits that steps from a solution so near the stabilising one gain
+     *        back, quadratically once near: one step may leave it short (a graded 31 × 31 with `A` of 2e9 and `G` of
+     *        8e-6, `X` of 7e14: the Schur form's `X` at 1e-3 of its terms, one step at 1e-5 to 1e-9 by the rounding,
+     *        the next at 1e-17, the answers of two starts then within 2e-16 of each other). The steps stop once the
+     *        residual is within `m ε` of the terms, or a step no longer lowers it (the rounding's floor): a finite
+     *        number of steps, the relative residual a double decreasing at each. From a stabilising `X`, the first
+     *        steps may gain little (from 0.23 of the terms, 0.21, the residual of the same 6 × 6), the next ones
+     *        quadratically. The answer's closed loop is stable, by the Schur form of each `F`, the answer's
+     *        included: Newton's steps keep a stabilising `X` stabilising, and from one that is not they converge to
+     *        another solution, its residual at the rounding (a 4 × 4 with `A` of 1e9, one eigenvalue at 5.9e8, `B` of
+     *        3e-6 and `R` of 5e-8: the Schur form's `X` of 8e14 at 0.17 of its terms, and after the steps one of
+     *        3e-12 at 3e-17, its closed loop still with 5.9e8; SciPy refuses it).
+     *        An eigenvalue's real part is judged against what `X`'s rounding moves it by, `m ε ‖E⁻¹‖₁ (‖A‖₁ + ‖B‖₁
+     *        ‖R⁻¹ Bᴴ‖₁ ‖X‖₁ ‖E‖₁)`: past it, the closed loop's sign is the rounding's (a 20 × 20 with `G` of 2.5e20 and
+     *        `X` of 6.5e8, SciPy's answer at 4e-15 of its terms and its closed loop, computed, with 1.9e11 beside -5e13).
+     * \throws singular_matrix_error If a closed loop has an eigenvalue in the right half-plane past that: no
+     *                               stabilising solution found.
      */
     [[nodiscard]] inline matrix<std::complex<double>> newton_refined(const riccati_terms&           terms,
                                                                      matrix<std::complex<double>>&& x)
     {
       using C = std::complex<double>;
-      matrix<C>       closed;
-      const matrix<C> residual {continuous_residual(terms, x, closed)};
-      const matrix<C> f        {terms.e != nullptr ? solve(*terms.e, closed) : closed};
-      if (!entries_finite({&residual, &f})) { // a term past the doubles (an X near 1e154): no step, the solver refuses it
-        return std::move(x);
-      }
-      const matrix<C> y     {solve_sylvester(adjoint_of(f), f, C {-1.0} *residual)};
-      const matrix<C> delta {terms.e != nullptr ? adjoint_of(solve(adjoint_of(*terms.e), adjoint_of(solve(adjoint_of(*terms.e), y))))
-                                                : y};
-      const std::size_t m   {x.rows()};
-      buffer<C>         stepped(m * m);
-      for (std::size_t i {0}; i < m; ++i) {
-        for (std::size_t k {0}; k < m; ++k) {
-          stepped[(i * m) + k] = x(i, k) + ((delta(i, k) + std::conj(delta(k, i))) / 2.0);
+      const std::size_t m         {x.rows()};
+      const double      fixed     {norm_one(terms.q)};
+      const double      outer     {2.0 * norm_one(terms.a) * (terms.e != nullptr ? norm_one(*terms.e) : 1.0)};
+      const double      roundoff  {static_cast<double>(m) * std::numeric_limits<double>::epsilon()};
+      matrix<C>         closed;
+      double            quadratic {0.0};
+      matrix<C>         residual  {continuous_residual(terms, x, closed, &quadratic)};
+      const auto        relative  = [&](const matrix<C>& at, const matrix<C>& its_residual, double its_quadratic) {
+                                      return norm_one(its_residual) / ((outer * norm_one(at)) + its_quadratic + fixed);
+                                    };
+      double            error     {relative(x, residual, quadratic)};
+      // what X's rounding moves the closed loop's eigenvalues by, ε ‖E⁻¹‖₁ (‖A‖₁ + ‖B‖₁ ‖R⁻¹ Bᴴ‖₁ ‖X‖₁ ‖E‖₁), m times
+      const double      unmixing  {terms.e != nullptr ? norm_one(inverse(*terms.e)) : 1.0};
+      const double      feedback  {norm_one(terms.b) * norm_one(solve(terms.r, adjoint_of(terms.b)))
+                                   * (terms.e != nullptr ? norm_one(*terms.e) : 1.0)};
+      for (bool first {true};; first = false) { // the first step taken at any residual
+        const matrix<C> f {terms.e != nullptr ? solve(*terms.e, closed) : closed};
+        if (!entries_finite({&residual, &f})) { // a term past the doubles (an X near 1e154): no step, the solver refuses it
+          break;
         }
-      }
-      matrix<C> refined {m, m, std::move(stepped)};
-      matrix<C> unused;
-      if (norm_one(continuous_residual(terms, refined, unused)) < norm_one(residual)) {
-        return refined;
+        const schur_decomposition<C> form  {adjoint_of(f)};
+        const std::vector<C>         poles {form.values()};
+        const double                 noise {roundoff * unmixing * (norm_one(terms.a) + (feedback * norm_one(x)))};
+        if (std::any_of(poles.begin(), poles.end(), [noise](const C& pole) { return !(pole.real() <= noise); })) {
+          throw singular_matrix_error("Failed to find a stabilising solution: the closed loop has an eigenvalue in the right "
+                                      "half-plane.");
+        }
+        if (!first && error <= roundoff) {
+          break;
+        }
+        const matrix<C> y     {lyapunov_from_schur(form, C {-1.0} *residual)};
+        const matrix<C> delta {terms.e != nullptr ? adjoint_of(solve(adjoint_of(*terms.e), adjoint_of(solve(adjoint_of(*terms.e), y))))
+                                                  : y};
+        buffer<C>       stepped(m * m);
+        for (std::size_t i {0}; i < m; ++i) {
+          for (std::size_t k {0}; k < m; ++k) {
+            stepped[(i * m) + k] = x(i, k) + ((delta(i, k) + std::conj(delta(k, i))) / 2.0);
+          }
+        }
+        matrix<C>    refined           {m, m, std::move(stepped)};
+        matrix<C>    refined_closed;
+        double       refined_quadratic {0.0};
+        matrix<C>    refined_residual  {continuous_residual(terms, refined, refined_closed, &refined_quadratic)};
+        const double after             {relative(refined, refined_residual, refined_quadratic)};
+        if (!(after < error)) {
+          break;
+        }
+        x         = std::move(refined);
+        closed    = std::move(refined_closed);
+        residual  = std::move(refined_residual);
+        quadratic = refined_quadratic;
+        error     = after;
       }
       return std::move(x);
     }
