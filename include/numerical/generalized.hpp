@@ -3029,11 +3029,17 @@ namespace numerical {
 
     /*!
      * \brief The residual at \p x of the continuous equation without `E` (the Hamiltonian's), relative to its terms:
-     *        `‖Res(X)‖₁ / (2 ‖A‖₁ ‖X‖₁ + ‖Bᴴ X + Sᴴ‖₁ ‖R⁻¹(Bᴴ X + Sᴴ)‖₁ + ‖Q‖₁)` (\ref continuous_residual); infinite
-     *        where it is not finite.
+     *        `‖Res(X)‖₁ / (2 ‖A‖₁ ‖X‖₁ + ‖K‖₁ ‖R⁻¹ K‖₁ + ‖Q‖₁)` for `K = Bᴴ X + Sᴴ` (\ref continuous_residual); with
+     *        \p rounding, the quadratic term at least `2 ‖X‖₁ ‖B R⁻¹ K‖₁`, what `X`'s rounding moves it by. Infinite
+     *        where it is not finite. Where `Bᴴ X` cancels (`B` of 1e6 beside an `R` of 6e-5 and a `Q` of 4e9: `‖Bᴴ X‖`
+     *        near 1e-14 of `‖B‖ ‖X‖`), `X` a unit in its last place off moves the residual far past `‖K‖ ‖R⁻¹ K‖`: the
+     *        first measure takes an answer at 1e-17 of its terms for 0.1, the second does not; the first prefers the
+     *        pencil's answer where the Hamiltonian's lost digits by forming `G` (at 6e-15 of its terms by the second,
+     *        the pencil's at 2e-17).
      */
     [[nodiscard]] inline double continuous_backward_error(const riccati_terms&                terms,
-                                                          const matrix<std::complex<double>>& x)
+                                                          const matrix<std::complex<double>>& x,
+                                                          bool                                rounding = false)
     {
       using C = std::complex<double>;
       matrix<C>       closed;
@@ -3042,8 +3048,11 @@ namespace numerical {
       if (terms.s != nullptr) {
         coupling = coupling + adjoint_of(*terms.s);
       }
-      const double size  {(2.0 * norm_one(terms.a) * norm_one(x)) + (norm_one(coupling) * norm_one(solve(terms.r, coupling))) + norm_one(terms.q)};
-      const double error {norm_one(residual) / size};
+      const matrix<C> gain      {solve(terms.r, coupling)};
+      const double    quadratic {rounding ? std::max(norm_one(coupling) * norm_one(gain), 2.0 * norm_one(x) * norm_one(terms.b * gain))
+                                              : norm_one(coupling) * norm_one(gain)};
+      const double    size      {(2.0 * norm_one(terms.a) * norm_one(x)) + quadratic + norm_one(terms.q)};
+      const double    error     {norm_one(residual) / size};
       return std::isfinite(error) ? error : std::numeric_limits<double>::infinity();
     }
 
@@ -3305,13 +3314,59 @@ namespace numerical {
       }
       // the Hamiltonian's G = B R⁻¹ Bᴴ, formed, loses what the pencil keeps (a Q of 10⁹ beside a B of rank one, its
       // residual at 10⁻⁵ where the pencil's is at 10⁻⁹): past 64 m ε of its terms, the pencil's answer instead
-      if (hamiltonian) {
-        matrix<std::complex<double>> fast {newton_refined(terms, matrix<std::complex<double>> {as_complex(hamiltonian_riccati(a, b, q, r, s, balanced))})};
-        if (continuous_backward_error(terms, fast) <= 64.0 * static_cast<double>(m) * std::numeric_limits<double>::epsilon()) {
-          return answer_like(std::move(fast), a);
+      // and where the Hamiltonian's Schur form refuses (a basis not Hermitian to its test, a U₁₁ singular to its), the
+      // pencil's, which decides as SciPy's: G formed, a 2 × 2 with B of 9e6, R of 3e2 and Q of 3e7 had its eigenvalues
+      // "too close to the imaginary axis" where the pencil's answer is at 3e-17. Where the pencil's basis fails its
+      // test in turn, the Hamiltonian's answer if within 64 m ε of its terms counted with X's rounding.
+      const double tolerance {64.0 * static_cast<double>(m) * std::numeric_limits<double>::epsilon()};
+      const auto   solved = [&]<typename U>(const riccati_operands<U>& operands) {
+                              std::optional<matrix<std::complex<double>>> fast;
+                              if (hamiltonian) {
+                                try {
+                                  fast.emplace(newton_refined(terms, matrix<std::complex<double>> {
+              as_complex(hamiltonian_riccati(operands.a, operands.b, operands.q, operands.r, operands.s, balanced))}));
+                                }
+                                catch (const convergence_error&) {     // NOLINT(bugprone-empty-catch): the pencil's answer below decides
+                                }
+                                catch (const singular_matrix_error&) { // NOLINT(bugprone-empty-catch): the pencil's answer below decides
+                                }
+                                if (fast && continuous_backward_error(terms, *fast) <= tolerance) {
+                                  return std::move(*fast);
+                                }
+                                if (fast && !(continuous_backward_error(terms, *fast, true) <= tolerance)) {
+                                  fast.reset(); // kept for a pencil's refusal only where X's rounding accounts for its residual
+                                }
+                              }
+                              try {
+                                return newton_refined(terms, matrix<std::complex<double>> {as_complex(riccati(operands, true, balanced))});
+                              }
+                              // the pencil's basis failing its symmetry test or its count, the Hamiltonian's answer if X's
+                              // rounding accounts for its residual; a U₁₁ singular (no finite solution) stands
+                              catch (const convergence_error&) {
+                                if (fast) {
+                                  return std::move(*fast);
+                                }
+                                throw;
+                              }
+                            };
+      if constexpr (std::is_same_v<T, double>) {
+        // a real equation whose real Schur forms both refuse, in complex arithmetic: where G = B R⁻¹ Bᴴ dwarfs A, the
+        // pencil's largest eigenvalues come out of the real double shifts infinite or on the wrong side (of a 28 × 28
+        // with G of 1e26, 15 to 17 of 56 infinite from reference LAPACK's dgges and dgges3, as from ours), and the
+        // complex forms may keep them: a 3 × 3 with B of 6e9, R of 1e3 and Q of 1.5e9, refused in real arithmetic, at
+        // 3e-14 of its terms so (SciPy's 1e-13)
+        try {
+          return answer_like(solved(riccati_operands<T> {a, b, q, r, e, s}), a);
         }
+        catch (const convergence_error&) {     // NOLINT(bugprone-empty-catch): the complex forms below decide
+        }
+        catch (const singular_matrix_error&) { // NOLINT(bugprone-empty-catch): the complex forms below decide
+        }
+        return answer_like(solved(terms), a);
       }
-      return answer_like(newton_refined(terms, matrix<std::complex<double>> {as_complex(riccati(riccati_operands<T> {a, b, q, r, e, s}, true, balanced))}), a);
+      else {
+        return answer_like(solved(riccati_operands<T> {a, b, q, r, e, s}), a);
+      }
     }
   } // namespace detail
 

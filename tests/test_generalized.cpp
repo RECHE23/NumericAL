@@ -511,6 +511,26 @@ namespace {
     return largest(residual) / ((2.0 * largest(c.a) * largest(x) * largest(e)) + largest(g * gain) + largest(c.q));
   }
 
+  //! \brief The continuous equation's residual without `E` or `S` over its terms' sizes, the quadratic one by what `X`'s
+  //!        rounding moves it (`2 ‖X‖ ‖B R⁻¹ Bᴴ X‖`, where `Bᴴ X` may cancel), its stability as \ref continuous_residual's.
+  double continuous_backward(const matrix<double>& a,
+                             const matrix<double>& b,
+                             const matrix<double>& q,
+                             const matrix<double>& r,
+                             const matrix<double>& x)
+  {
+    const matrix<double> gain     {numerical::solve(r, numerical::transpose(b) * x)};
+    const matrix<double> product  {numerical::transpose(a) * x};
+    const matrix<double> residual {(product + numerical::transpose(product)) - ((x * b) * gain) + q};
+    for (const C& lambda : numerical::eigenvalues(a - (b * gain))) {
+      if (!(lambda.real() < 0.0)) {
+        return std::numeric_limits<double>::infinity();
+      }
+    }
+    const auto size = [](const matrix<double>& m) { return largest(numerical::detail::as_complex(m)); };
+    return size(residual) / ((2.0 * size(a) * size(x)) + (2.0 * size(x) * size(b * gain)) + size(q));
+  }
+
   //! \brief The discrete equation's residual `Aᴴ X A − Eᴴ X E − (Aᴴ X B + S) (R + Bᴴ X B)⁻¹ (Bᴴ X A + Sᴴ) + Q` over its
   //!        terms' sizes, its stability: the closed loop of `E⁻¹` with its eigenvalues inside the unit circle.
   double discrete_residual(const riccati_case<C>& c,
@@ -661,6 +681,80 @@ TEST(riccati_continuous_takes_a_step_of_newton)
                          .s = matrix<C> {{C {}, C {}}, {C {}, C {}}}};
   const matrix<double> y {numerical::solve_continuous_are(real_of(stiff.a), real_of(stiff.b), real_of(stiff.q), real_of(stiff.r))};
   EXPECT(continuous_residual(stiff, numerical::detail::as_complex(y), false, false) < 1e-14);
+}
+
+// The Hamiltonian's real Schur form refusing (its basis failing the symmetry test: B of 9e6 beside an R of 3e2 and a
+// Q of 3e7), and that refusal was the answer; the pencil's, as SciPy's, answers at 3e-17 of its terms (SciPy 1.18's
+// 2e-16), the closed loop stable.
+TEST(riccati_hamiltonian_refusal_leaves_it_to_the_pencil)
+{
+  using M = matrix<double>;
+  const M a {{-0x1.cc470a0490978p-2, 0x1.0000000000000p+0},
+    {-0x1.0000000000000p+0, -0x1.3988e1409212fp+1}};
+  const M b {{0x1.5a76d652a98d3p+22},
+    {-0x1.10801f16c4eedp+23}};
+  const M q {{0x1.b67d2ba01cb59p+24, -0x1.0f939d004a9ebp+23},
+    {-0x1.0f939d004a9ebp+23, 0x1.ee2992eacf80ap+24}};
+  const M r {{0x1.0c2dff4f6a542p+8}};
+  EXPECT_THROWS(static_cast<void>(numerical::detail::hamiltonian_riccati<double>(a, b, q, r, nullptr, true)), numerical::convergence_error);
+  const M x {numerical::solve_continuous_are(a, b, q, r)};
+  EXPECT((x == numerical::transpose(x)));
+  EXPECT(continuous_backward(a, b, q, r, x) < 1e-15);
+}
+
+// The pencil refusing in turn (its basis failing the symmetry test), the Hamiltonian's answer where X's rounding
+// accounts for its residual: B of 1e7 beside an R of 4e-8 and a Q of 3e8, the closed loop from −3.5 to −1.5e15
+// (answered at 5e-17 of its terms; SciPy 1.18's 7e-17).
+TEST(riccati_pencil_refusal_leaves_it_to_the_hamiltonian)
+{
+  using M = matrix<double>;
+  const M a {{-0x1.0f256d6995e83p+2, 0x1.199affae947abp+0, 0x1.34e020db3aee8p-2, 0x1.8b3559f4ac96fp-3},
+    {-0x1.00f74c2b465f7p-2, -0x1.0eaf7873e8a4bp+2, 0x1.d77653ee09c15p-2, 0x1.10d16774e0fbep+1},
+    {0x1.48234ab125bc0p+0, -0x1.5932960bd3cc8p+0, -0x1.1fae64c048a0ep+2, -0x1.d5de84d867ecdp-1},
+    {0x1.604599f1d7d6ep-3, -0x1.19fc5c0ac0c52p-5, -0x1.14cf0cd25b813p-1, -0x1.82b9c791a74cfp+1}};
+  const M b {{-0x1.5e8788e00a578p+22}, {-0x1.ae320fe16bfddp+23}, {0x1.8f4e12ca77585p+23}, {-0x1.11b76b5c50c20p+22}};
+  const M q {{0x1.0314d59473129p+27, -0x1.7deeb0bcc2bedp+25, -0x1.99ec65d2ab868p+24, -0x1.479e01f0d972bp+25},
+    {-0x1.7deeb0bcc2bedp+25, 0x1.ce3ee9ba6d1e7p+27, 0x1.25ba4cd9042fcp+24, 0x1.2e053e3fc2e14p+24},
+    {-0x1.99ec65d2ab868p+24, 0x1.25ba4cd9042fcp+24, 0x1.f6d024d34f3c6p+27, 0x1.4f63c33cdb810p+25},
+    {-0x1.479e01f0d972bp+25, 0x1.2e053e3fc2e14p+24, 0x1.4f63c33cdb810p+25, 0x1.279362cd0874bp+27}};
+  const M r {{0x1.5859f72c2db5fp-25}};
+  EXPECT_THROWS(static_cast<void>(numerical::detail::riccati(numerical::detail::riccati_operands<double> {a, b, q, r, nullptr, nullptr}, true, true)),
+                numerical::convergence_error);
+  const M x {numerical::solve_continuous_are(a, b, q, r)};
+  EXPECT((x == numerical::transpose(x)));
+  EXPECT(continuous_backward(a, b, q, r, x) < 1e-15);
+}
+
+// Both real Schur forms refusing (B of 6e9 beside an R of 1e3 and a Q of 1.5e9), the complex ones answer: the
+// Hamiltonian's, the complex pencil refusing too, at 3e-14 of its terms (SciPy 1.18's 1e-13), the closed loop stable;
+// a real equation's X real. A U₁₁ singular in real arithmetic (a graded A with an unstable 5.7e8 beside a B of 6e-8,
+// "failed to find a finite solution", as SciPy's) is refused in complex arithmetic too.
+TEST(riccati_real_refusal_tries_complex_arithmetic)
+{
+  using M = matrix<double>;
+  const M a {{-0x1.71c5e7b4c99cdp+1, -0x1.08f848e2365d5p+1, -0x1.014e5698e2a8dp-1},
+    {0x1.256560a7b4a8ap-1, -0x1.7145fa9da1a36p+1, -0x1.03cd6ca10a375p+1},
+    {-0x1.0d1ca572a17a7p-3, 0x1.5d4576e6cf420p-2, -0x1.b95847174eee3p+1}};
+  const M b {{-0x1.58fcdd5348175p+30},
+    {0x1.7fc92160fb4d2p+32},
+    {0x1.230c9e2b8edb7p+30}};
+  const M q {{0x1.a33e33428fe08p+29, -0x1.9f45a2d41b4adp+25, -0x1.3a7dde66df84fp+27},
+    {-0x1.9f45a2d41b4adp+25, 0x1.610773a55e0d0p+30, 0x1.1e19b54e0e315p+27},
+    {-0x1.3a7dde66df84fp+27, 0x1.1e19b54e0e315p+27, 0x1.49e563cfefba9p+29}};
+  const M r {{0x1.3aaad1e084f9ap+10}};
+  EXPECT_THROWS(static_cast<void>(numerical::detail::riccati(numerical::detail::riccati_operands<double> {a, b, q, r, nullptr, nullptr}, true, true)),
+                numerical::convergence_error);
+  const M x {numerical::solve_continuous_are(a, b, q, r)};
+  EXPECT((x == numerical::transpose(x)));
+  EXPECT(continuous_backward(a, b, q, r, x) < 1e-13);
+  const M c {{-0x1.4a67ab4a4e5e4p+30, 0x1.7b6a2212eba7cp-11},
+    {0x1.ba3dd2f1a20ffp+8, 0x1.11b767d6e013ep+29}};
+  const M d {{0x1.24e8a2b66d445p-25},
+    {-0x1.dbba0beef9441p-25}};
+  const M w {{0x1.30d8053dae670p-16, -0x1.dfb1198bdc0d4p-23},
+    {-0x1.dfb1198bdc0d4p-23, 0x1.c5b7c76fb94b5p-18}};
+  const M v {{0x1.2b1c64125f727p-23}};
+  EXPECT_THROWS(static_cast<void>(numerical::solve_continuous_are(c, d, w, v)), numerical::singular_matrix_error);
 }
 
 // No stabilising solution: an unstable mode B cannot reach (U₀₀ singular, exactly where the mode is decoupled), and a negative Q putting the pencil's two

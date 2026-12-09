@@ -24,6 +24,15 @@ A change that can break code is listed under **Breaking** and held for a month's
   bits. A singular pencil (`α` and `β` both negligible) is now one beside `‖S‖` and `‖T‖`, as `ztgevc` reads its
   pencil scaled near 1, not below the smallest normal number outright: of `S = [[1, 1], [0, 0]]` beside
   `T = diag(1e-300, 1e-310)`, the eigenvalue 0's vector was `(0, 1)` where SciPy's is `(−1, 1)/√2`.
+- **`solve_continuous_are` answers where its fast path refused**: with `R` well-conditioned, the Hamiltonian's Schur
+  form is tried first, and its refusal ("eigenvalues too close to the imaginary axis", "failed to find a finite
+  solution") was final, where the extended pencil (SciPy's algorithm) answers: a 2 × 2 with `B` of 9e6, `R` of 3e2
+  and `Q` of 3e7 raised, now answered at 3e-17 of its terms (SciPy's 2e-16). The pencil decides now; where its basis
+  fails its test in turn, the Hamiltonian's answer if within 64 m ε of its terms counted with `X`'s rounding; and a
+  real equation that both real Schur forms refuse is tried again in complex arithmetic (a 3 × 3 so answered at 3e-14
+  of its terms, SciPy's 1e-13). Of 3204 drawn equations with `B`, `Q` and `R` each scaled by 10⁻⁸ to 10¹⁰, 189 were refused where
+  SciPy answered within 50 n ε, now 2, each with a closed loop spanning more than 1/(n ε), where reference LAPACK's
+  `dgges` refuses such a pencil too. An equation answered before gets the same bits.
 
 ### Changed
 
