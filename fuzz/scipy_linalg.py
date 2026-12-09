@@ -222,11 +222,42 @@ class BeyondDoubles(Exception):
     """NumericAL refused an equation whose closed loop, by SciPy's answer, spans more than 1/(m ε) in modulus: the
     Hamiltonian's eigenvalues past it (±1e16 beside 3.6, G = B R⁻¹ Bᴴ of 1e26) come out finite or infinite, on one side
     or the other, by the rounding alone; reference LAPACK's dgges and dgges3 refuse such a pencil as NumericAL does (15
-    to 17 of 56 eigenvalues infinite), where SciPy's LAPACK answered."""
+    to 17 of 56 eigenvalues infinite), where SciPy's LAPACK answered. Or one whose pencil, in SciPy's own QZ, has a
+    stable half of other than m eigenvalues: SciPy takes the first m of them unchecked, a basis the rounding chose (a
+    20 × 20 with G of 2.5e20 and X of 6.5e8: 21 of 40 in the left half-plane, the eigenvalues near 1 no longer in
+    pairs ±λ, 15 on the left and 13 on the right; SciPy's X at 4e-15 of its terms, its closed loop, computed, with
+    1.9e11 beside -5e13, where X's rounding alone moves it by ε ‖G‖ ‖X‖ = 3e13)."""
+
+
+def scipy_stable_half(a, b, q, r):
+    """The number of eigenvalues SciPy's solve_continuous_are sorts into the left half-plane (no e, no s): its extended
+    pencil, balanced and deflated as SciPy forms it, through the same ordqz."""
+    m, n = a.shape[0], b.shape[1]
+    kind = complex if np.iscomplexobj(a) or np.iscomplexobj(b) or np.iscomplexobj(q) or np.iscomplexobj(r) else float
+    h = np.zeros((2 * m + n, 2 * m + n), dtype=kind)
+    h[:m, :m], h[:m, 2 * m:] = a, b
+    h[m:2 * m, :m], h[m:2 * m, m:2 * m] = -q, -a.conj().T
+    h[2 * m:, m:2 * m], h[2 * m:, 2 * m:] = b.conj().T, r
+    j = sl.block_diag(np.eye(2 * m), np.zeros_like(r, dtype=kind))
+    weights = np.abs(h) + np.abs(j)
+    np.fill_diagonal(weights, 0.0)
+    _, (scaling, _) = sl.matrix_balance(weights, separate=1, permute=0)
+    if not np.allclose(scaling, np.ones_like(scaling)):
+        scaling = np.log2(scaling)
+        half = np.round((scaling[m:2 * m] - scaling[:m]) / 2)
+        scaling = 2 ** np.r_[half, -half, scaling[2 * m:]]
+        h *= scaling[:, None] / scaling
+        j *= scaling[:, None] / scaling
+    basis, _ = sl.qr(h[:, -n:])
+    h = basis[:, n:].conj().T @ h[:, :2 * m]
+    j = basis[:2 * m, n:].conj().T @ j[:2 * m, :2 * m]
+    _, _, alpha, beta, _, _ = sl.ordqz(h, j, sort="lhp", output="real" if kind is float else "complex")
+    return int(np.sum((alpha * np.conj(beta)).real < 0))
 
 
 def care_refusal_beyond_doubles(refused, a, b, q, r):
-    """`refused` again, as BeyondDoubles where the closed loop of SciPy's answer spans more than 1/(m ε)."""
+    """`refused` again, as BeyondDoubles where the closed loop of SciPy's answer spans more than 1/(m ε), or SciPy's
+    pencil sorts other than m eigenvalues into the left half-plane."""
     try:
         x = sl.solve_continuous_are(a, b, q, r)
     except Exception:  # noqa: BLE001 - SciPy refuses too: the refusal stands
@@ -234,6 +265,9 @@ def care_refusal_beyond_doubles(refused, a, b, q, r):
     moduli = np.abs(np.linalg.eigvals(a - b @ np.linalg.solve(r, b.conj().T @ x)))
     if moduli.min() > 0 and moduli.max() / moduli.min() * a.shape[0] * EPS > 1:
         return BeyondDoubles(f"{refused} (closed loop from {moduli.min():.3g} to {moduli.max():.3g})")
+    stable = scipy_stable_half(a, b, q, r)
+    if stable != a.shape[0]:
+        return BeyondDoubles(f"{refused} (SciPy's pencil: {stable} of {2 * a.shape[0]} eigenvalues stable)")
     return refused
 
 
