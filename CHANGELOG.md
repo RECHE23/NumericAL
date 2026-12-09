@@ -43,6 +43,17 @@ A change that can break code is listed under **Breaking** and held for a month's
   `equal(t, 1)` 736 → 302, `add(a, t)` of a NumPy array and a Tensor 536 → 356, `less(a, t)` 449 → 319. A list
   operand pays the detour, 1.48 → 1.51 µs. The same answers and errors.
 
+### Development
+
+- **The SciPy fuzzer measures the continuous Riccati equation by what `X`'s rounding moves**: its quadratic term
+  counted as `2 ‖X‖ ‖B R⁻¹ Bᴴ X‖`, not `‖X B‖² / ‖R‖`, which collapses where `X B` cancels (two answers a few
+  hundred units in the last place apart measured 0.23 and 0.003, the arithmetic of the two methods); the old measure
+  also took SciPy's good answers for bad ones and so hid the refusals above. A refusal of an equation whose closed
+  loop spans more than 1/(n ε) is counted apart. `expm_frechet` is measured relative to `max(1, ‖A‖)`, the
+  exponential's condition (a 1 × 1 of 3.9: ours and SciPy's 6.6e-15 and 6.2e-15 from the exact `e^a e`, the block
+  reference SciPy's own bits). The scaled fuzzer counts a pencil's pair whose `α` and `β` are both negligible beside
+  `‖A‖` and `‖B‖` as singular, as `ztgevc` does.
+
 ## 2026.12.3 — 2026-12-04
 
 ### Changed

@@ -197,17 +197,44 @@ def op_discrete_lyapunov(a, rng, scale):
                      lambda: sl.solve_discrete_lyapunov(a, q), measure)
 
 
+def care_backward(x, a, b, q, r):
+    """The continuous equation's residual against its terms, the quadratic one by what X's rounding moves it:
+    2 ‖X‖ ‖G X‖ for G X = B R⁻¹ (Bᴴ X), not ‖X B‖² / ‖R‖. Where X B cancels (B of 1e10 beside an R of 1e-5, a Q of 2e5:
+    ‖X B‖ 1e-14 of ‖X‖ ‖B‖), X a few hundred units in its last place from SciPy's measured 0.23 by ‖X B‖² / ‖R‖, SciPy's
+    0.003, the arithmetic of the two methods and no error of either."""
+    g = x @ b
+    gain = np.linalg.solve(r, g.conj().T)  # R⁻¹ Bᴴ X
+    return ratio(fro(a.conj().T @ x + x @ a - g @ gain + q), 2 * fro(a) * fro(x) + 2 * fro(x) * fro(b @ gain) + fro(q))
+
+
 def op_care(a, rng, scale):
     n = a.shape[0]
     a = stable(a / scale, 1.0)  # the equation's terms at one scale: Riccati is not homogeneous in A
     b = rng.standard_normal((n, max(1, n // 3)))
     q, r = positive(rng.standard_normal((n, n))), positive(rng.standard_normal((b.shape[1],) * 2))
     def measure(x):
-        g = x @ b
-        return ratio(fro(a.conj().T @ x + x @ a - g @ np.linalg.solve(r, g.conj().T) + q),
-                     2 * fro(a) * fro(x) + fro(g) ** 2 / max(fro(r), 1e-300) + fro(q))
+        return care_backward(x, a, b, q, r)
     return residuals(lambda: np.asarray(numerical.solve_continuous_are(a, b, q, r)),
                      lambda: sl.solve_continuous_are(a, b, q, r), measure)
+
+
+class BeyondDoubles(Exception):
+    """NumericAL refused an equation whose closed loop, by SciPy's answer, spans more than 1/(m ε) in modulus: the
+    Hamiltonian's eigenvalues past it (±1e16 beside 3.6, G = B R⁻¹ Bᴴ of 1e26) come out finite or infinite, on one side
+    or the other, by the rounding alone; reference LAPACK's dgges and dgges3 refuse such a pencil as NumericAL does (15
+    to 17 of 56 eigenvalues infinite), where SciPy's LAPACK answered."""
+
+
+def care_refusal_beyond_doubles(refused, a, b, q, r):
+    """`refused` again, as BeyondDoubles where the closed loop of SciPy's answer spans more than 1/(m ε)."""
+    try:
+        x = sl.solve_continuous_are(a, b, q, r)
+    except Exception:  # noqa: BLE001 - SciPy refuses too: the refusal stands
+        return refused
+    moduli = np.abs(np.linalg.eigvals(a - b @ np.linalg.solve(r, b.conj().T @ x)))
+    if moduli.min() > 0 and moduli.max() / moduli.min() * a.shape[0] * EPS > 1:
+        return BeyondDoubles(f"{refused} (closed loop from {moduli.min():.3g} to {moduli.max():.3g})")
+    return refused
 
 
 def op_care_scaled(a, rng, scale):
@@ -219,11 +246,14 @@ def op_care_scaled(a, rng, scale):
     q = positive(rng.standard_normal((n, n))) * 10.0 ** rng.uniform(-8, 10)
     r = positive(rng.standard_normal((b.shape[1],) * 2)) * 10.0 ** rng.uniform(-8, 10)
     def measure(x):
-        g = x @ b
-        return ratio(fro(a.conj().T @ x + x @ a - g @ np.linalg.solve(r, g.conj().T) + q),
-                     2 * fro(a) * fro(x) + fro(g) ** 2 / max(fro(r), 1e-300) + fro(q))
-    return residuals(lambda: np.asarray(numerical.solve_continuous_are(a, b, q, r)),
-                     lambda: sl.solve_continuous_are(a, b, q, r), measure)
+        return care_backward(x, a, b, q, r)
+
+    def ours():
+        try:
+            return np.asarray(numerical.solve_continuous_are(a, b, q, r))
+        except numerical.LinAlgError as refused:
+            raise care_refusal_beyond_doubles(refused, a, b, q, r) from None
+    return residuals(ours, lambda: sl.solve_continuous_are(a, b, q, r), measure)
 
 
 def op_dare(a, rng, scale):
@@ -306,11 +336,15 @@ def op_eigh_pencil(a, rng, scale):
 
 
 def op_expm_frechet(a, rng, scale):
+    """The derivative against SciPy's block exponential, relative and divided by max(1, ‖A‖): the exponential's relative
+    condition is at least ‖A‖, and the block's own rounding is of that size (a 1 × 1 of 3.9: ours and SciPy's
+    expm_frechet 6.6e-15 and 6.2e-15 from the exact e^a e, the block's exponential SciPy's arithmetic, its own bits)."""
     a = a / max(fro(a), 1e-300) * rng.uniform(0.1, 5.0)  # ‖A‖ ≤ 5: the derivative's terms finite
     e = rng.standard_normal(a.shape)
     exact = sl.expm(np.block([[a, e], [np.zeros_like(a), a]]))[: a.shape[0], a.shape[0]:]
     return residuals(lambda: np.asarray(numerical.expm_frechet(a, e, compute_expm=False)),
-                     lambda: sl.expm_frechet(a, e, compute_expm=False), lambda x: ratio(fro(x - exact), fro(exact)))
+                     lambda: sl.expm_frechet(a, e, compute_expm=False),
+                     lambda x: ratio(fro(x - exact), fro(exact) * max(1.0, fro(a))))
 
 
 OPERATIONS = (("logm", op_logm), ("sqrtm", op_sqrtm), ("polar", op_polar), ("ldl", op_ldl),
@@ -341,7 +375,7 @@ def judge(ours, theirs, n):
     bound = SLACK * max(n, 1) * EPS
     their_error = theirs if isinstance(theirs, float) else np.inf
     if isinstance(ours, Exception):
-        if their_error <= bound:
+        if their_error <= bound and not isinstance(ours, BeyondDoubles):
             return f"NumericAL raised {type(ours).__name__}: {ours} where SciPy answered (error {their_error:.3g})"
         return None
     if not np.isfinite(ours) or ours > max(bound, 10 * their_error):
@@ -356,6 +390,7 @@ def run_case(seed, index, tally):
         ours, theirs = operation(a, rng, scale)
     kind = ("both answered" if not isinstance(ours, Exception) and not isinstance(theirs, Exception)
             else "both raised" if isinstance(ours, Exception) and isinstance(theirs, Exception)
+            else "NumericAL raised beyond the doubles" if isinstance(ours, BeyondDoubles)
             else "NumericAL raised" if isinstance(ours, Exception) else "SciPy raised")
     tally.setdefault(name, {}).setdefault(kind, 0)
     tally[name][kind] += 1
