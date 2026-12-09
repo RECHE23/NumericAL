@@ -514,6 +514,34 @@ TEST(the_standard_form_of_every_kind_of_block)
   EXPECT(check(-6.0, -18.0, 0.5, 0.0));  // one whose rotation zeroes the lower entry: triangular as it is
 }
 
+TEST(the_standard_form_of_a_block_of_tiny_entries_keeps_its_smaller_eigenvalue)
+{
+  // Eigenvalues 1.227e-19 and 1.877e-39 (exactly, to 20 digits): z = (p² + b c) / scale is 6.1e-20, under dlanv2's
+  // 4 ulps, which took them for nearly equal and left 0 for the smaller; relative to the block's magnitude it is not.
+  // The same answer at every scale, by powers of 2.
+  for (const int shift : {0, 64, -800, 900}) {
+    double                                  a {std::ldexp(0x1.21b971f674cbdp-63, shift)};
+    double                                  b {std::ldexp(0x1.fbb3b0ec44df3p-97, shift)};
+    double                                  c {std::ldexp(-0x1.13b5c5883fd40p-98, shift)};
+    double                                  d {std::ldexp(0x1.0a8fd37cb1b3bp-129, shift)};
+    const numerical::detail::standard_block s {numerical::detail::standardize_block(a, b, c, d)};
+    EXPECT(c == 0.0 && s.im1 == 0.0 && s.im2 == 0.0);
+    EXPECT(std::abs((std::ldexp(s.re1, -shift) / 1.2270305417170557345e-19) - 1.0) < 1e-15);
+    EXPECT(std::abs((std::ldexp(s.re2, -shift) / 1.8766284281427842101e-39) - 1.0) < 1e-14);
+  }
+  // eig's whole path: the matrix divided by its largest entry's power of 2 brings such a block about; its smallest
+  // eigenvalue, 5.2822394310604511632e-25 (mpmath at 60 digits), came out 0, LAPACK's dgeev (unscaled) exact
+  const matrix<double>              graded {{0x1.3372fda39c932p+48, 0x1.adc2402f14feep+6, 0x1.49cd5aa684235p+13},
+    {-0x1.4aaef8f282819p+27, -0x1.5906088acf19ap-16, -0x1.3fd4a6bb6b815p-8},
+    {-0x1.499117fb6e00fp-46, -0x1.9c01be4b13f91p-90, 0x1.08186948d058ap-85}};
+  const eigen_decomposition<double> e        {graded};
+  double                            smallest {std::numeric_limits<double>::infinity()};
+  for (const std::complex<double>& value : e.values()) {
+    smallest = std::min(smallest, std::abs(value));
+  }
+  EXPECT(std::abs((smallest / 5.2822394310604511632e-25) - 1.0) < 1e-13);
+}
+
 namespace {
 
   //! \brief A random upper Hessenberg matrix of order \p n, row-major, with zeros on the subdiagonal where \p split.

@@ -8,6 +8,17 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **`eig` and `eigvals` keep a matrix's small eigenvalues where its entries span many orders of magnitude**: of a
+  3 × 3 with entries from 1e-26 to 3e14, the eigenvalue 5.28e-25 came out 0, where NumPy's (LAPACK's `dgeev`) is
+  exact, and the eigenvectors lost digits with it. A 2 × 2 block of the Schur form is told to have real eigenvalues
+  apart, or nearly equal ones, by a quantity of the block's own size against the roundoff, as LAPACK's `dlanv2` does:
+  a block of tiny entries (1.2e-19 beside 1.5e-39), which eig's scaling to the largest entry brings about, was taken
+  for nearly equal and its smaller eigenvalue lost. The test is now relative to the block, the same at any scale.
+  Of 900 drawn matrices scaled to 1e±20, those where NumPy's eigenvectors are exact to 1e-10 and ours off by more
+  than 1e-8 in some component went from 23 to 3.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

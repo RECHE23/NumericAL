@@ -705,7 +705,9 @@ namespace numerical {
     /*!
      * \brief The Schur factorisation of the real 2 × 2 block `[a b; c d]`, as LAPACK's `dlanv2`:
      *        `[a b; c d] ← [cs −sn; sn cs]ᵀ [a b; c d] [cs −sn; sn cs]`, upper triangular where its eigenvalues are
-     *        real, else with equal diagonal entries and `b c < 0`.
+     *        real, else with equal diagonal entries and `b c < 0`. Real eigenvalues are told from nearly equal ones
+     *        relative to the block's magnitude, where `dlanv2` compares an absolute quantity with the roundoff: the
+     *        same answer at any scale (by a power of 2).
      */
     [[nodiscard]] inline standard_block standardize_block(double& a,
                                                           double& b,
@@ -727,7 +729,11 @@ namespace numerical {
         const double bcmis {std::min(std::abs(b), std::abs(c)) * std::copysign(1.0, b) * std::copysign(1.0, c)};
         const double scale {std::max(std::abs(p), bcmax)};
         double       z     {((p / scale) * p) + ((bcmax / scale) * bcmis)};
-        if (z >= 4.0 * schur_ulp) { // real eigenvalues: the triangular form
+        // Real eigenvalues apart by more than the roundoff: the triangular form. z is (p² + b c) / scale, of the
+        // block's magnitude, so it is weighed against 4 ulps of scale: dlanv2's 4 ulps alone send a block of tiny
+        // entries (1e-19 beside 1e-39, eigenvalues 1.2e-19 and 1.9e-39) to the equal-diagonal form, whose p ± √(b c)
+        // leaves 0 for the smaller eigenvalue.
+        if (z >= 4.0 * schur_ulp * scale) {
           z      = p + std::copysign(std::sqrt(scale) * std::sqrt(z), p);
           a      = d + z;
           d     -= (bcmax / z) * bcmis;
