@@ -49,6 +49,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   is computed down a column of its own. The sums' order changes the last bits: of 600 drawn systems, the median
   residual 10^-15.25 before and 10^-15.31 now, none worse by ten times.
 
+- **`ldl` of a complex matrix is about twice as fast from order 200**: complex128 Hermitian on an M1 Pro, of order 300
+  6.26 → 2.99 ms (SciPy's 3.25), 500 20.0 → 9.0 ms (11.2), 1000 85.9 → 43.0 ms (53.2). Its products are computed in
+  line, where each was a call, and it goes by panels from order 128, where it did from 384. Between 128 and 383 the
+  last bits change: of 120 drawn matrices, the residual's mean 10^-13.55 before and 10^-13.56 now.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

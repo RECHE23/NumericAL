@@ -2,8 +2,8 @@
  * \file ldl.hpp
  * \brief The symmetric indefinite factorisation `A = L D Lᵀ` (or `L D Lᴴ`) of a symmetric or Hermitian matrix with
  *        Bunch and Kaufman's diagonal pivoting, `D` block diagonal with blocks of order 1 and 2, as LAPACK's `sytrf` and
- *        `hetrf` (by panels, `lasyf` and `lahef`, from order 384; `sytf2` and `hetf2` below) and as `scipy.linalg.ldl`
- *        returns it.
+ *        `hetrf` (by panels, `lasyf` and `lahef`, from order 384, 128 complex; `sytf2` and `hetf2` below) and as
+ *        `scipy.linalg.ldl` returns it.
  */
 #ifndef NUMERICAL_LDL_HPP
 #define NUMERICAL_LDL_HPP
@@ -92,15 +92,15 @@ namespace numerical {
     {
       const T r {T {1.0} / a[(k * n) + k]};
       for (std::size_t j {k + 1}; j < n; ++j) {
-        w[j] = -r * a[(j * n) + k];
+        w[j] = operator_times(-r, a[(j * n) + k]);
       }
       for (std::size_t i {k + 1}; i < n; ++i) {
         const T  x   {a[(i * n) + k]};
         T* const row {a.data() + (i * n)};
         for (std::size_t j {k + 1}; j <= i; ++j) {
-          row[j] += x * w[j];
+          row[j] += operator_times(x, w[j]);
         }
-        row[k] = x * r;
+        row[k] = operator_times(x, r);
       }
     }
 
@@ -120,9 +120,9 @@ namespace numerical {
         const C  x   {a[(i * n) + k]};
         C* const row {a.data() + (i * n)};
         for (std::size_t j {k + 1}; j < i; ++j) {
-          row[j] += x * w[j];
+          row[j] += operator_times(x, w[j]);
         }
-        row[i] = C {row[i].real() + (x * w[i]).real()};
+        row[i] = C {row[i].real() + operator_times(x, w[i]).real()};
         row[k] = x * r;
       }
     }
@@ -144,15 +144,15 @@ namespace numerical {
       const T d22 {a[(k * n) + k] / d21};
       const T t   {T {1.0} / ((d11 * d22) - T {1.0})};
       for (std::size_t j {k + 2}; j < n; ++j) {
-        w[2 * j]       = t * (((d11 * a[(j * n) + k]) - a[(j * n) + k + 1]) / d21);
-        w[(2 * j) + 1] = t * (((d22 * a[(j * n) + k + 1]) - a[(j * n) + k]) / d21);
+        w[2 * j]       = operator_times(t, ((operator_times(d11, a[(j * n) + k]) - a[(j * n) + k + 1]) / d21));
+        w[(2 * j) + 1] = operator_times(t, ((operator_times(d22, a[(j * n) + k + 1]) - a[(j * n) + k]) / d21));
       }
       for (std::size_t i {k + 2}; i < n; ++i) {
         T* const row {a.data() + (i * n)};
         const T  x   {row[k]};
         const T  y   {row[k + 1]};
         for (std::size_t j {k + 2}; j <= i; ++j) {
-          row[j] = row[j] - (x * w[2 * j]) - (y * w[(2 * j) + 1]);
+          row[j] = row[j] - operator_times(x, w[2 * j]) - operator_times(y, w[(2 * j) + 1]);
         }
         row[k]     = w[2 * i];
         row[k + 1] = w[(2 * i) + 1];
@@ -174,15 +174,15 @@ namespace numerical {
       const double t     {1.0 / ((d11 * d22) - 1.0)};
       const C      d21   {below / d};
       for (std::size_t j {k + 2}; j < n; ++j) {
-        w[2 * j]       = t * (((d11 * a[(j * n) + k]) - (d21 * a[(j * n) + k + 1])) / d);
-        w[(2 * j) + 1] = t * (((d22 * a[(j * n) + k + 1]) - (std::conj(d21) * a[(j * n) + k])) / d);
+        w[2 * j]       = t * (((d11 * a[(j * n) + k]) - operator_times(d21, a[(j * n) + k + 1])) / d);
+        w[(2 * j) + 1] = t * (((d22 * a[(j * n) + k + 1]) - operator_times(std::conj(d21), a[(j * n) + k])) / d);
       }
       for (std::size_t i {k + 2}; i < n; ++i) {
         C* const row {a.data() + (i * n)};
         const C  x   {row[k]};
         const C  y   {row[k + 1]};
         for (std::size_t j {k + 2}; j <= i; ++j) {
-          row[j] = row[j] - (x * std::conj(w[2 * j])) - (y * std::conj(w[(2 * j) + 1]));
+          row[j] = row[j] - operator_times(x, std::conj(w[2 * j])) - operator_times(y, std::conj(w[(2 * j) + 1]));
         }
         row[k]     = w[2 * i];
         row[k + 1] = w[(2 * i) + 1];
@@ -322,11 +322,19 @@ namespace numerical {
     //!        for `sytrf`.
     inline constexpr std::size_t ldl_block {64};
 
-    //! \brief The order from which \ref bunch_kaufman_lower runs by panels (\ref bunch_kaufman_blocked_lower): below
-    //!        it the panels' columns, each brought up to date one dot product at a time, cost about what the unblocked
-    //!        steps' updates do (arm64, real: order 256 1.08× their time under Clang and 1.25× under GCC, 384 0.74× and
-    //!        0.78×; complex 0.55× and 0.76× at 256).
+    /*!
+     * \brief The order from which \ref bunch_kaufman_lower runs by panels (\ref bunch_kaufman_blocked_lower): below
+     *        it the panels' columns, each brought up to date one dot product at a time, cost about what the unblocked
+     *        steps' updates do. Real (arm64): order 256 1.08× their time under Clang and 1.25× under GCC, 384 0.74×
+     *        and 0.78×. Complex, whose products the panels' matrix product takes faster than the steps take them: from
+     *        128 (Clang on arm64: 100 1.10×, 128 0.88×, 200 0.68×; GCC 13 -O3 on an AVX2 core: 100 0.97×, 128 0.82×).
+     */
+    template <typename T>
     inline constexpr std::size_t ldl_blocked_least {384};
+
+    //! \brief \ref ldl_blocked_least for complex matrices.
+    template <>
+    inline constexpr std::size_t ldl_blocked_least<std::complex<double>> {128};
 
     /*!
      * \brief One panel of \ref bunch_kaufman_blocked_lower from column \p k0, as LAPACK's `lasyf` and `lahef` on the
@@ -354,7 +362,7 @@ namespace numerical {
                                 for (std::size_t i {k}; i < n; ++i) {
                                   T sum {wt(i, c)};
                                   for (std::size_t p {0}; p < kw; ++p) {
-                                    sum -= at(i, k0 + p) * conjugated_if(wt(r, p), hermitian);
+                                    sum -= operator_times(at(i, k0 + p), conjugated_if(wt(r, p), hermitian));
                                   }
                                   wt(i, c) = sum;
                                 }
@@ -436,7 +444,7 @@ namespace numerical {
             }
             const T r {T {1.0} / at(k, k)};
             for (std::size_t i {k + 1}; i < n; ++i) {
-              at(i, k) *= r;
+              at(i, k) = operator_times(at(i, k), r);
             }
           }
           else { // L's two columns: W D⁻¹, D21 scaled out
@@ -446,8 +454,8 @@ namespace numerical {
             const T t   {T {1.0} / ((hermitian ? T {real_part(d11 * d22)} : d11 * d22) - T {1.0})}; // real for a Hermitian D
             const T s   {t / d21};
             for (std::size_t j {k + 2}; j < n; ++j) {
-              at(j, k)     = conjugated_if(s, hermitian) * ((d11 * wt(j, kw)) - wt(j, kw + 1));
-              at(j, k + 1) = s * ((d22 * wt(j, kw + 1)) - wt(j, kw));
+              at(j, k)     = operator_times(conjugated_if(s, hermitian), (operator_times(d11, wt(j, kw)) - wt(j, kw + 1)));
+              at(j, k + 1) = operator_times(s, (operator_times(d22, wt(j, kw + 1)) - wt(j, kw)));
             }
             at(k, k)         = wt(k, kw);
             at(k + 1, k)     = wt(k + 1, kw);
@@ -538,10 +546,10 @@ namespace numerical {
   /*!
    * \brief The symmetric indefinite factorisation of a symmetric or Hermitian matrix, as `scipy.linalg.ldl`:
    *        `A = L D Lᴴ` (Hermitian) or `A = L D Lᵀ` (symmetric), Bunch and Kaufman's diagonal pivoting (LAPACK's
-   *        `sytrf`, `hetrf`: by panels of 64 columns from order 384, their trailing update one matrix product; the
-   *        unblocked `sytf2`, `hetf2` below it and for the last columns) on the lower triangle, or on the upper one (`lower = false`, `L` then upper triangular); `D`
-   *        block diagonal with blocks of order 1 and 2; `L` with a unit diagonal once its rows are permuted
-   *        (\ref permutation), as SciPy returns them.
+   *        `sytrf`, `hetrf`: by panels of 64 columns from order 384, 128 complex, their trailing update one matrix
+   *        product; the unblocked `sytf2`, `hetf2` below it and for the last columns) on the lower triangle, or on the
+   *        upper one (`lower = false`, `L` then upper triangular); `D` block diagonal with blocks of order 1 and 2;
+   *        `L` with a unit diagonal once its rows are permuted (\ref permutation), as SciPy returns them.
    * \tparam T `double` or `std::complex<double>`.
    */
   template <double_field T>
@@ -574,7 +582,7 @@ namespace numerical {
           w[(i * n) + j] = lower ? a(i, j) : a(n - 1 - i, n - 1 - j);
         }
       }
-      std::vector<std::ptrdiff_t> found {n >= detail::ldl_blocked_least ? detail::bunch_kaufman_blocked_lower(w, n, hermitian, !lower)
+      std::vector<std::ptrdiff_t> found {n >= detail::ldl_blocked_least<T> ? detail::bunch_kaufman_blocked_lower(w, n, hermitian, !lower)
                                                                          : detail::bunch_kaufman_lower(w, n, hermitian, !lower)};
       buffer<T>                   ldu(n * n);
       std::vector<std::ptrdiff_t> ipiv(n);

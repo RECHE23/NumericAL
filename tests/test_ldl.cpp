@@ -173,7 +173,8 @@ namespace {
 // (a real one on the triangle's tiles): the unblocked steps' factorisation. A matrix of equal entries off a zero
 // diagonal (every pivot of order 2, every search a tie), with zero columns inside the first panel and at its edge; an
 // overflow that leaves a NaN on the diagonal (taken as a zero column) the same pivots. From order 384 ldl_decomposition takes
-// the panels: A v = L D Lᵀ v for a vector v.
+// the panels: A v = L D Lᵀ v for a vector v; a complex matrix from order 128, Hermitian and symmetric, from either
+// triangle: the definition.
 TEST(ldl_factorises_by_panels)
 {
   std::uint64_t state {41};
@@ -235,6 +236,12 @@ TEST(ldl_factorises_by_panels)
     worst = std::max(worst, std::abs(x));
   }
   EXPECT(worst <= 1e-12 * static_cast<double>(order));
+  for (const bool hermitian : {true, false}) {
+    const matrix<C> complex {symmetric(128, true, hermitian, state)};
+    for (const bool lower : {true, false}) {
+      EXPECT(factorises(numerical::ldl_decomposition<C> {complex, lower, hermitian}, complex, lower, hermitian, 1e-12));
+    }
+  }
 }
 
 // SciPy's answers: its documentation's example from the upper triangle, and a matrix of equal entries off a zero
