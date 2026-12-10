@@ -3157,11 +3157,9 @@ namespace numerical {
       const std::size_t h                  {block.height};
       const std::size_t w                  {to - from};
       buffer<T>         v_adjoint(b * h, T {});
-      buffer<T>         minus_v(h * b, T   {});
       for (std::size_t r {0}; r < h; ++r) {
         for (std::size_t j {0}; j < b; ++j) {
-          v_adjoint[(j * h) + r]  = conj_of(block.v[(r * b) + j]);
-          minus_v[(r * b) + j]    = -block.v[(r * b) + j];
+          v_adjoint[(j * h) + r] = conj_of(block.v[(r * b) + j]);
         }
       }
       T*             top                 {a.data() + (block.first * cols) + from};
@@ -3177,7 +3175,10 @@ namespace numerical {
           add_product(scaled.data() + (i * w), factor, projection.data() + (p * w), w);
         }
       }
-      gemm(h, w, b, minus_v.data(), b, scaled.data(), w, top, cols);
+      for (T& element : scaled) { // A − V S as A + V (−S): each product's sign the same, exactly
+        element = -element;
+      }
+      gemm(h, w, b, block.v.data(), b, scaled.data(), w, top, cols);
     }
 
     /*!
