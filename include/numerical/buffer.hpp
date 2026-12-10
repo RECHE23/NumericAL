@@ -229,10 +229,27 @@ namespace numerical {
     using kept_page_blocks = kept_blocks<std::size_t {4096}, 4, kept_pages_largest>;
 
     /*!
-     * \brief The fewest bytes a buffer takes a kept block of 4 KiB pages for (\ref kept_page_blocks): below, the
-     *        allocator's own free lists reuse what is freed.
+     * \brief The fewest bytes a buffer takes a kept block of 4 KiB pages for (\ref kept_page_blocks); below it, from
+     *        \ref kept_middle_least, a block of \ref kept_middle_blocks.
      */
     inline constexpr std::size_t kept_pages_least {std::size_t {1} << 20U};
+
+    /*!
+     * \brief The blocks of 4 KiB pages of \ref default_init_allocator from \ref kept_middle_least bytes and under
+     *        \ref kept_pages_least, eight of them, so at most 8 MiB kept, apart from the larger ones, which they would
+     *        otherwise evict. A call works with several of these at once (an `ldl` of order 200, complex: its copy, its panels'
+     *        workspaces, `L` and `D` of 640 KB each), each fresh from the system allocator faulted in and zeroed again
+     *        at its first write (glibc's from 128 KiB, which it maps or trims): of its 2.2 ms on an AVX2 core, 0.4 ms.
+     *        macOS's allocator keeps these pages itself. A block is kept under 1 MiB + 8 KiB: past the 1 MiB + 4 KiB
+     *        a buffer just under \ref kept_pages_least takes, its pages rounded with the widest offset.
+     */
+    using kept_middle_blocks = kept_blocks<std::size_t {4096}, 8, kept_pages_least + std::size_t {8192}>;
+
+    /*!
+     * \brief The fewest bytes a buffer takes a kept block of \ref kept_middle_blocks for: below, the allocator's own
+     *        free lists reuse what is freed.
+     */
+    inline constexpr std::size_t kept_middle_least {std::size_t {1} << 17U};
 
     //! \brief Whether \p T is a `std::complex` of a floating-point type.
     template <typename T>
@@ -306,6 +323,13 @@ namespace numerical {
         return n < kept_pages_largest / sizeof(T) && n * sizeof(T) >= kept_pages_least;
       }
 
+      //! \brief Whether \p n elements take a block of \ref kept_middle_blocks, from \ref kept_middle_least bytes and
+      //!        under \ref kept_pages_least.
+      [[nodiscard]] static constexpr bool on_middle_pages(std::size_t n) noexcept
+      {
+        return n < kept_pages_least / sizeof(T) && n * sizeof(T) >= kept_middle_least;
+      }
+
       //! \brief `n` elements: on huge pages from their least bytes on Linux, in a kept block of 4 KiB pages from
       //!        \ref kept_pages_least, else std::allocator's; a block's size and the data's distance from its start kept
       //!        before the data.
@@ -325,19 +349,10 @@ namespace numerical {
         }
 #endif
         if (on_kept_pages(n)) {
-          constexpr std::size_t           page   {kept_page_blocks::alignment};
-          // The block's size from the widest offset, whatever this one's: a count of elements then always asks for one
-          // size of block, so a buffer takes the block one of its size freed (sized from its own offset, a colour of 8
-          // or more took a page more than one below it, and found no kept block that fitted).
-          constexpr std::size_t           widest {64 + ((page_colours - 1) * 256)};
-          static std::atomic<std::size_t> colour {0};
-          const std::size_t               offset {64 + ((colour.fetch_add(1) % page_colours) * 256)};
-          std::size_t                     bytes  {((widest + (n * sizeof(T))) + page - 1) / page * page};
-          std::byte*                      start  {kept_page_blocks::shared().take(bytes, bytes)};
-          if (start == nullptr) {
-            start = static_cast<std::byte*>(::operator new(bytes, std::align_val_t {page}));
-          }
-          return placed(start, offset, bytes);
+          return allocate_kept<kept_page_blocks>(n);
+        }
+        if (on_middle_pages(n)) {
+          return allocate_kept<kept_middle_blocks>(n);
         }
         return std::allocator<T>::allocate(n);
       }
@@ -356,7 +371,31 @@ namespace numerical {
           deallocate_kept<kept_page_blocks>(at);
           return;
         }
+        if (on_middle_pages(n)) {
+          deallocate_kept<kept_middle_blocks>(at);
+          return;
+        }
         std::allocator<T>::deallocate(at, n);
+      }
+
+      //! \brief `n` elements in a block of 4 KiB pages, one \p Kept keeps if it has one that fits, else a fresh one, at
+      //!        one of \ref page_colours offsets past its start.
+      template <typename Kept>
+      [[nodiscard]] static T* allocate_kept(std::size_t n)
+      {
+        constexpr std::size_t           page   {Kept::alignment};
+        // The block's size from the widest offset, whatever this one's: a count of elements then always asks for one
+        // size of block, so a buffer takes the block one of its size freed (sized from its own offset, a colour of 8
+        // or more took a page more than one below it, and found no kept block that fitted).
+        constexpr std::size_t           widest {64 + ((page_colours - 1) * 256)};
+        static std::atomic<std::size_t> colour {0};
+        const std::size_t               offset {64 + ((colour.fetch_add(1) % page_colours) * 256)};
+        std::size_t                     bytes  {((widest + (n * sizeof(T))) + page - 1) / page * page};
+        std::byte*                      start  {Kept::shared().take(bytes, bytes)};
+        if (start == nullptr) {
+          start = static_cast<std::byte*>(::operator new(bytes, std::align_val_t {page}));
+        }
+        return placed(start, offset, bytes);
       }
 
       //! \brief The data at \p offset into the block at \p start of \p bytes, the offset and the size kept before it.

@@ -50,6 +50,7 @@ namespace numerical {
       kept_huge_blocks::shared().clear();
 #endif
       kept_page_blocks::shared().clear();
+      kept_middle_blocks::shared().clear();
       // The allocator's own free pages to the system too: glibc keeps what its arenas freed (a session of order 1500
       // kept 19 MB after the rest went, none after this), macOS's zones likewise.
 #if defined(__GLIBC__)

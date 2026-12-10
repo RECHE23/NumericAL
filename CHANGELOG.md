@@ -54,6 +54,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   line, where each was a call, and it goes by panels from order 128, where it did from 384. Between 128 and 383 the
   last bits change: of 120 drawn matrices, the residual's mean 10^-13.55 before and 10^-13.56 now.
 
+- **Buffers of 128 KiB to 1 MiB keep their memory for the next call**: eight such blocks are kept when freed, at most
+  8 MiB, where the system allocator handed fresh pages back each time, every one faulted in and zeroed again. On an
+  AVX2 core (glibc), one thread: `inv` of order 256 21 % faster, `qr` of 128 to 350 12–16 %, `eigh` and `svd` from
+  180 5–8 %; `ldl` of a complex matrix of order 200 2.20 → 1.61 ms. Unchanged on macOS.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

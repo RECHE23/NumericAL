@@ -168,6 +168,46 @@ TEST(a_freed_buffer_from_one_mib_leaves_its_block_to_the_next)
   EXPECT_EQ(held, (std::vector<int> {1, 1, 1, 1, 1, 1}));
 }
 
+// From 128 KiB to 1 MiB, a buffer takes a block of the middle blocks, eight kept, apart from the larger ones: the next
+// buffer it fits takes it back; a block just under 1 MiB, its bytes rounded to its pages, is kept too; a ninth block
+// frees the one kept longest; under 128 KiB and from 1 MiB, not these blocks.
+TEST(a_freed_buffer_from_128_kib_leaves_its_block_to_the_next)
+{
+  using allocator = numerical::detail::default_init_allocator<double>;
+  using blocks    = numerical::detail::kept_middle_blocks;
+  const std::size_t least {numerical::detail::kept_middle_least / sizeof(double)};
+  const std::size_t most  {numerical::detail::kept_pages_least / sizeof(double)};
+  EXPECT(allocator::on_middle_pages(least) && !allocator::on_middle_pages(least - 1));
+  EXPECT(allocator::on_middle_pages(most - 1) && !allocator::on_middle_pages(most));
+  EXPECT(!allocator::on_kept_pages(most - 1) && allocator::on_kept_pages(most));
+  const auto start {[](const double* at) { return reinterpret_cast<std::uintptr_t>(at) / blocks::alignment * blocks::alignment; }};
+  for (const std::size_t count : {least + 333, most - 1}) { // no other test frees a block of these sizes
+    for (std::size_t round {0}; round <= allocator::page_colours; ++round) {
+      std::uintptr_t before {0};
+      {
+        const numerical::buffer<double> a(count, 2.0);
+        before = start(a.data());
+        EXPECT_EQ(reinterpret_cast<std::uintptr_t>(a.data()) % 64, 0U);
+      }
+      const numerical::buffer<double> b(count, 3.0);
+      EXPECT_EQ(start(b.data()), before);
+      EXPECT(b[0] == 3.0 && b[count - 1] == 3.0);
+    }
+  }
+  const std::size_t       kib {std::size_t {1} << 10U};
+  blocks                  kept;
+  std::size_t             got {0};
+  std::vector<std::byte*> fresh;
+  for (std::size_t k {1}; k <= 9; ++k) {
+    fresh.push_back(static_cast<std::byte*>(::operator new(k * 100 * kib, std::align_val_t {blocks::alignment})));
+    EXPECT(kept.keep(fresh.back(), k * 100 * kib));
+  }
+  EXPECT(kept.take(100 * kib, got) == nullptr); // the first block, kept longest, was freed
+  EXPECT(kept.take(900 * kib, got) == fresh[8] && got == 900 * kib);
+  EXPECT(!kept.keep(fresh[8], blocks::largest));
+  ::operator delete(fresh[8], std::align_val_t {blocks::alignment});
+}
+
 #if defined(__linux__)
 // A buffer of 16 MiB or more asks for huge pages: its data is there in full, written and read back, copied and grown,
 // each one at another offset past its 2 MiB boundary; below, and for a count whose bytes overflow, std::allocator's.
