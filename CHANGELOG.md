@@ -41,7 +41,10 @@ A change that can break code is listed under **Breaking** and held for a month's
   150 µs on an AVX2 core (SciPy's 247); of 256, 3.48 → 2.30 ms (SciPy's 2.93) and 6.0 → 5.3 ms (4.4); of 16, 12.8 →
   6.9 µs. The norms that choose the squarings keep their sums in registers and go on from the rows already formed
   between the degrees tried, the Padé approximant's sums take one pass over the matrix, and the scaling no longer
-  calls `ldexp` for each entry (`expm_frechet`'s neither).
+  calls `ldexp` for each entry (`expm_frechet`'s neither). Of 512, 12.5 → 10.8 ms on an M1 Pro (SciPy's 9.7) and
+  26.9 → 24.1 ms on an AVX2 core; of 256 on the M1, 2.30 → 2.12 ms: the norms of the powers (`logm`'s and
+  `expm_multiply`'s too) sum each column's moduli without writing a matrix of them, and the approximant's sums and
+  scaling make fewer passes over the matrices, split across the threads.
 
 - **`solve_toeplitz` is about twice as fast**: of order 500, 386 → 224 µs on an M1 Pro (SciPy's 552) and 462 → 228 µs
   on an AVX2 core (SciPy's 424); three right-hand sides 1.40 → 0.33 ms; complex 1.27 → 0.96 ms and 1.99 → 0.97 ms.

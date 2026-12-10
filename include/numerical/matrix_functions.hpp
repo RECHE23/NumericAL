@@ -39,6 +39,24 @@ namespace numerical {
       return moduli;
     }
 
+    //! \brief Whether \ref entry_moduli takes the moduli of a complex matrix's entries \p a by their squares: its
+    //!        largest part in [2⁻⁵⁰⁰, 2⁵⁰⁰].
+    [[nodiscard]] inline bool moduli_by_squares(const buffer<std::complex<double>>& a)
+    {
+      double largest {0.0};
+      for (const std::complex<double>& z : a) {
+        largest = std::max({largest, std::abs(z.real()), std::abs(z.imag())});
+      }
+      return largest >= std::ldexp(1.0, -500) && largest <= std::ldexp(1.0, 500);
+    }
+
+    //! \brief `√(x² + y²)`, the modulus of \p z where \ref moduli_by_squares holds.
+    [[nodiscard]] inline double modulus_by_squares(const std::complex<double>& z)
+    {
+      const double square {z.real() * z.real()};
+      return std::sqrt(square + (z.imag() * z.imag()));
+    }
+
     /*!
      * \brief The moduli of a complex matrix's entries: `√(x² + y²)`, which vectorises, where the largest part lies in
      *        [2⁻⁵⁰⁰, 2⁵⁰⁰] (no square overflows; one that underflows is of an entry below 2⁻⁵⁰⁰ times the largest's,
@@ -46,16 +64,9 @@ namespace numerical {
      */
     [[nodiscard]] inline buffer<double> entry_moduli(const buffer<std::complex<double>>& a)
     {
-      double largest {0.0};
-      for (const std::complex<double>& z : a) {
-        largest = std::max({largest, std::abs(z.real()), std::abs(z.imag())});
-      }
       buffer<double> moduli(a.size());
-      if (largest >= std::ldexp(1.0, -500) && largest <= std::ldexp(1.0, 500)) {
-        std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) {
-                         const double square {z.real() * z.real()};
-                         return std::sqrt(square + (z.imag() * z.imag()));
-                       });
+      if (moduli_by_squares(a)) {
+        std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) { return modulus_by_squares(z); });
       }
       else {
         std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) { return std::abs(z); });
@@ -77,12 +88,51 @@ namespace numerical {
       return *std::max_element(sums.begin(), sums.end());
     }
 
-    //! \brief The 1-norm of the `n × n` row-major \p a (`n` from 1): its largest column sum of moduli.
-    template <typename T>
-    [[nodiscard]] double one_norm(const buffer<T>& a,
-                                  std::size_t      n)
+    //! \brief The columns of a band \ref one_norm sums on one thread.
+    inline constexpr std::size_t norm_band {64};
+
+    /*!
+     * \brief The largest of the sums of \p modulus over the columns of the `n × n` row-major \p a (`n` from 1), each
+     *        column's from its first row down, as \ref column_sum_norm of the moduli: by bands of \ref norm_band
+     *        columns, a thread each, no matrix of moduli written and read back.
+     */
+    template <typename T,
+              typename Modulus>
+    [[nodiscard]] double column_modulus_norm(const buffer<T>& a,
+                                             std::size_t      n,
+                                             const Modulus&   modulus)
     {
-      return column_sum_norm(entry_moduli(a), n);
+      buffer<double> sums(n); // each band's written below
+      parallel_for((n + norm_band - 1) / norm_band, memory_element_weight * norm_band * n, [&](std::size_t band) {
+                     const std::size_t first {band * norm_band};
+                     const std::size_t last {std::min(first + norm_band, n)};
+                     std::fill(sums.begin() + static_cast<std::ptrdiff_t>(first), sums.begin() + static_cast<std::ptrdiff_t>(last), 0.0);
+                     for (std::size_t i {0}; i < n; ++i) {
+                       const T* const row {a.data() + (i * n)};
+                       for (std::size_t j {first}; j < last; ++j) {
+                         sums[j] += modulus(row[j]);
+                       }
+                     }
+                   });
+      return *std::max_element(sums.begin(), sums.end());
+    }
+
+    //! \brief The 1-norm of the `n × n` row-major \p a (`n` from 1): its largest column sum of moduli, the moduli of
+    //!        \ref entry_moduli.
+    [[nodiscard]] inline double one_norm(const buffer<double>& a,
+                                         std::size_t           n)
+    {
+      return column_modulus_norm(a, n, [](double x) { return std::abs(x); });
+    }
+
+    //! \brief \ref one_norm of a complex matrix.
+    [[nodiscard]] inline double one_norm(const buffer<std::complex<double>>& a,
+                                         std::size_t                         n)
+    {
+      if (moduli_by_squares(a)) {
+        return column_modulus_norm(a, n, [](const std::complex<double>& z) { return modulus_by_squares(z); });
+      }
+      return column_modulus_norm(a, n, [](const std::complex<double>& z) { return std::abs(z); });
     }
 
     //! \brief The entries of a product \ref modulus_powers keeps in registers at once.
@@ -245,6 +295,25 @@ namespace numerical {
       return static_cast<std::size_t>(std::ceil(std::log2(alpha / unit) / static_cast<double>(2 * m)));
     }
 
+    //! \brief The elements of a chunk of \ref by_chunks, eight 4 KiB pages of `double`.
+    inline constexpr std::size_t element_chunk {zero_chunk};
+
+    /*!
+     * \brief `body(first, last)` over `[0, count)` by chunks of \ref element_chunk, split across the threads the
+     *        passes over \p streams arrays of `count` elements pay for: a pass bound by the memory, which one core's
+     *        loads and stores do not saturate (M1 Pro, five arrays of order 512: 132 µs on one thread, 86 on its threads).
+     */
+    template <typename Body>
+    void by_chunks(std::size_t count,
+                   std::size_t streams,
+                   const Body& body)
+    {
+      parallel_for((count + element_chunk - 1) / element_chunk, memory_element_weight * streams * element_chunk / 4, [&](std::size_t chunk) {
+                     const std::size_t first {chunk * element_chunk};
+                     body(first, std::min(count, first + element_chunk));
+                   });
+    }
+
     /*!
      * \brief The `[m/m]` Padé approximant `(V − U)⁻¹ (V + U)` of the exponential of \p a, its even powers \p powers
      *        (`A²`, `A⁴`, `A⁶`, and `A⁸` for `m = 9`), as Higham's (2005): `U` the odd terms, `V` the even, `A¹³`'s
@@ -265,31 +334,47 @@ namespace numerical {
                                     into[e] += T {coefficient} *power[e];
                                   }
                                 };
-      // b₁ A⁶ + b₂ A⁴ + b₃ A² added to \p into in one pass, each entry's three additions in that order
-      const auto          add_three = [&](buffer<T>& into, const std::array<double, 3>& coefficients) {
-                                        const T* const six  {powers[2]->data()};
-                                        const T* const four {powers[1]->data()};
-                                        const T* const two  {powers[0]->data()};
-                                        for (std::size_t e {0}; e < n * n; ++e) {
-                                          T sum {into[e]};
-                                          sum     += T {coefficients[0]} *six[e];
-                                          sum     += T {coefficients[1]} *four[e];
-                                          sum     += T {coefficients[2]} *two[e];
-                                          into[e]  = sum;
-                                        }
-                                      };
       if (m == 13) {
-        const buffer<T>& a6                 {*powers[2]};
-        buffer<T>        high_odd(n * n, T  {});
-        buffer<T>        high_even(n * n, T {});
-        add_three(high_odd, {b[13], b[11], b[9]});
-        add_three(high_even, {b[12], b[10], b[8]});
+        const buffer<T>& a6   {*powers[2]};
+        const T* const   six  {a6.data()};
+        const T* const   four {powers[1]->data()};
+        const T* const   two  {powers[0]->data()};
+        buffer<T>        high_odd(n * n);  // every element written below
+        buffer<T>        high_even(n * n); // likewise
+        // U's high terms and V's in one pass over the powers, each sum from zero, A⁶'s term first
+        by_chunks(n * n, 5, [&](std::size_t first, std::size_t last) {
+                    for (std::size_t e {first}; e < last; ++e) {
+                      T odd_sum {};
+                      odd_sum      += T {b[13]} *six[e];
+                      odd_sum      += T {b[11]} *four[e];
+                      odd_sum      += T {b[9]} *two[e];
+                      high_odd[e]   = odd_sum;
+                      T even_sum {};
+                      even_sum     += T {b[12]} *six[e];
+                      even_sum     += T {b[10]} *four[e];
+                      even_sum     += T {b[8]} *two[e];
+                      high_even[e]  = even_sum;
+                    }
+                  });
         square_product_into(a6, high_odd, n, odd);
         square_product_into(a6, high_even, n, high_odd); // V's sum where U's high terms were
         even  = std::move(high_odd);
         spare = std::move(high_even);                    // U's storage, below
-        add_three(odd, {b[7], b[5], b[3]});
-        add_three(even, {b[6], b[4], b[2]});
+        // U's low terms and V's added in one pass, A⁶'s first
+        by_chunks(n * n, 7, [&](std::size_t first, std::size_t last) {
+                    for (std::size_t e {first}; e < last; ++e) {
+                      T odd_sum {odd[e]};
+                      odd_sum      += T {b[7]} *six[e];
+                      odd_sum      += T {b[5]} *four[e];
+                      odd_sum      += T {b[3]} *two[e];
+                      odd[e]        = odd_sum;
+                      T even_sum {even[e]};
+                      even_sum     += T {b[6]} *six[e];
+                      even_sum     += T {b[4]} *four[e];
+                      even_sum     += T {b[2]} *two[e];
+                      even[e]       = even_sum;
+                    }
+                  });
       }
       else {
         odd.assign(n * n, T {});
@@ -306,11 +391,13 @@ namespace numerical {
       buffer<T> u {std::move(spare)};
       square_product_into(a, odd, n, u);
       odd = buffer<T> {};                       // its block kept for the next buffer (the squarings')
-      for (std::size_t e {0}; e < n * n; ++e) { // V + U where U was, V − U where V was
-        const T v {even[e]};
-        even[e] = v - u[e];
-        u[e]    = v + u[e];
-      }
+      by_chunks(n * n, 4, [&](std::size_t first, std::size_t last) { // V + U where U was, V − U where V was
+                  for (std::size_t e {first}; e < last; ++e) {
+                    const T v {even[e]};
+                    even[e] = v - u[e];
+                    u[e]    = v + u[e];
+                  }
+                });
       const lu_decomposition<T> lu {matrix<T> {n, n, std::move(even)}};
       return lu.solve(matrix<T> {n, n, std::move(u)}).elements();
     }
@@ -523,12 +610,14 @@ namespace numerical {
     const T         twice   {std::ldexp(1.0, -2 * power)};
     const T         four    {std::ldexp(1.0, -4 * power)};
     const T         six     {std::ldexp(1.0, -6 * power)};
-    for (std::size_t e {0}; e < n * n; ++e) {
-      scaled[e] *= once;
-      a2[e]     *= twice;
-      a4[e]     *= four;
-      a6[e]     *= six;
-    }
+    detail::by_chunks(n * n, 8, [&](std::size_t first, std::size_t last) {
+                        for (std::size_t e {first}; e < last; ++e) {
+                          scaled[e] *= once;
+                          a2[e]     *= twice;
+                          a4[e]     *= four;
+                          a6[e]     *= six;
+                        }
+                      });
     buffer<T> x {detail::pade_approximant(scaled, powers, n, 13)};
     if (triangular) {
       detail::exact_triangular_bands(x, bands, n, std::ldexp(1.0, -power));
