@@ -3199,6 +3199,12 @@ TEST(subnormal_columns_keep_the_bases_orthonormal)
   }
   const auto factored {numerical::qr(matrix<double> {6, 6, small})};
   EXPECT(orthonormality_error(factored.q()) < 1e-14);
+  std::vector<c> small_complex(36);
+  for (std::size_t i {0}; i < small_complex.size(); ++i) {
+    small_complex[i] = c {small[i], 1e-318 * std::cos(static_cast<double>(i + 1))};
+  }
+  const auto factored_complex {numerical::qr(matrix<c> {6, 6, small_complex})};
+  EXPECT(orthonormality_error(factored_complex.q()) < 1e-14);
   std::vector<double> bidiagonal(n * n, 0.0);
   for (std::size_t i {0}; i < n; ++i) {
     bidiagonal[(i * n) + i] = 1.0 + (0.01 * static_cast<double>(i));

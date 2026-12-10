@@ -477,6 +477,22 @@ namespace numerical {
     template <typename T>
     carried_t<T> rescale_tiny(buffer<T>& x)
     {
+      // A magnitude is at least its parts' larger one: where that reaches rescue_below, the factor is 1 and no modulus
+      // is needed (std::abs of a complex number is a hypot, which took most of a thin complex QR's steps). The product
+      // by 1 is then taken as the complex operator takes it, `(a·1 − b·0, a·0 + b·1)`: a zero's sign as it leaves it.
+      carried_t<T> bound {0};
+      for (const T& element : x) {
+        bound = std::max(bound, static_cast<carried_t<T>>(part_size(element)));
+      }
+      if (bound >= rescue_below<T>) {
+        if constexpr (is_complex_number<T>) {
+          using part = typename T::value_type;
+          for (T& element : x) {
+            element = T {element.real() - (element.imag() * part {0}), (element.real() * part {0}) + element.imag()};
+          }
+        }
+        return carried_t<T> {1};
+      }
       carried_t<T> largest {0};
       for (const T& element : x) {
         largest = std::max(largest, static_cast<carried_t<T>>(std::abs(element)));
