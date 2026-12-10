@@ -4157,6 +4157,237 @@ namespace numerical::detail {
     split_row_columns(a, b, row_step, 1, inner, first + (whole / 2), last, y, kept);
   }
 
+  /*!
+   * \brief \ref neon_split_row_parts of `Rows` rows of A at once (\p lda apart), into as many rows of \p y (\p ldy parts
+   *        apart), from their sums: `Registers` registers of B's parts from \p p, each loaded once for the rows, and
+   *        where `Half` a last complex `float` past them in half a register, in the same loops. Each element's chains
+   *        as that function sums them.
+   */
+  template <std::size_t Rows,
+            std::size_t Registers,
+            bool        Half,
+            typename R>
+  void neon_split_rows_parts(const std::complex<R>* a,
+                             std::size_t            lda,
+                             const R*               b,
+                             std::size_t            row_step,
+                             std::size_t            pc,
+                             std::size_t            end,
+                             std::size_t            p,
+                             R*                     y,
+                             std::size_t            ldy) noexcept
+  {
+    static_assert(!Half || std::is_same_v<R, float>, "half a register holds a complex float");
+    using vec = decltype(neon_load(b));
+    constexpr std::size_t                        lanes  {16 / sizeof(R)};
+    constexpr std::size_t                        tail   {Registers * lanes};                     // the half register's parts past p
+    std::array<std::array<vec, Registers>, Rows> sums   {};
+    constexpr std::size_t                        held   {Rows * static_cast<std::size_t>(Half)}; // the half registers, one a row where Half
+    std::array<float32x2_t, held>                halves {};                                      // NOLINT(misc-const-correctness): written where Half, empty where not
+#  pragma GCC unroll 16
+    for (std::size_t r {0}; r < Rows; ++r) {
+#  pragma GCC unroll 16
+      for (std::size_t t {0}; t < Registers; ++t) {
+        sums[r][t] = neon_load(y + (r * ldy) + p + (t * lanes));
+      }
+      if constexpr (Half) {
+        halves[r] = vld1_f32(y + (r * ldy) + p + tail);
+      }
+    }
+    for (std::size_t k {pc}; k < end; ++k) {
+      const R* const             row {b + (k * row_step) + p};
+      std::array<vec, Registers> v   {};
+#  pragma GCC unroll 16
+      for (std::size_t t {0}; t < Registers; ++t) {
+        v[t] = neon_load(row + (t * lanes));
+      }
+#  pragma GCC unroll 16
+      for (std::size_t r {0}; r < Rows; ++r) {
+        const R f {a[(r * lda) + k].real()};
+#  pragma GCC unroll 16
+        for (std::size_t t {0}; t < Registers; ++t) {
+          sums[r][t] = neon_fused(sums[r][t], neon_splat(f), v[t]);
+        }
+        if constexpr (Half) {
+          halves[r] = vfma_f32(halves[r], vdup_n_f32(f), vld1_f32(row + tail));
+        }
+      }
+    }
+    for (std::size_t k {pc}; k < end; ++k) {
+      const R* const             row {b + (k * row_step) + p};
+      std::array<vec, Registers> v   {};
+#  pragma GCC unroll 16
+      for (std::size_t t {0}; t < Registers; ++t) {
+        v[t] = neon_exchanged(neon_load(row + (t * lanes)));
+      }
+#  pragma GCC unroll 16
+      for (std::size_t r {0}; r < Rows; ++r) {
+        const R g {a[(r * lda) + k].imag()};
+#  pragma GCC unroll 16
+        for (std::size_t t {0}; t < Registers; ++t) {
+          sums[r][t] = neon_fused(sums[r][t], neon_crossed(g), v[t]);
+        }
+        if constexpr (Half) {
+          halves[r] = vfma_f32(halves[r], vset_lane_f32(-g, vdup_n_f32(g), 0), vrev64_f32(vld1_f32(row + tail)));
+        }
+      }
+    }
+#  pragma GCC unroll 16
+    for (std::size_t r {0}; r < Rows; ++r) {
+#  pragma GCC unroll 16
+      for (std::size_t t {0}; t < Registers; ++t) {
+        neon_store(y + (r * ldy) + p + (t * lanes), sums[r][t]);
+      }
+      if constexpr (Half) {
+        vst1_f32(y + (r * ldy) + p + tail, halves[r]);
+      }
+    }
+  }
+
+  //! \brief \ref neon_split_rows_parts of the last \p registers registers (fewer than four), and of half a register
+  //!        past them where \p half.
+  template <std::size_t Rows,
+            typename R>
+  void neon_split_rows_last(std::size_t            registers,
+                            bool                   half,
+                            const std::complex<R>* a,
+                            std::size_t            lda,
+                            const R*               b,
+                            std::size_t            row_step,
+                            std::size_t            pc,
+                            std::size_t            end,
+                            std::size_t            p,
+                            R*                     y,
+                            std::size_t            ldy) noexcept
+  {
+    if constexpr (std::is_same_v<R, float>) {
+      if (half) {
+        switch (registers) {
+          case 3: neon_split_rows_parts<Rows, 3, true>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+          case 2: neon_split_rows_parts<Rows, 2, true>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+          case 1: neon_split_rows_parts<Rows, 1, true>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+          default: neon_split_rows_parts<Rows, 0, true>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+        }
+      }
+    }
+    switch (registers) {
+      case 3: neon_split_rows_parts<Rows, 3, false>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+      case 2: neon_split_rows_parts<Rows, 2, false>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+      case 1: neon_split_rows_parts<Rows, 1, false>(a, lda, b, row_step, pc, end, p, y, ldy); return;
+      default: return; // none
+    }
+  }
+
+  /*!
+   * \brief \ref neon_split_row_columns of `Rows` rows of A at once (\ref neon_split_rows_parts), from C's own sums: B's
+   *        columns \p first to \p last, four registers of parts at a time, then those left with a last complex `float`.
+   */
+  template <std::size_t Rows,
+            split_complex C>
+  void neon_split_rows_columns(const C*    a,
+                               std::size_t lda,
+                               const C*    b,
+                               std::size_t row_step,
+                               std::size_t inner,
+                               std::size_t first,
+                               std::size_t last,
+                               C*          y,
+                               std::size_t ldy) noexcept
+  {
+    using R = typename C::value_type;
+    constexpr std::size_t lanes {16 / sizeof(R)};
+    const R* const        parts {reinterpret_cast<const R*>(b + first)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is its two parts ([complex.numbers])
+    R* const              out   {reinterpret_cast<R*>(y + first)};       // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+    const std::size_t     count {2 * (last - first)};
+    const std::size_t     whole {(count / lanes) * lanes};
+    for (std::size_t pc {0}; pc < inner; pc += split_depth) {
+      const std::size_t end {std::min(pc + split_depth, inner)};
+      std::size_t       p   {0};
+      for (; p + (4 * lanes) <= whole; p += 4 * lanes) {
+        neon_split_rows_parts<Rows, 4, false>(a, lda, parts, 2 * row_step, pc, end, p, out, 2 * ldy);
+      }
+      neon_split_rows_last<Rows>((whole - p) / lanes, whole < count, a, lda, parts, 2 * row_step, pc, end, p, out, 2 * ldy);
+    }
+  }
+
+  //! \brief \ref neon_split_rows_columns of \p rows rows of A, at most `Most`, over B's \p n columns.
+  template <std::size_t Most,
+            split_complex Z>
+  void neon_split_some_rows(std::size_t rows,
+                            const Z*    a,
+                            std::size_t lda,
+                            const Z*    b,
+                            std::size_t ldb,
+                            std::size_t k,
+                            std::size_t n,
+                            Z*          c,
+                            std::size_t ldc) noexcept
+  {
+    if constexpr (Most > 0) {
+      if (rows == Most) {
+        neon_split_rows_columns<Most>(a, lda, b, ldb, k, 0, n, c, ldc);
+      }
+      else {
+        neon_split_some_rows<Most - 1>(rows, a, lda, b, ldb, k, n, c, ldc);
+      }
+    }
+  }
+
+  //! \brief \ref narrow_complex_neon by groups of `Group` rows of A, the groups on the threads (weighed as
+  //!        `gemm_large_complex` weighs a narrow product's rows).
+  template <std::size_t Group,
+            split_complex Z>
+  void narrow_complex_neon_by(std::size_t m,
+                              std::size_t n,
+                              std::size_t k,
+                              const Z*    a,
+                              std::size_t lda,
+                              const Z*    b,
+                              std::size_t ldb,
+                              Z*          c,
+                              std::size_t ldc,
+                              c_start     start)
+  {
+    const std::size_t groups {(m + Group - 1) / Group};
+    parallel_for(groups, Group * (((4 * n * k) / vector_speedup) + (memory_element_weight * 2 * (n + k))), [&](std::size_t g) {
+                   const std::size_t i0   {g * Group};
+                   const std::size_t rows {std::min(Group, m - i0)};
+                   if (start == c_start::zero) {
+                     for (std::size_t i {i0}; i < i0 + rows; ++i) {
+                       std::fill(c + (i * ldc), c + (i * ldc) + n, Z {});
+                     }
+                   }
+                   neon_split_some_rows<Group>(rows, a + (i0 * lda), lda, b, ldb, k, n, c + (i0 * ldc), ldc);
+                 });
+  }
+
+  /*!
+   * \brief `C += A·B` (or `C = A·B`, \p start) of a complex B of a few columns on arm64, several rows of A at a time
+   *        (\ref neon_split_rows_columns): each element `gemm_split`'s chains, so its bits, where the parts were copied
+   *        into four real products of a few rows (or one of the expanded parts) whose setup outweighed their work. Each
+   *        of B's registers serves the rows' chains side by side, four rows at a time, eight where B's row is one
+   *        register or less (a chain then waited on the last one's multiply-add: 1000 × 64 by 64 × 1, 42 → 33 µs).
+   */
+  template <split_complex Z>
+  void narrow_complex_neon(std::size_t m,
+                           std::size_t n,
+                           std::size_t k,
+                           const Z*    a,
+                           std::size_t lda,
+                           const Z*    b,
+                           std::size_t ldb,
+                           Z*          c,
+                           std::size_t ldc,
+                           c_start     start)
+  {
+    if (n * sizeof(Z) <= 16) {
+      narrow_complex_neon_by<8>(m, n, k, a, lda, b, ldb, c, ldc, start);
+    }
+    else {
+      narrow_complex_neon_by<4>(m, n, k, a, lda, b, ldb, c, ldc, start);
+    }
+  }
+
   //! \brief The columns of C one task of \ref few_rows_complex_neon takes: B's rows read by the threads apart.
   inline constexpr std::size_t few_rows_complex_neon_columns {256};
 
@@ -4606,6 +4837,30 @@ namespace numerical::detail {
 #endif
   }
 
+#ifdef NUMERICAL_NEON_COMPILED
+  /*!
+   * \brief Whether \ref gemm runs a complex product of \p m rows (three or more) by \p n columns by \ref
+   *        narrow_complex_neon: up to eight columns, and past \ref split_parts_rows rows on the AMX path up to four, where
+   *        `gemm_split`'s one product of the expanded parts runs well on the AMX. M1 Pro, one core, against `gemm_split`
+   *        (complex `double` and `float`, 3 to 1000 rows by 1 to 8 columns, a depth of 4 to 1000): up to 64 rows 0.2 to
+   *        0.9 of the time (4 × 1000 by 1000 × 4 11.9 → 4.9 µs on the AMX path, 8.8 → 3.7 on the NEON path), past them
+   *        0.5 to 1.0 on the NEON path and to four columns on the AMX path (1000 × 4 by 4 × 4 11.2 → 7.5 µs), where the
+   *        AMX path's products of eight columns took 1.1 to 1.8 times as long; eight threads alike.
+   */
+  [[nodiscard]] inline bool narrow_complex_neon_suits(std::size_t m,
+                                                      std::size_t n) noexcept
+  {
+#  ifdef NUMERICAL_AMX_COMPILED
+    if (m > split_parts_rows && gemm_path_current() == gemm_path::amx) {
+      return n <= 4;
+    }
+#  endif
+    (void)m;
+    return n <= 8;
+  }
+
+#endif
+
   /*!
    * \brief `C += A·B`, every element of C summed in ascending order of the depth.
    *
@@ -4618,7 +4873,8 @@ namespace numerical::detail {
    * fused. Every element is summed in ascending order of the depth on any number of threads. Complex numbers on the x86-64
    * paths run on their complex tiles (`avx2_full_tile_c64`, `avx512_full_tile_c64` and their `_c32` for `float`);
    * past the portable path on arm64, through the real kernel (`gemm_split`), one or two rows of A by its chains row
-   * by row (`few_rows_complex_neon`). Either is the same on
+   * by row (`few_rows_complex_neon`), a B of a few columns by them several rows at a time (`narrow_complex_neon`).
+   * Either is the same on
    * any number of threads too, but no longer the plain loop's to the bit: so past the portable path a complex
    * product of any shape runs there, and each element of C is the same whatever the shape of the product it falls
    * in. A caller that splits its columns by the threads (an LU inverse's slices) then has the same bits on any
@@ -4660,6 +4916,10 @@ namespace numerical::detail {
 #ifdef NUMERICAL_NEON_COMPILED
         if (few_complex_rows(m, n, k)) { // one or two rows, each by gemm_split's chains: its bits
           few_rows_complex_neon(m, n, k, a, lda, b, ldb, c, ldc, start);
+          return;
+        }
+        if (m != 0 && k != 0 && n != 0 && narrow_complex_neon_suits(m, n)) { // gemm_split's chains, several rows at once
+          narrow_complex_neon(m, n, k, a, lda, b, ldb, c, ldc, start);
           return;
         }
 #endif
