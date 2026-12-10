@@ -1,6 +1,7 @@
 // solve_banded and solveh_banded against the dense solve of the same matrices: bands of every shape (none below or
-// above the diagonal, one each — LAPACK's gtsv and ptsv, as SciPy — wider ones), real and complex, vectors and matrices
-// of right-hand sides, pivoting and not; a singular band, a band not positive definite, the shapes refused.
+// above the diagonal, one each — LAPACK's gtsv and ptsv, as SciPy — wider ones, wide enough for the update's eight
+// columns at once), real and complex, vectors and matrices of right-hand sides, pivoting and not; a singular band, a
+// band not positive definite, the shapes refused.
 
 #include <cmath>
 #include <complex>
@@ -101,10 +102,11 @@ namespace {
   }
 
   //! \brief A Hermitian positive-definite band of \p kd diagonals each side, by solveh_banded from its upper and its
-  //!        lower form and by the dense solve.
+  //!        lower form and by the dense solve, for \p k right-hand sides.
   template <typename T>
   bool hermitian_band_agrees(std::size_t n,
-                             std::size_t kd)
+                             std::size_t kd,
+                             std::size_t k)
   {
     std::uint64_t  state                      {(n * 7) + kd};
     std::vector<T> dense(n * n, T             {});
@@ -126,11 +128,11 @@ namespace {
         lower_form[((i - j) * n) + j] = dense[(i * n) + j];
       }
     }
-    std::vector<T> rhs(n * 2);
+    std::vector<T> rhs(n * k);
     for (T& value : rhs) {
       value = drawn_scalar<T>(state);
     }
-    const matrix<T> b            {n, 2, rhs};
+    const matrix<T> b            {n, k, rhs};
     const matrix<T> x            {numerical::solve(matrix<T> {n, n, dense}, b)};
     // The factor in either form, its corners as given, solves as the band does
     const matrix<T> upper_factor {numerical::cholesky_banded(matrix<T> {kd + 1, n, upper_form})};
@@ -151,7 +153,7 @@ namespace {
 TEST(solve_banded_is_the_dense_solve)
 {
   for (const auto& [n, lower, upper] :
-       {std::array<std::size_t, 3> {1, 0, 0}, {5, 1, 2}, {30, 3, 1}, {40, 1, 1}, {1, 1, 1}, {2, 1, 1}, {3, 1, 1}, {12, 0, 2}, {12, 2, 0}, {60, 4, 5}}) {
+       {std::array<std::size_t, 3> {1, 0, 0}, {5, 1, 2}, {30, 3, 1}, {40, 1, 1}, {1, 1, 1}, {2, 1, 1}, {3, 1, 1}, {12, 0, 2}, {12, 2, 0}, {60, 4, 5}, {80, 9, 12}}) {
     for (const bool dominant : {false, true}) { // dominant: no interchange; not: some
       EXPECT((band_agrees<double>(n, lower, upper, 1, dominant)));
       EXPECT((band_agrees<double>(n, lower, upper, 3, dominant)));
@@ -186,9 +188,11 @@ TEST(solve_banded_is_the_dense_solve)
 
 TEST(solveh_banded_is_the_dense_solve)
 {
-  for (const auto& [n, kd] : {std::pair<std::size_t, std::size_t> {1, 0}, {6, 2}, {30, 3}, {10, 1}, {1, 1}, {5, 0}}) {
-    EXPECT((hermitian_band_agrees<double>(n, kd)));
-    EXPECT((hermitian_band_agrees<C>(n, kd)));
+  for (const auto& [n, kd] : {std::pair<std::size_t, std::size_t> {1, 0}, {6, 2}, {30, 3}, {10, 1}, {1, 1}, {5, 0}, {50, 12}}) {
+    for (const std::size_t k : {std::size_t {1}, std::size_t {2}}) { // one right-hand side down the factor's columns
+      EXPECT((hermitian_band_agrees<double>(n, kd, k)));
+      EXPECT((hermitian_band_agrees<C>(n, kd, k)));
+    }
   }
   EXPECT_THROWS(static_cast<void>(numerical::solveh_banded(matrix<double> {{0.0, 1.0}, {1.0, -1.0}}, matrix<double> {2, 1, std::vector<double> {1.0, 1.0}})),
                 numerical::not_positive_definite_error);

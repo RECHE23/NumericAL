@@ -54,6 +54,19 @@ A change that can break code is listed under **Breaking** and held for a month's
   normal, graded, nearly Jordan, positive, sparse) the estimates chose as the exact norms did for all but one, a
   matrix far from normal given one squaring fewer: elsewhere the answers are the same to the bit.
 
+- **`solve_banded` and `solveh_banded` are faster on wide bands, their last bits changed**: from Python on an M1 Pro,
+  668 × 668 with 30 diagonals each side, `solve_banded` float64 315 → 199 µs (SciPy's 196), complex128 1.30 → 0.83 ms
+  (SciPy's 0.59); `solveh_banded` float64 254 → 136 µs (SciPy's 123), complex128 873 → 444 µs (SciPy's 243); 8
+  diagonals, `solve_banded` float64 62 → 39 µs. On an AVX2 core (GCC 13, from C++), 30 diagonals, `solve_banded`
+  570 → 231 µs and 1.77 → 0.63 ms complex, `solveh_banded` 391 → 177 µs and 1.06 → 0.43 ms. The band's LU and Cholesky factorisations now take the dense ones'
+  arithmetic: the update of each column by the pivot's row is the decompositions' row update, fused into one
+  multiply-add on the NEON, AVX2 and AVX-512 paths (eight columns a call where the band is that wide), a complex
+  multiplier is the product by the pivot's reciprocal, as LAPACK's `zgbtf2`, and a complex entry over a Cholesky
+  diagonal is each part over it, where each was the C library's complex division. One right-hand side is solved down
+  the factors' columns, each term a multiply-add as before, in one call where each term was one. On 800 drawn systems
+  (orders 2 to 300, up to 11 diagonals each side) the worst residual is unchanged, 0.32 and 0.39 of the unit roundoff,
+  and 0.42 → 0.35 for the complex Cholesky.
+
 - **`solve_toeplitz` is about twice as fast**: of order 500, 386 → 224 µs on an M1 Pro (SciPy's 552) and 462 → 228 µs
   on an AVX2 core (SciPy's 424); three right-hand sides 1.40 → 0.33 ms; complex 1.27 → 0.96 ms and 1.99 → 0.97 ms.
   Each sum of Levinson's step is a vectorised dot product of contiguous vectors, and each right-hand side's solution
