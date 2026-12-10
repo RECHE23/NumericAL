@@ -686,91 +686,78 @@ namespace numerical {
     if (diagonal == T {}) {
       throw singular();
     }
-    buffer<T> x(n * k, T {});
-    for (std::size_t col {0}; col < k; ++col) {
-      x[col] = b(0, col) / diagonal;
-    }
     if (n == 1) {
+      buffer<T> x(k);
+      for (std::size_t col {0}; col < k; ++col) {
+        x[col] = b(0, col) / diagonal;
+      }
       return matrix<T> {1, k, std::move(x)};
     }
-    buffer<T> g(n, T {});
-    buffer<T> h(n, T {});
-    g[0] = r[1] / diagonal;
-    h[0] = c[1] / diagonal;
-    buffer<T> numerator(k);
-    for (std::size_t m {1}; m < n; ++m) { // the system of order m + 1 from that of order m
-      // every sum of the step in one pass, each in its own order, in locals (an element of a buffer is stored and loaded
-      // back at each term, its address possibly x's): the same bits; g's and h's three unused at the last step
-      const bool grows         {m + 1 < n};
-      T          denominator   {-diagonal};
-      T          g_numerator   {grows ? -r[m + 1] : T {}};
-      T          h_numerator   {grows ? -c[m + 1] : T {}};
-      T          g_denominator {-diagonal};
-      if (k == 1) {
-        T sum {-b(m, 0)};
-        for (std::size_t j {0}; j < m; ++j) {
-          const T entry {c[m - j]};
-          const T other {r[m - j]};
-          sum           += entry * x[j];
-          denominator   += entry * g[m - 1 - j];
-          g_numerator   += other * g[j];
-          h_numerator   += entry * h[j];
-          g_denominator += other * h[m - 1 - j];
-        }
-        numerator[0] = sum;
-      }
-      else {
-        for (std::size_t col {0}; col < k; ++col) {
-          numerator[col] = -b(m, col);
-        }
-        for (std::size_t j {0}; j < m; ++j) {
-          const T entry {c[m - j]};
-          const T other {r[m - j]};
-          for (std::size_t col {0}; col < k; ++col) {
-            numerator[col] += entry * x[(j * k) + col];
-          }
-          denominator   += entry * g[m - 1 - j];
-          g_numerator   += other * g[j];
-          h_numerator   += entry * h[j];
-          g_denominator += other * h[m - 1 - j];
-        }
-      }
+    buffer<T> x(n * k, T {}); // by columns, each right-hand side's solution contiguous: its sums and updates go down it
+    for (std::size_t col {0}; col < k; ++col) {
+      x[col * n] = b(0, col) / diagonal;
+    }
+    // c and r reversed, and g and h kept reversed beside them, so that each sum of a step is a dot product of
+    // contiguous vectors (\ref detail::dot_product, vectorised): c[m − j] for j from 0 is crev[n − 1 − m + j], g[m − 1
+    // − j] is grev[n − m + j]
+    buffer<T> crev(n);
+    buffer<T> rrev(n);
+    for (std::size_t i {0}; i < n; ++i) {
+      crev[n - 1 - i] = c[i];
+      rrev[n - 1 - i] = r[i];
+    }
+    buffer<T> g(n, T    {});
+    buffer<T> h(n, T    {});
+    buffer<T> grev(n, T {});
+    buffer<T> hrev(n, T {});
+    g[0]        = r[1] / diagonal;
+    h[0]        = c[1] / diagonal;
+    grev[n - 1] = g[0];
+    hrev[n - 1] = h[0];
+    for (std::size_t m {1}; m < n; ++m) {                     // the system of order m + 1 from that of order m
+      const bool     grows       {m + 1 < n};
+      const T* const cm          {crev.data() + (n - 1 - m)}; // c[m], c[m − 1], …, c[1]
+      const T* const rm          {rrev.data() + (n - 1 - m)}; // r[m], …, r[1]
+      const T* const gm          {grev.data() + (n - m)};     // g[m − 1], …, g[0]
+      const T* const hm          {hrev.data() + (n - m)};     // h[m − 1], …, h[0]
+      const T        denominator {-diagonal + detail::dot_product(cm, gm, m)};
       if (denominator == T {}) {
         throw singular();
       }
       for (std::size_t col {0}; col < k; ++col) {
-        x[(m * k) + col] = numerator[col] / denominator;
-      }
-      for (std::size_t j {0}; j < m; ++j) {
-        for (std::size_t col {0}; col < k; ++col) {
-          x[(j * k) + col] -= x[(m * k) + col] * g[m - 1 - j];
+        T* const solution {x.data() + (col * n)};
+        const T  last     {(-b(m, col) + detail::dot_product(cm, solution, m)) / denominator};
+        solution[m] = last;
+        for (std::size_t j {0}; j < m; ++j) {
+          solution[j] -= detail::operator_times(last, gm[j]);
         }
       }
       if (!grows) {
         break;
       }
+      const T g_denominator {-diagonal + detail::dot_product(rm, hm, m)};
       if (g_denominator == T {}) {
         throw singular();
       }
-      g[m] = g_numerator / g_denominator;
-      h[m] = h_numerator / denominator;
+      g[m] = (-r[m + 1] + detail::dot_product(rm, g.data(), m)) / g_denominator;
+      h[m] = (-c[m + 1] + detail::dot_product(cm, h.data(), m)) / denominator;
       const T forward  {g[m]};
       const T backward {h[m]};
-      for (std::size_t j {0}, last {m - 1}; j <= last; ++j, --last) { // the pairs (j, m − 1 − j) from the ends in
-        const T g_first {g[j]};
-        const T g_last  {g[last]};
-        const T h_first {h[j]};
-        const T h_last  {h[last]};
-        g[j]    = g_first - (forward * h_last);
-        g[last] = g_last - (forward * h_first);
-        h[j]    = h_first - (backward * g_last);
-        h[last] = h_last - (backward * g_first);
-        if (last == 0) {
-          break;
-        }
+      for (std::size_t j {0}; j < m; ++j) { // from the reversed copies, still the previous step's
+        g[j] -= detail::operator_times(forward, hm[j]);
+        h[j] -= detail::operator_times(backward, gm[j]);
+      }
+      for (std::size_t j {0}; j <= m; ++j) {
+        grev[n - 1 - j] = g[j];
+        hrev[n - 1 - j] = h[j];
       }
     }
-    return matrix<T> {n, k, std::move(x)};
+    if (k == 1) {
+      return matrix<T> {n, 1, std::move(x)};
+    }
+    buffer<T> rows(n * k);
+    detail::transpose_into(x.data(), k, n, rows.data());
+    return matrix<T> {n, k, std::move(rows)};
   }
 
   /*!

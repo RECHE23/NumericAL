@@ -43,6 +43,12 @@ A change that can break code is listed under **Breaking** and held for a month's
   between the degrees tried, the Padé approximant's sums take one pass over the matrix, and the scaling no longer
   calls `ldexp` for each entry (`expm_frechet`'s neither).
 
+- **`solve_toeplitz` is about twice as fast**: of order 500, 386 → 224 µs on an M1 Pro (SciPy's 552) and 462 → 228 µs
+  on an AVX2 core (SciPy's 424); three right-hand sides 1.40 → 0.33 ms; complex 1.27 → 0.96 ms and 1.99 → 0.97 ms.
+  Each sum of Levinson's step is a vectorised dot product of contiguous vectors, and each right-hand side's solution
+  is computed down a column of its own. The sums' order changes the last bits: of 600 drawn systems, the median
+  residual 10^-15.25 before and 10^-15.31 now, none worse by ten times.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

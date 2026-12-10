@@ -277,7 +277,9 @@ TEST(solve_toeplitz_is_the_dense_solve)
   const matrix<double> b3 {3, 1, std::vector<double> {1.0, 2.0, 3.0}};
   EXPECT_THROWS(static_cast<void>(numerical::solve_toeplitz(vec({1.0, 1.0, 0.5}), vec({1.0, 1.0, 2.0}), b3)), numerical::singular_matrix_error); // [[1, 1], [1, 1]] leads
   EXPECT_THROWS(static_cast<void>(numerical::solve_toeplitz(vec({-2.0, 0.5, 1.0, -2.0}), vec({-2.0, 2.0, 0.0, 1.0}), matrix<double> {4, 1, std::vector<double>(4, 1.0)})),
-                numerical::singular_matrix_error);                                                                                               // a backward denominator of zero
+                numerical::singular_matrix_error);                                                                                               // a denominator of zero at the third step
+  EXPECT_THROWS(static_cast<void>(numerical::solve_toeplitz(vec({1.0, -2.0, -0.5, -2.0}), vec({1.0, -2.0, 2.0, -2.0}), matrix<double> {4, 1, std::vector<double>(4, 1.0)})),
+                numerical::singular_matrix_error);                                                                                               // a backward denominator of zero alone
   EXPECT(numerical::solve_toeplitz(vec({}), vec({}), matrix<double> {0, 2, std::vector<double> {}}).cols() == 2);
   EXPECT_THROWS(static_cast<void>(numerical::solve_toeplitz(vec({1.0, 2.0}), vec({1.0}), b)), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::solve_toeplitz(vec({1.0}), vec({1.0}), b)), numerical::dimension_error);
