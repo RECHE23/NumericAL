@@ -445,7 +445,7 @@ namespace numerical {
    *        chosen from `‖A^{2k}‖₁^{1/2k}` (exact, `A²`, `A⁴` and `A⁶` formed, `A⁸` and `A¹⁰` where needed) and the
    *        approximant's backward error bound (`ℓ`), then `r(2⁻ˢ A)` squared `s` times; an upper triangular `A`'s
    *        diagonal and first superdiagonal written exactly at each squaring. A Hermitian `A` (to the bit) of order
-   *        \ref hermitian_expm_least or more: `V e^Λ Vᴴ` from its eigendecomposition.
+   *        \ref hermitian_expm_least or more: `V e^Λ Vᴴ` from its eigendecomposition. Of order 1, `std::exp` of its entry.
    * \tparam T `double` or `std::complex<double>` (the degrees' bounds are double precision's).
    * \throws dimension_error   If \p a is not square.
    * \throws non_finite_error  If an entry is infinite or NaN.
@@ -461,6 +461,9 @@ namespace numerical {
     detail::require_finite(a, "expm");
     if (n == 0) {
       return matrix<T> {0, 0, buffer<T> {}};
+    }
+    if (n == 1) {                                                    // the exponential of the one entry, as SciPy's: the approximant was up to 4.5 ulp from it, in 0.6 µs
+      return matrix<T> {1, 1, buffer<T> {std::exp(a(0, 0))}};
     }
     if (n >= hermitian_expm_least && detail::exactly_hermitian(a)) { // one eigendecomposition: below, the Padé path is faster
       const auto [values, vectors] {detail::hermitian_system(a)};

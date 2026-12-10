@@ -1506,7 +1506,7 @@ def expm(A):
         numerical.Tensor([[1.0, 1.0],
                           [0.0, 1.0]], dtype=float64)
     """
-    return _expm(A)
+    return _borrowed("expm", _expm, A)
 
 
 def expm_multiply(A, B, start=None, stop=None, num=None, endpoint=None, traceA=None):

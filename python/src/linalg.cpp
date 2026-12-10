@@ -1276,7 +1276,7 @@ any_tensor qr_r(const any_tensor& v)
     return any_tensor {numerical::tensor<double> {numerical::qr_r(matrix_from(std::get<real_tensor>(v)))}};
 }
 
-// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet or inverse of a square
+// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
 // copied, or a Tensor; its rows are the solve's to check). NotImplemented for anything else (a Tensor, a stack, single
@@ -1360,6 +1360,14 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
                 inverse.emplace(numerical::inverse(matrix_of_elements(static_cast<const T*>(left.data), n, n)));
             }
             return wrap(any_tensor {std::move(*inverse)});
+        }
+        if (operation == "expm") {
+            std::optional<numerical::tensor<T>> exponential;
+            {
+                const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
+                exponential.emplace(numerical::expm(matrix_of_elements(static_cast<const T*>(left.data), n, n)));
+            }
+            return wrap(any_tensor {std::move(*exponential)});
         }
         if (operation == "determinant") {
             std::optional<T> value;

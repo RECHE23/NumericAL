@@ -59,6 +59,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   AVX2 core (glibc), one thread: `inv` of order 256 21 % faster, `qr` of 128 to 350 12–16 %, `eigh` and `svd` from
   180 5–8 %; `ldl` of a complex matrix of order 200 2.20 → 1.61 ms. Unchanged on macOS.
 
+- **`expm` of a small NumPy array is faster, and of order 1 is `exp` of its entry, as SciPy's**: on an M1 Pro, 1 × 1
+  2.27 → 0.46 µs (SciPy's 0.58), 2 × 2 3.4 → 1.2 µs, 4 × 4 3.5 → 1.6 µs. A float64 or complex128 array is read where
+  it lies, as `det` and `inv` read it; a 1 × 1 matrix's exponential was the Padé approximant's, up to 4.5 ulp from
+  `exp`, and is now `exp` of the entry (larger matrices' answers are the same to the bit).
+
 - **Thin complex QR is faster, and `qr(a, pivoting=True)` breaks exact ties as SciPy does**: on an AVX2 core, complex
   1000 × 4 124 → 75 µs, with pivoting 235 → 83 µs; 200 × 20 with pivoting 310 → 156 µs; real 1000 × 4 with pivoting
   43 → 33 µs; on an M1 Pro, complex 1000 × 4 77 → 52 µs, 1000 × 8 179 → 153 µs, where the complex products by a few

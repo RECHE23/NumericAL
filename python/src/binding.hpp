@@ -4099,7 +4099,7 @@ numerical::tensor<T> owned_copy(const borrowed_operand& operand)
     return numerical::tensor<T> {operand.shape, std::move(values)};
 }
 
-// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet or inverse of a square
+// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
 // copied, or a Tensor; its rows are the solve's to check). NotImplemented for anything else (a Tensor, a stack, single

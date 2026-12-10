@@ -57,6 +57,15 @@ TEST(expm_of_a_triangle_whose_diagonal_entries_lie_far_apart)
   EXPECT(std::abs(numerical::expm(z)(0, 1) - exact) < 1e-15 * std::abs(exact));
 }
 
+// A matrix of order 1: the exponential of its entry, to the bit (the approximant's was up to 4.5 ulp from it).
+TEST(expm_of_order_one_is_its_entrys_exponential)
+{
+  for (const double x : {-700.0, -3.7, -1e-9, 0.0, 0.3, 2.5, 30.0, 709.0}) {
+    EXPECT(numerical::expm(matrix<double> {{x}})(0, 0) == std::exp(x));
+    EXPECT(numerical::expm(matrix<C> {{C {x, 1.0 - x}}})(0, 0) == std::exp(C {x, 1.0 - x}));
+  }
+}
+
 TEST(expm_of_a_diagonal_matrix_is_its_entries_exponentials)
 {
   for (const double scale : {1e-3, 0.1, 0.8, 2.0, 5.0, 40.0}) {

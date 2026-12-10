@@ -335,8 +335,8 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "slogdet(a) -> (sign, logabsdet)\nThe sign and the natural log of abs(det(a)), as numpy.linalg.slogdet; it\n"
           "does not underflow or overflow where determinant(a) does.");
     m.raw("_borrowed_linalg", module_borrowed_linalg, METH_VARARGS,
-          "_borrowed_linalg(name, a, b=None) -> the answer or NotImplemented\ncholesky, solve, determinant, slogdet or "
-          "inverse of a NumPy array read where it lies.");
+          "_borrowed_linalg(name, a, b=None) -> the answer or NotImplemented\ncholesky, solve, determinant, slogdet, "
+          "inverse or expm of a NumPy array read where it lies.");
     m.raw("_borrowed_solve_triangular", module_borrowed_solve_triangular, METH_VARARGS,
           "_borrowed_solve_triangular(a, b, lower, trans, unit) -> Tensor or NotImplemented\nsolve_triangular of a "
           "NumPy array read where it lies.");

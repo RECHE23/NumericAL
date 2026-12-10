@@ -709,13 +709,13 @@ class BorrowedOperands(unittest.TestCase):
             self.assertIs(type(got), type(want))
             self.assertEqual(got, want)
 
-    def test_solve_det_slogdet_and_inverse_give_the_tensors_answers(self):
+    def test_solve_det_slogdet_inverse_and_expm_give_the_tensors_answers(self):
         for dtype in (np.float64, np.complex128, np.float32, np.complex64):
             for n in (1, 2, 7, 64):
                 a = self.operand((n, n), dtype)
                 with self.subTest(dtype=np.dtype(dtype).name, n=n):
                     tensor = numerical.asarray(a)
-                    for f in (numerical.det, numerical.slogdet, numerical.inv):
+                    for f in (numerical.det, numerical.slogdet, numerical.inv, numerical.expm):
                         self.same(f(a), f(tensor))
                     for rhs in ((n,), (n, 3)):
                         b = self.operand(rhs, dtype)
@@ -754,6 +754,7 @@ class BorrowedOperands(unittest.TestCase):
         singular, holed = np.ones((4, 4)), np.eye(3)
         holed[1, 1] = np.nan
         for f, args in ((numerical.inv, (singular,)), (numerical.det, (holed,)), (numerical.slogdet, (holed,)),
+                        (numerical.expm, (holed,)), (numerical.expm, (np.ones((3, 4)),)),
                         (numerical.inv, (np.ones((3, 4)),)), (numerical.solve, (a, np.ones(4))),
                         (numerical.solve, (singular, np.ones(4)))):
             with self.subTest(function=f.__name__, shape=args[0].shape):
