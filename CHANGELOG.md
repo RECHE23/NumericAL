@@ -46,6 +46,14 @@ A change that can break code is listed under **Breaking** and held for a month's
   `expm_multiply`'s too) sum each column's moduli without writing a matrix of them, and the approximant's sums and
   scaling make fewer passes over the matrices, split across the threads.
 
+- **`expm` of order 400 or more estimates the norms of `A⁸` and `A¹⁰`, as SciPy's**, by products with vectors (LAPACK's
+  `dlacn2` method), where it formed `A⁸` and `A⁴ A⁶` to take their norms exactly: two products of matrices fewer,
+  `A⁸` still formed where the degree 9 is chosen, which reads it. On an M1 Pro, of 512 10.7 → 10.4 ms, 768 35.4 →
+  33.7 ms; of 512 at 30 times the scale, where `A¹⁰`'s norm is asked too, 14.6 → 14.2 ms, 768 47.2 → 44.0 ms. The
+  norms only choose the degree and the squarings, and on 720 drawn matrices (orders 64 and 400, normal, far from
+  normal, graded, nearly Jordan, positive, sparse) the estimates chose as the exact norms did for all but one, a
+  matrix far from normal given one squaring fewer: elsewhere the answers are the same to the bit.
+
 - **`solve_toeplitz` is about twice as fast**: of order 500, 386 → 224 µs on an M1 Pro (SciPy's 552) and 462 → 228 µs
   on an AVX2 core (SciPy's 424); three right-hand sides 1.40 → 0.33 ms; complex 1.27 → 0.96 ms and 1.99 → 0.97 ms.
   Each sum of Levinson's step is a vectorised dot product of contiguous vectors, and each right-hand side's solution

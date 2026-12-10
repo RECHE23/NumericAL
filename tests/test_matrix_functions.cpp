@@ -12,6 +12,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <sciforge/test/framework.hpp>
@@ -167,6 +168,45 @@ TEST(expm_forms_the_tenth_power_only_where_it_decides)
   }
   const double e5 {std::exp(5.0)};
   EXPECT(relative_gap(numerical::expm(matrix<double> {{5.0, 200.0}, {0.0, 5.0}}), matrix<double> {{e5, 200.0 * e5}, {0.0, e5}}) < 1e-14);
+}
+
+namespace {
+
+  //! \brief Blocks `[[a, b], [0, a]]` down the diagonal of order \p n (even), rows and columns sent alike to `7 i mod n`
+  //!        (neither triangular nor Hermitian), and their exponential, `e^a [[1, b], [0, 1]]` each, sent the same.
+  template <typename T>
+  std::pair<matrix<T>, matrix<T>> permuted_blocks(std::size_t n,
+                                                  T           a,
+                                                  T           b)
+  {
+    std::vector<T> entries(n * n, T {});
+    std::vector<T> exponential(n * n, T {});
+    const auto     at = [n](std::size_t i, std::size_t j) { return ((((7 * i) % n) * n) + ((7 * j) % n)); };
+    for (std::size_t i {0}; i < n; i += 2) {
+      entries[at(i, i)]             = a;
+      entries[at(i + 1, i + 1)]     = a;
+      entries[at(i, i + 1)]         = b;
+      exponential[at(i, i)]         = std::exp(a);
+      exponential[at(i + 1, i + 1)] = std::exp(a);
+      exponential[at(i, i + 1)]     = std::exp(a) * b;
+    }
+    return {matrix<T> {n, n, entries}, matrix<T> {n, n, exponential}};
+  }
+} // namespace
+
+// From order 400 (expm_estimate_least) ‖A⁸‖₁ and ‖A¹⁰‖₁ are estimated: a = 0.5 with b = 0.01 takes the degree 7,
+// a = 1.5 the degree 9 (A⁸ formed for it), a = 5 with b = 200 the degree 13 with d₈ < d₆ (d₁₀ estimated, squared);
+// real, and complex at the angle π/3.
+TEST(expm_estimates_the_norms_of_the_eighth_and_tenth_powers_from_order_400)
+{
+  const std::size_t n    {400};
+  const C           turn {std::polar(1.0, std::numbers::pi / 3.0)};
+  for (const auto& [a, b] : {std::pair {0.5, 0.01}, std::pair {1.5, 0.01}, std::pair {5.0, 200.0}}) {
+    const auto [real, real_exponential] {permuted_blocks(n, a, b)};
+    EXPECT(relative_gap(numerical::expm(real), real_exponential) < 1e-13);
+    const auto [complex, complex_exponential] {permuted_blocks(n, a * turn, b * turn)};
+    EXPECT(relative_gap(numerical::expm(complex), complex_exponential) < 1e-13);
+  }
 }
 
 TEST(expm_refuses_what_it_cannot_take)

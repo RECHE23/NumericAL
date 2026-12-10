@@ -295,6 +295,48 @@ namespace numerical {
       return static_cast<std::size_t>(std::ceil(std::log2(alpha / unit) / static_cast<double>(2 * m)));
     }
 
+    /*!
+     * \brief The order from which \ref expm estimates `‖A⁸‖₁` and `‖A¹⁰‖₁` by products with vectors
+     *        (\ref product_norm_estimate), as SciPy's from the same order, where it formed `A⁸` and `A⁴ A⁶`: two products
+     *        of matrices fewer (M1 Pro, order 512: 1.1 of 10.8 ms). The estimates choose the degree and the squarings
+     *        alone; on drawn matrices, the same choice as the exact norms' in all but about one in a thousand.
+     */
+    inline constexpr std::size_t expm_estimate_least {400};
+
+    //! \brief `Mᴴ` of the `n × n` row-major \p m: its transpose by \ref transpose_into's tiles, conjugated.
+    template <typename T>
+    [[nodiscard]] buffer<T> square_adjoint(const buffer<T>& m,
+                                           std::size_t      n)
+    {
+      buffer<T> out(n * n); // every element written below
+      transpose_into(m.data(), n, n, out.data());
+      if constexpr (is_complex_number<T>) {
+        for (T& element : out) {
+          element = std::conj(element);
+        }
+      }
+      return out;
+    }
+
+    /*!
+     * \brief An estimate of `‖P Q‖₁` (\ref one_norm_estimate, a lower bound) from the `n × n` row-major \p p and \p q and
+     *        their adjoints \p p_adjoint and \p q_adjoint, by products with vectors (\ref matrix_times_vector, the same
+     *        on any number of threads): `P Q` not formed.
+     */
+    template <typename T>
+    [[nodiscard]] double product_norm_estimate(const buffer<T>& p,
+                                               const buffer<T>& p_adjoint,
+                                               const buffer<T>& q,
+                                               const buffer<T>& q_adjoint,
+                                               std::size_t      n)
+    {
+      buffer<T> between(n);
+      return one_norm_estimate<T>(n, [&](T* x, bool adjoint) { // P Q x, Q first; (P Q)ᴴ x = Qᴴ Pᴴ x, Pᴴ first
+                                    matrix_times_vector((adjoint ? p_adjoint : q).data(), n, n, n, x, between.data());
+                                    matrix_times_vector((adjoint ? q_adjoint : p).data(), n, n, n, between.data(), x);
+                                  });
+    }
+
     //! \brief The elements of a chunk of \ref by_chunks, eight 4 KiB pages of `double`.
     inline constexpr std::size_t element_chunk {zero_chunk};
 
@@ -529,7 +571,8 @@ namespace numerical {
   /*!
    * \brief The exponential `e^A` of a square matrix, as `scipy.linalg.expm`: scaling and squaring of a Padé
    *        approximant, as Al-Mohy and Higham's algorithm (2009): the degree 3, 5, 7, 9 or 13 and the squarings `s`
-   *        chosen from `‖A^{2k}‖₁^{1/2k}` (exact, `A²`, `A⁴` and `A⁶` formed, `A⁸` and `A¹⁰` where needed) and the
+   *        chosen from `‖A^{2k}‖₁^{1/2k}` (exact, `A²`, `A⁴` and `A⁶` formed, `A⁸` and `A¹⁰` where needed; from order
+   *        \ref detail::expm_estimate_least, `‖A⁸‖₁` and `‖A¹⁰‖₁` estimated, as SciPy's) and the
    *        approximant's backward error bound (`ℓ`), then `r(2⁻ˢ A)` squared `s` times; an upper triangular `A`'s
    *        diagonal and first superdiagonal written exactly at each squaring. A Hermitian `A` (to the bit) of order
    *        \ref hermitian_expm_least or more: `V e^Λ Vᴴ` from its eigendecomposition. Of order 1, `std::exp` of its entry.
@@ -585,24 +628,39 @@ namespace numerical {
     if (eta1 <= theta[1] && detail::extra_squarings(moduli, 5, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 5));
     }
-    buffer<T> a8       {detail::square_product(a4, a4, n)};
-    powers[3] = &a8;
-    const double d8    {std::pow(detail::one_norm(a8, n), 1.0 / 8.0)};
+    // From expm_estimate_least, ‖A⁸‖₁ and ‖A¹⁰‖₁ estimated: A⁸ formed only for the degree 9, which reads it
+    const bool   estimates    {n >= detail::expm_estimate_least};
+    buffer<T>    a8;
+    buffer<T>    four_adjoint {estimates ? detail::square_adjoint(a4, n) : buffer<T> {}};
+    if (!estimates) {
+      a8 = detail::square_product(a4, a4, n);
+    }
+    const double d8    {std::pow(estimates ? detail::product_norm_estimate(a4, four_adjoint, a4, four_adjoint, n) : detail::one_norm(a8, n), 1.0 / 8.0)};
     const double eta3  {std::max(d6, d8)};
     if (eta3 <= theta[2] && detail::extra_squarings(moduli, 7, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 7));
     }
     if (eta3 <= theta[3] && detail::extra_squarings(moduli, 9, 1.0, norm) == 0) {
+      if (estimates) {
+        a8 = detail::square_product(a4, a4, n);
+      }
+      powers[3] = &a8;
       return finish(detail::pade_approximant(a0, powers, n, 9));
     }
-    // η₅ = min(η₃, max(d₈, d₁₀)) is η₃ where η₃ ≤ θ₁₃ (s = 0 whatever d₁₀) or d₈ ≥ η₃: A¹⁰ formed only otherwise
-    const auto   d10  = [&] { return std::pow(detail::one_norm(detail::square_product(a4, a6, n), n), 1.0 / 10.0); };
+    // η₅ = min(η₃, max(d₈, d₁₀)) is η₃ where η₃ ≤ θ₁₃ (s = 0 whatever d₁₀) or d₈ ≥ η₃: d₁₀ found only otherwise
+    const auto   d10  = [&] {
+                          if (estimates) {
+                            return std::pow(detail::product_norm_estimate(a4, four_adjoint, a6, detail::square_adjoint(a6, n), n), 1.0 / 10.0);
+                          }
+                          return std::pow(detail::one_norm(detail::square_product(a4, a6, n), n), 1.0 / 10.0);
+                        };
     const double eta5 {eta3 <= theta[4] || d8 >= eta3 ? eta3 : std::min(eta3, std::max(d8, d10()))};
     std::size_t  s    {eta5 <= theta[4] ? 0 : static_cast<std::size_t>(std::ceil(std::log2(eta5 / theta[4])))};
     s += detail::extra_squarings(moduli, 13, std::ldexp(1.0, -static_cast<int>(s)), norm);
     // Each buffer freed once read for the last time: its block kept for the next of its size, in this call
-    moduli = detail::modulus_powers {buffer<double> {}, 0};
-    a8     = buffer<T> {};
+    moduli       = detail::modulus_powers {buffer<double> {}, 0};
+    a8           = buffer<T> {};
+    four_adjoint = buffer<T> {};
     const int       power   {static_cast<int>(s)};
     const buffer<T> bands   {triangular ? a0 : buffer<T> {}}; // a triangle's exact bands read A after
     buffer<T>       scaled  {std::move(a0)};
