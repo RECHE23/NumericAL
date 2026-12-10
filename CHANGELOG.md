@@ -59,6 +59,13 @@ A change that can break code is listed under **Breaking** and held for a month's
   AVX2 core (glibc), one thread: `inv` of order 256 21 % faster, `qr` of 128 to 350 12–16 %, `eigh` and `svd` from
   180 5–8 %; `ldl` of a complex matrix of order 200 2.20 → 1.61 ms. Unchanged on macOS.
 
+- **Thin complex QR is faster, and `qr(a, pivoting=True)` breaks exact ties as SciPy does**: on an AVX2 core, complex
+  1000 × 4 124 → 75 µs, with pivoting 235 → 83 µs; 200 × 20 with pivoting 310 → 156 µs; real 1000 × 4 with pivoting
+  43 → 33 µs. A reflector no longer takes each entry's modulus to find tiny entries (the same answers to the bit), and
+  the pivots' column norms are plain sums of squares where those neither overflow nor underflow, as LAPACK's: two
+  columns of exactly equal norms, `(51, 60, 32)` and `(0, 0, 85)`, now pivot on the first, as SciPy does, where the
+  first was rounded to 84.99999999999999.
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

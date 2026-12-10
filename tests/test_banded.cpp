@@ -391,7 +391,7 @@ namespace {
 
 // QR with column pivoting, as scipy.linalg.qr(a, pivoting=True): square, tall and wide, real and complex, reduced and
 // complete; a rank-deficient matrix's rank on R's diagonal (its norms downdated until the downdate has lost too much,
-// then recomputed); a zero matrix; SciPy's permutation on a small example.
+// then recomputed); a zero matrix; SciPy's permutation on a small example and on two columns of equal norms.
 TEST(pivoted_qr_reveals_the_rank)
 {
   using numerical::qr_mode;
@@ -482,6 +482,13 @@ TEST(pivoted_qr_reveals_the_rank)
     }
   }
   EXPECT(pivoted_qr_holds(matrix<C> {300, 260, triangular}, qr_mode::reduced));
+  // Two columns of norm 85 exactly, (51, 60, 32) and (0, 0, 85): the first, as SciPy chooses (a sum of squares exact
+  // in integers, LAPACK's dnrm2), where a sum scaled by the largest entry put the first at 84.99999999999999
+  const matrix<double>                              tied         {{51.0, 0.0}, {60.0, 0.0}, {32.0, 85.0}};
+  const numerical::pivoted_qr_decomposition<double> tied_real    {tied};
+  const numerical::pivoted_qr_decomposition<C>      tied_complex {matrix<C> {{C {51.0}, C {}}, {C {60.0}, C {}}, {C {32.0}, C {85.0}}}};
+  EXPECT((tied_real.permutation() == std::vector<std::size_t> {0, 1}));
+  EXPECT((tied_complex.permutation() == std::vector<std::size_t> {0, 1}));
   const numerical::pivoted_qr_decomposition<double> example {matrix<double> {{1, 2, 3}, {4, 5, 6}, {7, 8, 10}, {1, 0, 1}}};
   EXPECT((example.permutation() == std::vector<std::size_t> {2, 0, 1}));
   EXPECT(std::abs(example.r()(0, 0) - 12.08304597) < 1e-8);

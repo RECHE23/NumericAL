@@ -4042,26 +4042,6 @@ namespace numerical {
         out[j] = adjoint_dot(x, a + (j * ld), count);
       }
     }
-
-    //! \brief The 2-norm of the \p count entries at \p x, scaled by the largest so no square overflows or underflows.
-    template <typename T>
-    [[nodiscard]] double contiguous_norm(const T*    x,
-                                         std::size_t count)
-    {
-      double largest {0.0};
-      for (std::size_t i {0}; i < count; ++i) {
-        largest = std::max(largest, std::abs(x[i]));
-      }
-      if (largest == 0.0) {
-        return 0.0;
-      }
-      double sum {0.0};
-      for (std::size_t i {0}; i < count; ++i) {
-        const double scaled {std::abs(x[i]) / largest};
-        sum += scaled * scaled;
-      }
-      return largest * std::sqrt(sum);
-    }
   } // namespace detail
 
   /*!
@@ -4096,7 +4076,7 @@ namespace numerical {
       permutation_.resize(n);
       for (std::size_t j {0}; j < n; ++j) {
         permutation_[j] = j;
-        current[j]      = detail::contiguous_norm(w.data() + (j * m), m);
+        current[j]      = detail::scaled_norm(w.data() + (j * m), m);
         reference[j]    = current[j];
       }
       const double           tolerance {std::sqrt(std::numeric_limits<double>::epsilon())};
@@ -4145,7 +4125,7 @@ namespace numerical {
             const double left  {std::max(0.0, (1.0 + ratio) * (1.0 - ratio))};
             const double drift {left * (current[j] / reference[j]) * (current[j] / reference[j])};
             if (drift <= tolerance) {
-              current[j]   = detail::contiguous_norm(column + step + 1, m - step - 1);
+              current[j]   = detail::scaled_norm(column + step + 1, m - step - 1);
               reference[j] = current[j];
             }
             else {
@@ -4360,7 +4340,7 @@ namespace numerical {
         std::fill(column + start + t + 1, column + m, T {});
       }
       for (const std::size_t j : deferred) {
-        current[j]   = detail::contiguous_norm(w.data() + (j * m) + below, m - below);
+        current[j]   = detail::scaled_norm(w.data() + (j * m) + below, m - below);
         reference[j] = current[j];
       }
       return done;
