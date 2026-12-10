@@ -37,6 +37,12 @@ A change that can break code is listed under **Breaking** and held for a month's
   each load, and the pivot row's and the block's sums over every column at once, where each was a chain of
   dependent additions; the matrix goes to columns, and `Q` takes `R`'s phases, without reading across the rows.
 
+- **`expm` is faster, with the same answers to the bit**: of order 64, 176 → 104 µs on an M1 Pro (SciPy's 103), 303 →
+  150 µs on an AVX2 core (SciPy's 247); of 256, 3.48 → 2.30 ms (SciPy's 2.93) and 6.0 → 5.3 ms (4.4); of 16, 12.8 →
+  6.9 µs. The norms that choose the squarings keep their sums in registers and go on from the rows already formed
+  between the degrees tried, the Padé approximant's sums take one pass over the matrix, and the scaling no longer
+  calls `ldexp` for each entry (`expm_frechet`'s neither).
+
 ## 2026.12.4 — 2026-12-09
 
 ### Fixed

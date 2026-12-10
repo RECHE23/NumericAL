@@ -85,26 +85,84 @@ namespace numerical {
       return column_sum_norm(entry_moduli(a), n);
     }
 
-    //! \brief `‖ |A|ᵖ ‖₁` of the `n × n` row-major \p moduli `|A|` (`n` from 1) times \p scale, exactly: the row
-    //!        `1ᵀ |scale A|ᵖ` by \p p products of a vector and `|A|`, a matrix of moduli's norm its largest entry.
-    [[nodiscard]] inline double modulus_power_norm(const buffer<double>& moduli,
-                                                   std::size_t           n,
-                                                   std::size_t           p,
-                                                   double                scale)
+    //! \brief The entries of a product \ref modulus_powers keeps in registers at once.
+    inline constexpr std::size_t modulus_power_block {8};
+
+    /*!
+     * \brief `‖ |scale A|ᵖ ‖₁` of the `n × n` row-major moduli `|A|` (`n` from 1), exactly: the row `1ᵀ |scale A|ᵖ` by
+     *        `p` products of a vector and `|A|`, a matrix of moduli's norm its largest entry. The rows are kept: a
+     *        larger `p` at the same scale goes on from them (the degrees \ref expm tries, 3 to 13, ask `p` of 7 to 27).
+     *        Each entry of a product summed over `i` in order from 0; \ref modulus_power_block entries at a time in
+     *        registers, down the rows of `|A|`, where a running entry in memory was loaded and stored at each term
+     *        (order 64, 27 products: 52 → 18 µs on an M1 core).
+     */
+    class modulus_powers
     {
-      buffer<double> row(n, 1.0);
-      buffer<double> next(n, 0.0);
-      for (std::size_t step {0}; step < p; ++step) {
-        std::fill(next.begin(), next.end(), 0.0);
-        for (std::size_t i {0}; i < n; ++i) {
-          for (std::size_t j {0}; j < n; ++j) {
-            next[j] += row[i] * moduli[(i * n) + j] * scale;
-          }
-        }
-        std::swap(row, next);
+    public:
+
+      //! \brief From the moduli \p moduli of an `n × n` row-major matrix.
+      modulus_powers(buffer<double> moduli,
+                     std::size_t    n)
+        : moduli_(std::move(moduli)), n_(n), row_(n, 1.0), next_(n, 0.0)
+      {}
+
+      //! \brief The moduli `|A|`.
+      [[nodiscard]] const buffer<double>& moduli() const noexcept
+      {
+        return moduli_;
       }
-      return *std::max_element(row.begin(), row.end());
-    }
+
+      //! \brief `‖ |scale A|ᵖ ‖₁`, \p p not below the last asked at the same \p scale.
+      [[nodiscard]] double norm(std::size_t p,
+                                double      scale)
+      {
+        if (scale != scale_) {
+          std::fill(row_.begin(), row_.end(), 1.0);
+          scale_ = scale;
+          steps_ = 0;
+        }
+        for (; steps_ < p; ++steps_) {
+          advance();
+        }
+        return *std::max_element(row_.begin(), row_.end());
+      }
+
+    private:
+
+      //! \brief The row times `|scale A|` once more.
+      void advance()
+      {
+        constexpr std::size_t width {modulus_power_block};
+        std::size_t           j0    {0};
+        for (; j0 + width <= n_; j0 += width) {
+          std::array<double, width> sums {};
+          for (std::size_t i {0}; i < n_; ++i) {
+            const double        entry {row_[i]};
+            const double* const line  {moduli_.data() + (i * n_) + j0};
+            NUMERICAL_UNROLL_BLOCK
+            for (std::size_t t {0}; t < width; ++t) {
+              sums[t] += entry * line[t] * scale_;
+            }
+          }
+          std::copy(sums.begin(), sums.end(), next_.begin() + static_cast<std::ptrdiff_t>(j0));
+        }
+        for (std::size_t j {j0}; j < n_; ++j) {
+          double sum {0.0};
+          for (std::size_t i {0}; i < n_; ++i) {
+            sum += row_[i] * moduli_[(i * n_) + j] * scale_;
+          }
+          next_[j] = sum;
+        }
+        std::swap(row_, next_);
+      }
+
+      buffer<double> moduli_;      //!< `|A|`, row-major.
+      std::size_t    n_;           //!< The order.
+      buffer<double> row_;         //!< `1ᵀ |scale A|^steps`.
+      buffer<double> next_;        //!< The next product's storage.
+      double         scale_ {1.0}; //!< The scale of \ref row_.
+      std::size_t    steps_ {0};   //!< The products \ref row_ holds.
+    };
 
     //! \brief The `n × n` product `A B` of row-major operands into \p c, whatever it held (its elements not read, as
     //!        many made as needed): `C = A·B`, each part of it zeroed by the thread that computes it (\ref c_start::zero),
@@ -165,14 +223,13 @@ namespace numerical {
     /*!
      * \brief Al-Mohy and Higham's `ℓ(A, m)` (2009): the squarings to add so that the `[m/m]` approximant's backward error
      *        bound, from the leading term of its series `|c₂ₘ₊₁| ‖ |A|²ᵐ⁺¹ ‖₁ / ‖A‖₁`, falls below the unit roundoff;
-     *        `A` times \p scale (a power of two), its norms exact, from its \p moduli (`|A|`, formed once for every
-     *        degree tried: a complex entry's modulus is a `hypot`).
+     *        `A` times \p scale (a power of two), its norms exact, from \p powers (`|A|` formed once for every degree
+     *        tried: a complex entry's modulus is a `hypot`).
      */
-    [[nodiscard]] inline std::size_t extra_squarings(const buffer<double>& moduli,
-                                                     std::size_t           n,
-                                                     std::size_t           m,
-                                                     double                scale,
-                                                     double                norm)
+    [[nodiscard]] inline std::size_t extra_squarings(modulus_powers& powers,
+                                                     std::size_t     m,
+                                                     double          scale,
+                                                     double          norm)
     {
       const auto   order       {static_cast<double>(m)}; // c = (m!)² / ((2m)! (2m + 1)!), by the logarithms of the factorials
       const double c           {std::exp((2.0 * std::lgamma(order + 1.0)) - std::lgamma((2.0 * order) + 1.0) - std::lgamma((2.0 * order) + 2.0))};
@@ -180,7 +237,7 @@ namespace numerical {
       if (scaled_norm == 0.0) {
         return 0;
       }
-      const double alpha {c * modulus_power_norm(moduli, n, (2 * m) + 1, scale) / scaled_norm};
+      const double alpha {c * powers.norm((2 * m) + 1, scale) / scaled_norm};
       const double unit {std::ldexp(1.0, -53)};
       if (alpha <= unit) {
         return 0;
@@ -208,28 +265,31 @@ namespace numerical {
                                     into[e] += T {coefficient} *power[e];
                                   }
                                 };
+      // b₁ A⁶ + b₂ A⁴ + b₃ A² added to \p into in one pass, each entry's three additions in that order
+      const auto          add_three = [&](buffer<T>& into, const std::array<double, 3>& coefficients) {
+                                        const T* const six  {powers[2]->data()};
+                                        const T* const four {powers[1]->data()};
+                                        const T* const two  {powers[0]->data()};
+                                        for (std::size_t e {0}; e < n * n; ++e) {
+                                          T sum {into[e]};
+                                          sum     += T {coefficients[0]} *six[e];
+                                          sum     += T {coefficients[1]} *four[e];
+                                          sum     += T {coefficients[2]} *two[e];
+                                          into[e]  = sum;
+                                        }
+                                      };
       if (m == 13) {
-        const buffer<T>& a2                 {*powers[0]};
-        const buffer<T>& a4                 {*powers[1]};
         const buffer<T>& a6                 {*powers[2]};
         buffer<T>        high_odd(n * n, T  {});
         buffer<T>        high_even(n * n, T {});
-        add(high_odd, a6, b[13]);
-        add(high_odd, a4, b[11]);
-        add(high_odd, a2, b[9]);
-        add(high_even, a6, b[12]);
-        add(high_even, a4, b[10]);
-        add(high_even, a2, b[8]);
+        add_three(high_odd, {b[13], b[11], b[9]});
+        add_three(high_even, {b[12], b[10], b[8]});
         square_product_into(a6, high_odd, n, odd);
         square_product_into(a6, high_even, n, high_odd); // V's sum where U's high terms were
         even  = std::move(high_odd);
         spare = std::move(high_even);                    // U's storage, below
-        add(odd, a6, b[7]);
-        add(odd, a4, b[5]);
-        add(odd, a2, b[3]);
-        add(even, a6, b[6]);
-        add(even, a4, b[4]);
-        add(even, a2, b[2]);
+        add_three(odd, {b[7], b[5], b[3]});
+        add_three(even, {b[6], b[4], b[2]});
       }
       else {
         odd.assign(n * n, T {});
@@ -417,8 +477,8 @@ namespace numerical {
         triangular = triangular && a0[(i * n) + j] == T {};
       }
     }
-    buffer<double>                  moduli {detail::entry_moduli(a0)};
-    const double                    norm {detail::column_sum_norm(moduli, n)};
+    detail::modulus_powers          moduli {detail::entry_moduli(a0), n};
+    const double                    norm {detail::column_sum_norm(moduli.moduli(), n)};
     buffer<T>                       a2 {detail::square_product(a0, a0, n)};
     buffer<T>                       a4 {detail::square_product(a2, a2, n)};
     buffer<T>                       a6 {detail::square_product(a4, a2, n)};
@@ -429,38 +489,42 @@ namespace numerical {
                                            5.371920351148152e0};
     const auto                      finish = [&](buffer<T> x) { return matrix<T> {n, n, std::move(x)}; };
     std::array<const buffer<T>*, 4> powers {&a2, &a4, &a6, nullptr};
-    if (eta1 <= theta[0] && detail::extra_squarings(moduli, n, 3, 1.0, norm) == 0) {
+    if (eta1 <= theta[0] && detail::extra_squarings(moduli, 3, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 3));
     }
-    if (eta1 <= theta[1] && detail::extra_squarings(moduli, n, 5, 1.0, norm) == 0) {
+    if (eta1 <= theta[1] && detail::extra_squarings(moduli, 5, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 5));
     }
     buffer<T> a8       {detail::square_product(a4, a4, n)};
     powers[3] = &a8;
     const double d8    {std::pow(detail::one_norm(a8, n), 1.0 / 8.0)};
     const double eta3  {std::max(d6, d8)};
-    if (eta3 <= theta[2] && detail::extra_squarings(moduli, n, 7, 1.0, norm) == 0) {
+    if (eta3 <= theta[2] && detail::extra_squarings(moduli, 7, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 7));
     }
-    if (eta3 <= theta[3] && detail::extra_squarings(moduli, n, 9, 1.0, norm) == 0) {
+    if (eta3 <= theta[3] && detail::extra_squarings(moduli, 9, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 9));
     }
     // η₅ = min(η₃, max(d₈, d₁₀)) is η₃ where η₃ ≤ θ₁₃ (s = 0 whatever d₁₀) or d₈ ≥ η₃: A¹⁰ formed only otherwise
     const auto   d10  = [&] { return std::pow(detail::one_norm(detail::square_product(a4, a6, n), n), 1.0 / 10.0); };
     const double eta5 {eta3 <= theta[4] || d8 >= eta3 ? eta3 : std::min(eta3, std::max(d8, d10()))};
     std::size_t  s    {eta5 <= theta[4] ? 0 : static_cast<std::size_t>(std::ceil(std::log2(eta5 / theta[4])))};
-    s += detail::extra_squarings(moduli, n, 13, std::ldexp(1.0, -static_cast<int>(s)), norm);
+    s += detail::extra_squarings(moduli, 13, std::ldexp(1.0, -static_cast<int>(s)), norm);
     // Each buffer freed once read for the last time: its block kept for the next of its size, in this call
-    moduli = buffer<double> {};
+    moduli = detail::modulus_powers {buffer<double> {}, 0};
     a8     = buffer<T> {};
     const int       power   {static_cast<int>(s)};
     const buffer<T> bands   {triangular ? a0 : buffer<T> {}}; // a triangle's exact bands read A after
     buffer<T>       scaled  {std::move(a0)};
+    const T         once    {std::ldexp(1.0, -power)};        // out of the loop: a call each, which GCC keeps in it
+    const T         twice   {std::ldexp(1.0, -2 * power)};
+    const T         four    {std::ldexp(1.0, -4 * power)};
+    const T         six     {std::ldexp(1.0, -6 * power)};
     for (std::size_t e {0}; e < n * n; ++e) {
-      scaled[e] *= T {std::ldexp(1.0, -power)};
-      a2[e]     *= T {std::ldexp(1.0, -2 * power)};
-      a4[e]     *= T {std::ldexp(1.0, -4 * power)};
-      a6[e]     *= T {std::ldexp(1.0, -6 * power)};
+      scaled[e] *= once;
+      a2[e]     *= twice;
+      a4[e]     *= four;
+      a6[e]     *= six;
     }
     buffer<T> x {detail::pade_approximant(scaled, powers, n, 13)};
     if (triangular) {
@@ -1158,10 +1222,11 @@ namespace numerical {
         return {matrix<T> {n, n, std::move(r)}, matrix<T> {n, n, std::move(l)}};
       }
     }
-    const int s {std::max(0, static_cast<int>(std::ceil(std::log2(norm / detail::frechet_bound(13)))))};
+    const int s      {std::max(0, static_cast<int>(std::ceil(std::log2(norm / detail::frechet_bound(13)))))};
+    const T   factor {std::ldexp(1.0, -s)}; // out of the loop: a call each, which GCC keeps in it
     for (std::size_t k {0}; k < n * n; ++k) {
-      a0[k] *= T {std::ldexp(1.0, -s)};
-      e0[k] *= T {std::ldexp(1.0, -s)};
+      a0[k] *= factor;
+      e0[k] *= factor;
     }
     auto [r, l] {detail::frechet_pade(a0, e0, n, 13)};
     buffer<T> spare;
