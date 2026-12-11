@@ -58,6 +58,42 @@ any_tensor solve(const any_tensor& a, const any_tensor& b)
     return do_solve_mixed(std::get<real_tensor>(a), std::get<real_tensor>(b));
 }
 
+namespace {
+
+// The determinant of the matrix `m` (rank 2) as a scalar of its dtype, a single-precision matrix's rounded to its
+// precision as a stack's. The GIL released for the factorisation.
+PyObject* determinant_scalar(const any_tensor& m)
+{
+    std::optional<any_tensor> value;
+    {
+        const sb::scoped_gil_release unlocked {releases_gil_cubic(count_of(m))};
+        value.emplace(determinant_tensor(m));
+    }
+    return visit_numeric([](const auto& t) { return rank0(t.data()[0]); }, *value);
+}
+
+// slogdet of the matrix `m` (rank 2): (sign, logabsdet), the sign a scalar of m's dtype, as determinant_scalar's.
+PyObject* slogdet_scalars(const any_tensor& m)
+{
+    std::optional<std::tuple<any_tensor, any_tensor>> value;
+    {
+        const sb::scoped_gil_release unlocked {releases_gil_cubic(count_of(m))};
+        value.emplace(slogdet_tensors(m));
+    }
+    PyObject* sign {visit_numeric([](const auto& t) { return rank0(t.data()[0]); }, std::get<0>(*value))}; // new ref
+    if (sign == nullptr) {
+        return nullptr;
+    }
+    PyObject* logarithm {visit_numeric([](const auto& t) { return rank0(std::real(t.data()[0])); }, std::get<1>(*value))};
+    if (logarithm == nullptr) {
+        Py_DECREF(sign);
+        return nullptr;
+    }
+    return Py_BuildValue("(NN)", sign, logarithm); // N: the tuple takes the references
+}
+
+} // namespace
+
 // determinant(a) -> float or complex: a dtype-dependent scalar (a variant return no single
 // caster covers), so it stays a manual .raw function; a stack's determinants, a Tensor.
 PyObject* module_determinant(PyObject* /*self*/, PyObject* args)
@@ -78,12 +114,7 @@ PyObject* module_determinant(PyObject* /*self*/, PyObject* args)
         if (shape_of(*h).size() > 2) {
             return wrap(over_stack_into(*h, {}, [](auto&& m) { return std::array {numerical::determinant(m)}; }));
         }
-        std::optional<any_tensor> value; // a single-precision matrix's rounded to its precision, as a stack's
-        {
-            const sb::scoped_gil_release unlocked {releases_gil_cubic(count_of(*h))};
-            value.emplace(determinant_tensor(*h));
-        }
-        return visit_numeric([](const auto& t) { return rank0(t.data()[0]); }, *value);
+        return determinant_scalar(*h);
     }
     catch (...) {
         return set_cpp_error();
@@ -110,22 +141,7 @@ PyObject* module_slogdet(PyObject* /*self*/, PyObject* args)
             auto [sign, logarithm] {slogdet_stack(*h)};
             return Py_BuildValue("(NN)", wrap(std::move(sign)), wrap(std::move(logarithm)));
         }
-        std::optional<std::tuple<any_tensor, any_tensor>> value; // as determinant's
-        {
-            const sb::scoped_gil_release unlocked {releases_gil_cubic(count_of(*h))};
-            value.emplace(slogdet_tensors(*h));
-        }
-        const auto scalar {[](const any_tensor& v) { return visit_numeric([](const auto& t) { return rank0(t.data()[0]); }, v); }};
-        PyObject* sign {scalar(std::get<0>(*value))}; // new ref
-        if (sign == nullptr) {
-            return nullptr;
-        }
-        PyObject* logarithm {visit_numeric([](const auto& t) { return rank0(std::real(t.data()[0])); }, std::get<1>(*value))};
-        if (logarithm == nullptr) {
-            Py_DECREF(sign);
-            return nullptr;
-        }
-        return Py_BuildValue("(NN)", sign, logarithm); // N: the tuple takes the references
+        return slogdet_scalars(*h);
     }
     catch (...) {
         return set_cpp_error();
@@ -1279,9 +1295,10 @@ any_tensor qr_r(const any_tensor& v)
 // _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
-// copied, or a Tensor; its rows are the solve's to check). NotImplemented for anything else (a Tensor, a stack, single
-// precision, a shape the converting path rejects), the caller then converting: each answer is the converting
-// path's, from the same values, and so is each error.
+// copied, or a Tensor; its rows are the solve's to check). A float32 or complex64 array is copied into the Tensor of its
+// dtype the converting path's native call takes, and given to that call. NotImplemented for anything else (a Tensor,
+// a stack, a shape the converting path rejects), the caller then converting: each answer is the converting path's,
+// from the same values, and so is each error.
 namespace {
 
 // A float32 or complex64 operand read where it lies (borrow_operand's dtype 2 or 3) as the Tensor asarray gave the
@@ -1349,11 +1366,14 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
         Py_RETURN_NOTIMPLEMENTED;
     }
     if (left.dtype > 1) { // single precision: the converting path's own calls (each in double, narrowed), without its Python steps
-        if (operation != "solve" && operation != "inverse" && operation != "expm") {
-            Py_RETURN_NOTIMPLEMENTED;
-        }
         try {
             const any_tensor matrix {single_copy(left)};
+            if (operation == "determinant") {
+                return determinant_scalar(matrix);
+            }
+            if (operation == "slogdet") {
+                return slogdet_scalars(matrix);
+            }
             if (operation == "solve") {
                 const bool rhs_tensor {PyObject_TypeCheck(b, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
                 return wrap(solve(matrix, rhs_tensor ? *reinterpret_cast<sb::wrapper<any_tensor>*>(b)->held : single_copy(right)));

@@ -764,6 +764,7 @@ class BorrowedOperands(unittest.TestCase):
         for dtype in (np.float32, np.complex64):  # single precision: the converting path's native calls, read in place
             small = a.astype(dtype)
             for f, args in ((numerical.inv, (singular.astype(dtype),)), (numerical.expm, (holed.astype(dtype),)),
+                            (numerical.det, (holed.astype(dtype),)), (numerical.slogdet, (holed.astype(dtype),)),
                             (numerical.solve, (small, np.ones(4, dtype))), (numerical.solve, (singular.astype(dtype), np.ones(4, dtype))),
                             (numerical.cholesky, (-np.eye(3, dtype=dtype),))):
                 with self.subTest(function=f.__name__, dtype=np.dtype(dtype).name, shape=args[0].shape):

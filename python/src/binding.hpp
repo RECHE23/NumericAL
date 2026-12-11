@@ -4102,10 +4102,9 @@ numerical::tensor<T> owned_copy(const borrowed_operand& operand)
 // _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
-// copied, or a Tensor; its rows are the solve's to check). A float32 or complex64 array (cholesky, solve, inverse, expm)
-// is copied into the Tensor of its dtype the converting path's native call takes, and given to that call. NotImplemented
-// for anything else (a Tensor, a stack, single-precision determinant or slogdet, a shape the converting path rejects),
-// the caller then converting: each answer is the converting path's, from the same values, and so is each error.
+// copied, or a Tensor; its rows are the solve's to check). A float32 or complex64 array is copied into the Tensor of
+// its dtype the converting path's native call takes, and given to that call. NotImplemented for anything else (a
+// Tensor, a stack, a shape the converting path rejects), the caller then converting: each answer is the converting path's, from the same values, and so is each error.
 PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args); // in linalg.cpp
 
 // _borrowed_solve_triangular(a, b, lower, trans, unit) -> Tensor or NotImplemented: solve_triangular of a square

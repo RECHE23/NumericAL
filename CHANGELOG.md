@@ -21,11 +21,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
   8.2e-14.
 
-- **`solve`, `inv`, `expm` and `cholesky` of a float32 or complex64 NumPy array skip the conversion's Python steps**,
-  about 1.6 µs a call: the array is copied into the Tensor of its dtype and given to the same native call the
-  conversion made (computed in double, narrowed), the answers and errors the same to the bit (420 drawn cases). On an
-  M1 Pro, `expm` of a 1 × 1 float32 2.5 → 0.92 µs (`scipy.linalg.expm`'s 0.75), `inv` of 8 × 8 complex64 5.0 → 3.4 µs.
-  `det` and `slogdet` of single precision still convert.
+- **`solve`, `inv`, `expm`, `cholesky`, `det` and `slogdet` of a float32 or complex64 NumPy array skip the
+  conversion's Python steps**, about 1.2 to 1.6 µs a call: the array is copied into the Tensor of its dtype and given
+  to the same native call the conversion made, the answers and errors the same to the bit (420 drawn cases, 774 for
+  `det` and `slogdet`). On an M1 Pro, `expm` of a 1 × 1 float32 2.5 → 0.92 µs (`scipy.linalg.expm`'s 0.75), `inv` of
+  8 × 8 complex64 5.0 → 3.4 µs, `det` of 2 × 2 float32 2.0 → 0.77 µs.
 
 ## 2026.12.5 — 2026-12-11
 
