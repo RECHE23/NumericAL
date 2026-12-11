@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.5 — 2026-12-11
+
 ### Fixed
 
 - **`eig` and `eigvals` keep a matrix's small eigenvalues where its entries span many orders of magnitude**: of a
