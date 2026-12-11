@@ -21,6 +21,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
   8.2e-14.
 
+- **`t[:, index]` with an integer array or list past whole axes is gathered in C**, as `t[index]` already was: the
+  key went through the general advanced-indexing path, about 13 µs of Python on a small tensor (bounds checked by
+  several tensor operations). On an M1 Pro `eye(8)[:, rows]` 13.1 → 1.2 µs, `m[:, [1, 5]]` of a 100 × 50 1.3 µs;
+  `lu` (whose `P` is gathered so) of 8 × 8 16.7 → 4.9 µs (`scipy.linalg.lu`'s 7.1), 64 × 64 38.9 µs (SciPy's
+  46.1). The answers and the errors are NumPy's (1760 keys compared, a mask, an integer or a slice there as before).
 - **`qr` of a NumPy matrix skips the conversion's Python steps**, in every mode and with `pivoting`, about 2 to 3 µs a
   call: the matrix (float64, complex128, float32 or complex64, any strides) is copied into the Tensor of its dtype and
   given to the same native call, the factors the same to the bit (672 drawn cases). 290 × 1 float64, one thread: on

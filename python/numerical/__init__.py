@@ -375,6 +375,14 @@ def _getitem(self, key):
             picked = _numerical._gather_index(self, index)
             if picked is not NotImplemented:
                 return picked
+    elif kind is tuple and len(key) > 1 and _builtins.all(_whole(k) for k in key[:-1]):
+        # t[:, …, index], an integer array past whole axes, gathered in C as above
+        last = key[-1]
+        index = _asarray_nested(last, "int64") if type(last) is list else last
+        if index is not None and index is not Ellipsis and type(index) not in (int, slice, tuple):
+            picked = _numerical._gather_index(self, index, False, len(key) - 1)
+            if picked is not NotImplemented:
+                return picked
     if not isinstance(key, tuple):
         key = (key,)
     shape = self.shape
@@ -407,6 +415,11 @@ def _getitem(self, key):
         counts.append(1)
         keep.append(0)
     return _numerical._take(self, starts, steps, counts, keep)
+
+
+def _whole(index):
+    """Whether an index is ``:``, a slice taking its whole axis."""
+    return type(index) is slice and index.start is None and index.stop is None and index.step is None
 
 
 def _index_array(index):

@@ -3679,8 +3679,10 @@ PyObject* module_fast_compare(PyObject* /*self*/, PyObject* args)
 }
 
 
-// _gather_index(t, index, flat=False) -> Tensor or NotImplemented: t[index] (with `flat`, of t's elements in C order, as
-// take(t, index) reads them) for the two advanced indexes most taken, read where they lie
+// _gather_index(t, index, flat=False, axis=0) -> Tensor or NotImplemented: t[index] (with `flat`, of t's elements in C
+// order, as take(t, index) reads them; with `axis`, t[:, …, index] past `axis` whole axes, an integer index only, the
+// rows becoming that axis's elements: of t's shape up to `axis`, the index's, the axes after) for the two advanced
+// indexes most taken, read where they lie
 // and gathered in C: a bool Tensor or C-contiguous NumPy bool array over t's leading axes (their true elements' blocks
 // in C order, of shape (count,) and the axes after), or an int64 Tensor or C-contiguous NumPy integer array of rank 1 or
 // more along the first axis (the rows at those indices, a negative one counted from the end, of the index's shape and
@@ -3690,8 +3692,9 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
 {
     PyObject* x     = nullptr;
     PyObject* index = nullptr;
-    int       flat  = 0;
-    if (PyArg_ParseTuple(args, "OO|p", &x, &index, &flat) == 0) {
+    int        flat  = 0;
+    Py_ssize_t axis  = 0;
+    if (PyArg_ParseTuple(args, "OO|pn", &x, &index, &flat, &axis) == 0) {
         return nullptr;
     }
     if (PyObject_TypeCheck(x, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) == 0) {
@@ -3702,15 +3705,22 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
         return Py_NewRef(Py_NotImplemented);
     }
     const std::vector<std::size_t> shape {flat != 0 ? std::vector<std::size_t> {count_of(*v)} : shape_of(*v)}; // its elements in C order
+    if (axis < 0 || static_cast<std::size_t>(axis) >= std::max<std::size_t>(shape.size(), 1)) {
+        return Py_NewRef(Py_NotImplemented);
+    }
+    const auto before {static_cast<std::size_t>(axis)}; // the whole axes ahead of the index
     const auto                     product {[](auto first, auto last) { return std::accumulate(first, last, std::size_t {1}, std::multiplies<> {}); }};
     std::vector<std::size_t>       rows;        // the first element of each block taken, in blocks
     std::vector<std::size_t>       out_shape;
-    std::size_t                    leading {0}; // the axes the index takes
+    std::size_t                    leading {0}; // the axes up to the last the index takes
     borrowed_condition             mask;
     borrowed_indices               integers;
     bool                           by_integers {false}; // gathered in one pass from `integers`, `rows` unused
     if (borrow_condition(index, mask)) {
         leading = mask.shape.size();
+        if (before != 0) {
+            return Py_NewRef(Py_NotImplemented);
+        }
         if (leading == 0 || leading > shape.size() || !std::equal(mask.shape.begin(), mask.shape.end(), shape.begin())) {
             return Py_NewRef(Py_NotImplemented);
         }
@@ -3726,8 +3736,9 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
         if (integers.shape.empty() || shape.empty()) {
             return Py_NewRef(Py_NotImplemented);
         }
-        leading     = 1;
-        out_shape   = integers.shape;
+        leading     = before + 1;
+        out_shape.assign(shape.begin(), shape.begin() + static_cast<std::ptrdiff_t>(before));
+        out_shape.insert(out_shape.end(), integers.shape.begin(), integers.shape.end());
         by_integers = true;
     }
     else {
@@ -3735,33 +3746,43 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
     }
     out_shape.insert(out_shape.end(), shape.begin() + static_cast<std::ptrdiff_t>(leading), shape.end());
     const std::size_t inner {product(shape.begin() + static_cast<std::ptrdiff_t>(leading), shape.end())};
+    const std::size_t outer {product(shape.begin(), shape.begin() + static_cast<std::ptrdiff_t>(before))};
     try {
         if (by_integers) {
             // The indices read and their blocks copied in one pass, an index outside the axis ending it: a pass that
             // listed the rows first, then copied each through copy_n (a call an element for a flattened take), took
             // twice NumPy's time (take of 4 · 10⁵ random indices: 1.56 ms, NumPy 0.75).
             const std::size_t count {product(integers.shape.begin(), integers.shape.end())};
-            const auto        extent {static_cast<std::uint64_t>(shape[0])};
+            const auto        extent {static_cast<std::uint64_t>(shape[before])};
             bool              inside {true};
             PyObject* const   answer {std::visit([&](const auto& t) -> PyObject* {
                 using T = element_of_t<std::decay_t<decltype(t)>>;
                 const T* const       source {static_cast<const T*>(data_of(*v))};
-                numerical::buffer<T> out(count * inner);
-                T* const             to {out.data()};
+                numerical::buffer<T> out(outer * count * inner);
                 const auto           gather = [&]<typename I>(const I* indices) {
-                    for (std::size_t i = 0; i < count; ++i) {
-                        const auto at {static_cast<std::int64_t>(indices[i])};
-                        // a negative index counted from the end; either side outside the axis wraps past `extent`
-                        const auto row {static_cast<std::uint64_t>(at) + (at < 0 ? extent : 0)};
-                        if (row >= extent) { // refused by the general path, in NumPy's words
-                            inside = false;
-                            return;
-                        }
-                        if (inner == 1) {
-                            to[i] = source[row];
-                        }
-                        else {
-                            std::copy_n(source + (row * inner), inner, to + (i * inner));
+                    if (outer == 0) { // no block to copy, the indices checked all the same, as NumPy checks them
+                        inside = std::all_of(indices, indices + count, [extent](I index) {
+                            const auto at {static_cast<std::int64_t>(index)};
+                            return static_cast<std::uint64_t>(at) + (at < 0 ? extent : 0) < extent;
+                        });
+                    }
+                    for (std::size_t o = 0; o < outer; ++o) { // each block of the whole axes ahead, the same rows of it
+                        const T* const block {source + (o * extent * inner)};
+                        T* const       to {out.data() + (o * count * inner)};
+                        for (std::size_t i = 0; i < count; ++i) {
+                            const auto at {static_cast<std::int64_t>(indices[i])};
+                            // a negative index counted from the end; either side outside the axis wraps past `extent`
+                            const auto row {static_cast<std::uint64_t>(at) + (at < 0 ? extent : 0)};
+                            if (row >= extent) { // refused by the general path, in NumPy's words
+                                inside = false;
+                                return;
+                            }
+                            if (inner == 1) {
+                                to[i] = block[row];
+                            }
+                            else {
+                                std::copy_n(block + (row * inner), inner, to + (i * inner));
+                            }
                         }
                     }
                 };

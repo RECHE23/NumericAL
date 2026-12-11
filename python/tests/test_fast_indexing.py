@@ -1,5 +1,5 @@
 """The advanced indexes gathered in C (numerical._numerical._gather_index): a bool mask over a tensor's leading axes and
-an integer array along its first, alone in the key, and take along the first axis or of the flattened tensor; and
+an integer array along its first, alone in the key or past whole axes (t[:, index]), and take along the first axis or of the flattened tensor; and
 concatenate of parts of one dtype joined in C (_concatenate_fast). NumPy's answers, and the general path's (its errors
 included) for every other key and call."""
 
@@ -59,6 +59,43 @@ class FastIndexing(unittest.TestCase):
                 self.assert_like_numpy(numerical.asarray(values)[np.array([5, 0, 3])], values[[5, 0, 3]])
         picked = tensor[[1, 1]]
         self.assertFalse(np.shares_memory(np.asarray(picked), np.asarray(tensor)))  # a copy, as NumPy's
+
+    def test_an_integer_array_past_whole_axes_takes_numpys_elements(self):
+        # t[:, index], t[:, :, index]: gathered in C along a later axis, the blocks ahead taken whole; any other key
+        # (a mask, an integer, a slice) past them as before; an index past either end refused in NumPy's words, an empty
+        # axis ahead included (no element is copied, the bounds are checked all the same).
+        gather = numerical._numerical._gather_index
+        for shape in ((4, 6), (3, 4, 5), (2, 3, 4, 2), (0, 3), (3, 0)):
+            for name, values in self.operands(shape):
+                tensor = numerical.asarray(values)
+                for axis in range(1, len(shape)):
+                    for index in ([0], [1, 0, -1], [[0, 1], [1, 0]], [], np.array([2, -2]) % max(shape[axis], 1),
+                                  np.array([[0], [1]], np.int32), numerical.asarray(np.array([1, 1]), "int64")):
+                        if shape[axis] < 2 and len(np.asarray(index).ravel()):
+                            continue
+                        key = (slice(None),) * axis + (index,)
+                        with self.subTest(dtype=name, shape=shape, axis=axis, index=np.asarray(index).tolist()):
+                            self.assert_like_numpy(tensor[key], values[key[:-1] + (np.asarray(index, np.int64),)])
+                    for outside in (shape[axis], -shape[axis] - 1):
+                        key = (slice(None),) * axis + ([0, outside] if shape[axis] else [outside],)
+                        with self.subTest(dtype=name, shape=shape, axis=axis, outside=outside):
+                            self.assertIs(gather(tensor, np.array(key[-1]), False, axis), NotImplemented)
+                            with self.assertRaises(IndexError) as ours:
+                                tensor[key]
+                            with self.assertRaises(IndexError) as theirs:
+                                values[key]
+                            self.assertEqual(str(ours.exception), str(theirs.exception))
+        a = self.rng.standard_normal((4, 6))
+        tensor = numerical.asarray(a)
+        for key in ((slice(None), a[0] > 0), (slice(None), 2), (slice(None), slice(1, 4)), (slice(None), None),
+                    (slice(None), Ellipsis), (slice(1, None), [0, 2]), (slice(None), np.int64(3))):
+            with self.subTest(key=key):
+                self.assert_like_numpy(tensor[key], a[key])
+        mask = numerical.asarray(a[0] > 0)
+        self.assertIs(gather(tensor, mask, False, 1), NotImplemented)  # a mask past whole axes: the general path
+        for axis in (-1, 2):
+            self.assertIs(gather(tensor, np.array([0]), False, axis), NotImplemented)
+        self.assertIs(gather(tensor, np.array([0]), True, 1), NotImplemented)  # flattened: one axis
 
     def test_integer_indices_at_the_axis_bounds(self):
         # Read and gathered in one pass: -extent and extent - 1 taken, a negative one counted from the end, and any past
