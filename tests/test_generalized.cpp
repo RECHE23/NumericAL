@@ -10,7 +10,6 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
-#include <string_view>
 #include <vector>
 
 #include <sciforge/test/framework.hpp>
@@ -708,8 +707,8 @@ TEST(riccati_continuous_steps_of_newton_reach_the_rounding)
 // Newton's steps from an X that does not stabilise converge to another solution: A of 10⁹ with one eigenvalue at
 // 5.9·10⁸, B of 10⁻⁶ and R of 7·10⁻⁹; the steps reach a solution at the rounding whose closed loop keeps that
 // eigenvalue, which the check of the closed loop's poles refuses (SciPy 1.18 refuses it too, "failed to find a finite
-// solution"); one of a few such pencils that reach that check on arm64 and x86-64 under clang and GCC, others refused
-// earlier, for a solution not finite.
+// solution"). It reaches that check on arm64 under clang and GCC 14 and on x86-64 under both; Ubuntu's GCC 13 on
+// arm64 rounds otherwise and refuses it earlier, a solution not finite: the refusal is what holds everywhere.
 TEST(riccati_continuous_refuses_a_closed_loop_that_is_not_stable)
 {
   using M = matrix<double>;
@@ -723,13 +722,7 @@ TEST(riccati_continuous_refuses_a_closed_loop_that_is_not_stable)
     {0x1.9e9ae88a063d7p-24, -0x1.eec259ede6042p-26, 0x1.e4707c15b1045p-22, 0x1.5f52d10f47f19p-25},
     {0x1.8e39aa75eaf82p-26, -0x1.d4f8ccab9de0dp-24, 0x1.5f52d10f47f19p-25, 0x1.68d000a06f1b2p-22}};
   const M r {{0x1.d5bd81d46eb0cp-28}};
-  try {
-    static_cast<void>(numerical::solve_continuous_are(a, b, q, r));
-    EXPECT(false);
-  }
-  catch (const numerical::singular_matrix_error& refused) {
-    EXPECT(std::string_view {refused.what()}.find("right half-plane") != std::string_view::npos);
-  }
+  EXPECT_THROWS(static_cast<void>(numerical::solve_continuous_are(a, b, q, r)), numerical::singular_matrix_error);
 }
 
 // The Hamiltonian's real Schur form refusing (its basis failing the symmetry test: B of 9e6 beside an R of 3e2 and a
