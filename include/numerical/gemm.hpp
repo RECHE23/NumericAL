@@ -367,6 +367,118 @@ namespace numerical::detail {
     }
   }
 
+  /*!
+   * \brief `y[i] −= Σₜ f[t] · x[(t · ldx) + i]` for \p count complex numbers on arm64, given as their parts (each
+   *        complex number two doubles): each part of each term two fused multiply-adds, `Re f · x` then `Im f` times
+   *        the swapped parts, through the terms in ascending order, as \ref avx512_subtract_complex_products and
+   *        \ref avx2_subtract_complex_products take them: the same bits on every path that fuses. Sixteen complex
+   *        numbers held in registers, then four, then one.
+   */
+  inline void neon_subtract_complex_products(double*       y,
+                                             const double* f,
+                                             const double* x,
+                                             std::size_t   ldx,
+                                             std::size_t   terms,
+                                             std::size_t   count) noexcept
+  {
+    const float64x2_t sign {vcombine_f64(vdup_n_f64(1.0), vdup_n_f64(-1.0))}; // Im f · (Im x, −Re x) added
+    const auto        swapped = [](float64x2_t value) { return vextq_f64(value, value, 1); };
+    std::size_t       i {0};
+    for (; i + 16 <= count; i += 16) {
+      float64x2_t z0  {vld1q_f64(y + (2 * i) + 0)};
+      float64x2_t z1  {vld1q_f64(y + (2 * i) + 2)};
+      float64x2_t z2  {vld1q_f64(y + (2 * i) + 4)};
+      float64x2_t z3  {vld1q_f64(y + (2 * i) + 6)};
+      float64x2_t z4  {vld1q_f64(y + (2 * i) + 8)};
+      float64x2_t z5  {vld1q_f64(y + (2 * i) + 10)};
+      float64x2_t z6  {vld1q_f64(y + (2 * i) + 12)};
+      float64x2_t z7  {vld1q_f64(y + (2 * i) + 14)};
+      float64x2_t z8  {vld1q_f64(y + (2 * i) + 16)};
+      float64x2_t z9  {vld1q_f64(y + (2 * i) + 18)};
+      float64x2_t z10 {vld1q_f64(y + (2 * i) + 20)};
+      float64x2_t z11 {vld1q_f64(y + (2 * i) + 22)};
+      float64x2_t z12 {vld1q_f64(y + (2 * i) + 24)};
+      float64x2_t z13 {vld1q_f64(y + (2 * i) + 26)};
+      float64x2_t z14 {vld1q_f64(y + (2 * i) + 28)};
+      float64x2_t z15 {vld1q_f64(y + (2 * i) + 30)};
+      for (std::size_t t {0}; t < terms; ++t) {
+        const float64x2_t   real {vdupq_n_f64(-f[2 * t])};
+        const float64x2_t   imag {vmulq_f64(vdupq_n_f64(f[(2 * t) + 1]), sign)};
+        const double* const row  {x + (2 * ((t * ldx) + i))};
+        const auto          step = [&](float64x2_t& z, std::size_t at) {
+                                     const float64x2_t value {vld1q_f64(row + at)};
+                                     z = vfmaq_f64(z, real, value);
+                                     z = vfmaq_f64(z, imag, swapped(value));
+                                   };
+        step(z0, 0);
+        step(z1, 2);
+        step(z2, 4);
+        step(z3, 6);
+        step(z4, 8);
+        step(z5, 10);
+        step(z6, 12);
+        step(z7, 14);
+        step(z8, 16);
+        step(z9, 18);
+        step(z10, 20);
+        step(z11, 22);
+        step(z12, 24);
+        step(z13, 26);
+        step(z14, 28);
+        step(z15, 30);
+      }
+      vst1q_f64(y + (2 * i) + 0, z0);
+      vst1q_f64(y + (2 * i) + 2, z1);
+      vst1q_f64(y + (2 * i) + 4, z2);
+      vst1q_f64(y + (2 * i) + 6, z3);
+      vst1q_f64(y + (2 * i) + 8, z4);
+      vst1q_f64(y + (2 * i) + 10, z5);
+      vst1q_f64(y + (2 * i) + 12, z6);
+      vst1q_f64(y + (2 * i) + 14, z7);
+      vst1q_f64(y + (2 * i) + 16, z8);
+      vst1q_f64(y + (2 * i) + 18, z9);
+      vst1q_f64(y + (2 * i) + 20, z10);
+      vst1q_f64(y + (2 * i) + 22, z11);
+      vst1q_f64(y + (2 * i) + 24, z12);
+      vst1q_f64(y + (2 * i) + 26, z13);
+      vst1q_f64(y + (2 * i) + 28, z14);
+      vst1q_f64(y + (2 * i) + 30, z15);
+    }
+    for (; i + 4 <= count; i += 4) {
+      float64x2_t z0 {vld1q_f64(y + (2 * i) + 0)};
+      float64x2_t z1 {vld1q_f64(y + (2 * i) + 2)};
+      float64x2_t z2 {vld1q_f64(y + (2 * i) + 4)};
+      float64x2_t z3 {vld1q_f64(y + (2 * i) + 6)};
+      for (std::size_t t {0}; t < terms; ++t) {
+        const float64x2_t   real {vdupq_n_f64(-f[2 * t])};
+        const float64x2_t   imag {vmulq_f64(vdupq_n_f64(f[(2 * t) + 1]), sign)};
+        const double* const row  {x + (2 * ((t * ldx) + i))};
+        const auto          step = [&](float64x2_t& z, std::size_t at) {
+                                     const float64x2_t value {vld1q_f64(row + at)};
+                                     z = vfmaq_f64(z, real, value);
+                                     z = vfmaq_f64(z, imag, swapped(value));
+                                   };
+        step(z0, 0);
+        step(z1, 2);
+        step(z2, 4);
+        step(z3, 6);
+      }
+      vst1q_f64(y + (2 * i) + 0, z0);
+      vst1q_f64(y + (2 * i) + 2, z1);
+      vst1q_f64(y + (2 * i) + 4, z2);
+      vst1q_f64(y + (2 * i) + 6, z3);
+    }
+    for (; i < count; ++i) {
+      float64x2_t z {vld1q_f64(y + (2 * i))};
+      for (std::size_t t {0}; t < terms; ++t) {
+        const float64x2_t value {vld1q_f64(x + (2 * ((t * ldx) + i)))};
+        z = vfmaq_f64(z, vdupq_n_f64(-f[2 * t]), value);
+        z = vfmaq_f64(z, vmulq_f64(vdupq_n_f64(f[(2 * t) + 1]), sign), swapped(value));
+      }
+      vst1q_f64(y + (2 * i), z);
+    }
+  }
+
   //! \brief \ref neon_subtract_products for \ref product_rows rows of \p y (\p ldy apart), each row's terms \p f a row
   //!        of \p ldf: four columns of the eight rows held in registers through the terms, each element the chain
   //!        neon_subtract_products gives it.
@@ -579,9 +691,11 @@ namespace numerical::detail {
 
   /*!
    * \brief \ref subtract_products for `std::complex<double>`: on AVX-512 or AVX2 with FMA where the matrix product's
-   *        kernel runs there, each part of each term one fused multiply-add (`Re f · x`, then `Im f` times the
-   *        swapped parts), the elements in registers through the terms; elsewhere the template, whole complex
-   *        products as the compiler rounds them.
+   *        kernel runs there, and on arm64 where the real products fuse (`neon_subtract_complex_products`), each
+   *        part of each term one fused multiply-add (`Re f · x`, then `Im f` times the swapped parts), the elements
+   *        in registers through the terms, the same bits on each; elsewhere the template, whole complex products as
+   *        the compiler rounds them (on arm64 the C library's, its NaN recovery per product: 17 times the real
+   *        products' time, where the fused kernel takes 4).
    */
   inline void subtract_products(std::complex<double>*       y,
                                 const std::complex<double>* f,
@@ -606,11 +720,18 @@ namespace numerical::detail {
       return;
     }
 #endif
+#ifdef NUMERICAL_NEON_COMPILED
+    if (rows_fuse()) {                                                                                 // as the real products: the NEON or the AMX path
+      neon_subtract_complex_products(reinterpret_cast<double*>(y), reinterpret_cast<const double*>(f), // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number's parts are an array of two
+                                     reinterpret_cast<const double*>(x), ldx, terms, count);           // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): as above
+      return;
+    }
+#endif
     subtract_products<std::complex<double>>(y, f, x, ldx, terms, count);
   }
 
-  //! \brief `y[i] −= f · x[i]` for `std::complex<double>`: one term of \ref subtract_products on AVX-512 or AVX2
-  //!        where the matrix product's kernel runs there, else the template.
+  //! \brief `y[i] −= f · x[i]` for `std::complex<double>`: one term of \ref subtract_products where it fuses (AVX-512,
+  //!        AVX2, arm64), else the template.
   inline void subtract_product(std::complex<double>*       y,
                                const std::complex<double>& f,
                                const std::complex<double>* x,
@@ -620,6 +741,12 @@ namespace numerical::detail {
 #ifdef NUMERICAL_X86_COMPILED
     const gemm_path path              {gemm_path_current()};
     if (path == gemm_path::avx512 || path == gemm_path::avx2) {
+      subtract_products(y, &factor, x, 0, 1, count);
+      return;
+    }
+#endif
+#ifdef NUMERICAL_NEON_COMPILED
+    if (rows_fuse()) {
       subtract_products(y, &factor, x, 0, 1, count);
       return;
     }
@@ -637,6 +764,12 @@ namespace numerical::detail {
 #ifdef NUMERICAL_X86_COMPILED
     const gemm_path path              {gemm_path_current()};
     if (path == gemm_path::avx512 || path == gemm_path::avx2) {
+      subtract_products(y, &factor, x, 0, 1, count);
+      return;
+    }
+#endif
+#ifdef NUMERICAL_NEON_COMPILED
+    if (rows_fuse()) {
       subtract_products(y, &factor, x, 0, 1, count);
       return;
     }

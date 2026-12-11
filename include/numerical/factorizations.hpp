@@ -1876,6 +1876,27 @@ namespace numerical {
 
   namespace detail {
 
+    //! \brief \p x over a triangle's diagonal entry \p diagonal: divided.
+    template <typename T>
+    [[nodiscard]] T over_triangle_diagonal(const T& x,
+                                           const T& diagonal)
+    {
+      return x / diagonal;
+    }
+
+    /*!
+     * \brief \ref over_triangle_diagonal of a complex \p x: over a real \p diagonal (a Cholesky factor's, a QR's `R`)
+     *        each part divided by it, one rounding each (\ref over_real_diagonal), where the complex division called
+     *        the C library's scaled one for every element (most of a complex solve's time at order 64); over any other,
+     *        divided.
+     */
+    template <typename R>
+    [[nodiscard]] std::complex<R> over_triangle_diagonal(const std::complex<R>& x,
+                                                         const std::complex<R>& diagonal)
+    {
+      return diagonal.imag() == R {} ? over_real_diagonal(x, diagonal) : x / diagonal;
+    }
+
     //! \brief The rows \ref triangular_halves solves one by one; past them, by halves of a multiple of them.
     inline constexpr std::size_t triangular_block {32};
 
@@ -1927,7 +1948,7 @@ namespace numerical {
           if (!unit) {
             const T diagonal {a[(i * n) + i]};
             for (std::size_t c {0}; c < k; ++c) {
-              row[c] /= diagonal;
+              row[c] = over_triangle_diagonal(row[c], diagonal);
             }
           }
         }
@@ -1978,7 +1999,7 @@ namespace numerical {
           const std::size_t from  {lower ? 0 : i + 1};
           const std::size_t count {lower ? i : n - i - 1};
           const T           value {x[i] - dot_product(a + (i * n) + from, x + from, count)};
-          x[i] = unit ? value : value / a[(i * n) + i];
+          x[i] = unit ? value : over_triangle_diagonal(value, a[(i * n) + i]);
         }
         return;
       }
@@ -1986,7 +2007,7 @@ namespace numerical {
         for (std::size_t step {0}; step < n; ++step) {
           const std::size_t j {lower ? n - 1 - step : step};
           if (!unit) {
-            x[j] /= a[(j * n) + j];
+            x[j] = over_triangle_diagonal(x[j], a[(j * n) + j]);
           }
           const std::size_t from {lower ? 0 : j + 1};
           subtract_product(x + from, a + (j * n) + from, x[j], lower ? j : n - j - 1);
@@ -4681,7 +4702,8 @@ namespace numerical {
      *        operator's statements (four part products rounded apart, `ac − bd` and `ad + bc`, then their differences
      *        with `y`): the same bits for finite parts whose products stay finite, where the operator's rescue of a
      *        product whose parts are both NaN never acts, and loops the compiler vectorises (the reduction's rows,
-     *        scaled by their largest magnitude, are such). Complex `double` on the x86-64 units keeps its fused kernel.
+     *        scaled by their largest magnitude, are such). Complex `double` keeps the fused kernel where
+     *        \ref subtract_products takes one (the x86-64 units, arm64 where the real products fuse).
      */
     template <split_complex T>
     void subtract_corrections(T*          y,
@@ -4694,6 +4716,14 @@ namespace numerical {
 #ifdef NUMERICAL_X86_COMPILED
       if constexpr (std::is_same_v<T, std::complex<double>>) { // its own fused kernel on the x86-64 units, as fast
         if (const gemm_path path {gemm_path_current()}; path == gemm_path::avx2 || path == gemm_path::avx512) {
+          subtract_products(y, f, x, ldx, terms, count);
+          return;
+        }
+      }
+#endif
+#ifdef NUMERICAL_NEON_COMPILED
+      if constexpr (std::is_same_v<T, std::complex<double>>) { // the NEON kernel, as subtract_products takes it
+        if (rows_fuse()) {
           subtract_products(y, f, x, ldx, terms, count);
           return;
         }

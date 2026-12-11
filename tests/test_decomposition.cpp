@@ -168,33 +168,41 @@ TEST(the_reduction_s_corrections_are_subtract_products)
 {
   using c = std::complex<double>;
   std::uniform_real_distribution<double> part {-1.0, 1.0};
-  for (const auto& [terms, count] : {std::array<std::size_t, 2> {1, 1}, {4, 7}, {6, 33}, {62, 40}}) {
-    std::mt19937      draw {static_cast<std::mt19937::result_type>((terms * 131) + count)};
-    const std::size_t ldx  {count + 3};
-    std::vector<c>    f(terms);
-    std::vector<c>    x(terms * ldx);
-    std::vector<c>    y(count);
-    for (c& value : f) {
-      value = {part(draw), part(draw)};
+  // on every path this processor runs: the fused kernels where they are, the spelled-out statements on the portable one
+  for (const numerical::gemm_path path : {numerical::gemm_path::portable, numerical::gemm_path::neon, numerical::gemm_path::avx2,
+                                          numerical::gemm_path::avx512, numerical::gemm_path::amx}) {
+    if (numerical::limit_gemm_path(path) != path) {
+      continue; // a path this processor does not run
     }
-    for (c& value : x) {
-      value = {part(draw), part(draw)};
+    for (const auto& [terms, count] : {std::array<std::size_t, 2> {1, 1}, {4, 7}, {6, 33}, {62, 40}}) {
+      std::mt19937      draw {static_cast<std::mt19937::result_type>((terms * 131) + count)};
+      const std::size_t ldx  {count + 3};
+      std::vector<c>    f(terms);
+      std::vector<c>    x(terms * ldx);
+      std::vector<c>    y(count);
+      for (c& value : f) {
+        value = {part(draw), part(draw)};
+      }
+      for (c& value : x) {
+        value = {part(draw), part(draw)};
+      }
+      for (c& value : y) {
+        value = {part(draw), part(draw)};
+      }
+      std::vector<c> want {y};
+      numerical::detail::subtract_products(want.data(), f.data(), x.data(), ldx, terms, count);
+      numerical::detail::subtract_corrections(y.data(), f.data(), x.data(), ldx, terms, count);
+      EXPECT(y == want);
+      std::vector<double> ry(count, 0.5);
+      std::vector<double> rwant {ry};
+      std::vector<double> rf(terms, -0.25);
+      std::vector<double> rx(terms * ldx, 0.75);
+      numerical::detail::subtract_products(rwant.data(), rf.data(), rx.data(), ldx, terms, count);
+      numerical::detail::subtract_corrections(ry.data(), rf.data(), rx.data(), ldx, terms, count);
+      EXPECT(ry == rwant);
     }
-    for (c& value : y) {
-      value = {part(draw), part(draw)};
-    }
-    std::vector<c> want {y};
-    numerical::detail::subtract_products(want.data(), f.data(), x.data(), ldx, terms, count);
-    numerical::detail::subtract_corrections(y.data(), f.data(), x.data(), ldx, terms, count);
-    EXPECT(y == want);
-    std::vector<double> ry(count, 0.5);
-    std::vector<double> rwant {ry};
-    std::vector<double> rf(terms, -0.25);
-    std::vector<double> rx(terms * ldx, 0.75);
-    numerical::detail::subtract_products(rwant.data(), rf.data(), rx.data(), ldx, terms, count);
-    numerical::detail::subtract_corrections(ry.data(), rf.data(), rx.data(), ldx, terms, count);
-    EXPECT(ry == rwant);
   }
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
 }
 
 TEST(lu_factorisation_is_reused_for_solve_and_determinant)

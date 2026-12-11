@@ -10,6 +10,7 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include <sciforge/test/framework.hpp>
@@ -705,22 +706,30 @@ TEST(riccati_continuous_steps_of_newton_reach_the_rounding)
 }
 
 // Newton's steps from an X that does not stabilise converge to another solution: A of 10⁹ with one eigenvalue at
-// 5.9·10⁸, B of 3·10⁻⁶ and R of 5·10⁻⁸; the Schur method's X of 8·10¹⁴ at 0.17 of its terms, the steps would reach one
-// of 3·10⁻¹² at the rounding, its closed loop still with 5.9·10⁸. Refused, as SciPy refuses it.
+// 5.9·10⁸, B of 10⁻⁶ and R of 7·10⁻⁹; the steps reach a solution at the rounding whose closed loop keeps that
+// eigenvalue, which the check of the closed loop's poles refuses (SciPy 1.18 refuses it too, "failed to find a finite
+// solution"); one of a few such pencils that reach that check on arm64 and x86-64 under clang and GCC, others refused
+// earlier, for a solution not finite.
 TEST(riccati_continuous_refuses_a_closed_loop_that_is_not_stable)
 {
   using M = matrix<double>;
-  const M a {{-0x1.1baa983724d42p+29, -0x1.c8a3a415f90d8p-25, -0x1.7df1c905dfb17p-16, 0x1.39fdef2ecee5fp-16},
-    {0x1.372c5ff3486d8p-17, -0x1.1baa983722b12p+29, -0x1.b740e29786c5cp-5, 0x1.64b2be05e707bp+4},
-    {0x1.8e11700c5e270p-3, -0x1.24212506d9be5p+1, -0x1.1baa9d1097c9dp+29, 0x1.76988015976dep+16},
-    {-0x1.fd87e9ad11b8cp+7, 0x1.5f326b4d44b53p+14, 0x1.74459452bf2c6p+23, 0x1.1ba2f5c24a9b8p+29}};
-  const M b {{-0x1.afd22ac42cc96p-20}, {-0x1.735c28965e89cp-20}, {-0x1.bf825ffa8dcdfp-20}, {-0x1.71465f8c6dc6ap-25}};
+  const M a {{-0x1.1baa983724d42p+29, -0x1.35ce631e9264cp-24, -0x1.757f373b416d1p-16, 0x1.08d12bf0f2ef4p-16},
+    {0x1.4810167728c55p-18, -0x1.1baa983722b12p+29, -0x1.88de677cd79c5p-5, 0x1.fe9ef1186bf92p+4},
+    {0x1.31b0d5c946717p-3, -0x1.7f8cc5e48f341p+1, -0x1.1baa9d1097c9dp+29, 0x1.f75a56ccd947dp+16},
+    {-0x1.5f4264f76bf9ep+8, 0x1.310741ce66ee9p+14, 0x1.e59e899f0134fp+23, 0x1.1ba2f5c24a9b8p+29}};
+  const M b {{-0x1.b3ecf1cc26312p-21}, {-0x1.dd9dcbdebc48dp-21}, {-0x1.312bef0be42d1p-21}, {-0x1.81013ad59cb6dp-26}};
   const M q {{0x1.3ccd0f52b433ap-22, -0x1.679d3eba11734p-26, 0x1.9e9ae88a063d7p-24, 0x1.8e39aa75eaf82p-26},
     {-0x1.679d3eba11734p-26, 0x1.5ac42b448135ep-21, -0x1.eec259ede6042p-26, -0x1.d4f8ccab9de0dp-24},
     {0x1.9e9ae88a063d7p-24, -0x1.eec259ede6042p-26, 0x1.e4707c15b1045p-22, 0x1.5f52d10f47f19p-25},
     {0x1.8e39aa75eaf82p-26, -0x1.d4f8ccab9de0dp-24, 0x1.5f52d10f47f19p-25, 0x1.68d000a06f1b2p-22}};
-  const M r {{0x1.d5bd81d46eb0cp-25}};
-  EXPECT_THROWS(static_cast<void>(numerical::solve_continuous_are(a, b, q, r)), numerical::singular_matrix_error);
+  const M r {{0x1.d5bd81d46eb0cp-28}};
+  try {
+    static_cast<void>(numerical::solve_continuous_are(a, b, q, r));
+    EXPECT(false);
+  }
+  catch (const numerical::singular_matrix_error& refused) {
+    EXPECT(std::string_view {refused.what()}.find("right half-plane") != std::string_view::npos);
+  }
 }
 
 // The Hamiltonian's real Schur form refusing (its basis failing the symmetry test: B of 9e6 beside an R of 3e2 and a

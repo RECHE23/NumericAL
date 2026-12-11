@@ -21,6 +21,18 @@ A change that can break code is listed under **Breaking** and held for a month's
   close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
   8.2e-14.
 
+- **Complex row updates fuse on arm64 as on x86-64**: `subtract_products` and `subtract_product` of complex double
+  (the triangular solves' rows, the LU's and Cholesky's updates) took the generic complex product on arm64, the C
+  library's with its NaN recovery, 17 times the real products' time; they now take a NEON kernel, each part of each
+  term two fused multiply-adds in the AVX2 and AVX-512 kernels' order, so arm64 gives their bits (hashed alike on
+  clang and GCC, arm64 and x86-64). Last bits of complex results change on arm64. On an M1 Pro, complex double,
+  from Python: `solve_triangular` of order 64 113 → 35 µs (`scipy.linalg.solve_triangular`'s 130), `solve` 233 →
+  124 µs (347), `inv` 217 → 111 µs (201), `lu_factor` 82 → 59 µs (85), 256: `solve` 3.1 → 2.2 ms, `inv` 2.7 → 1.8 ms.
+- **A triangular solve divides by a real diagonal entry part by part**: the rows of a complex triangle whose
+  diagonal entry is real (a Cholesky factor's, a QR's `R`) are each part divided by it, one rounding each, as the
+  Cholesky solves divide, where the complex division called the C library's scaled one for every element (several
+  roundings, other bits under another library). Last bits change there. With the fused rows above, the generalized
+  `eigh(a, b)` of complex order 64 548 → 393 µs (eigenvalues alone), 886 → 662 µs with the vectors (SciPy's 808).
 - **`sqrtm` of a real matrix with a real eigenvalue below 0 computes its Schur form once**: the real root was tried
   on the real Schur form, refused by an exception, and the complex root then factored the matrix again; the complex
   root now goes on from the same form (or eigensystem), without the exception, the bits the same (665 answers and
