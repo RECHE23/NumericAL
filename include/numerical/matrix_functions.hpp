@@ -2343,9 +2343,12 @@ namespace numerical {
       return true;
     }
 
-    //! \brief The elements of one batch of \ref add_circle_terms's points (their `p × p` inverses, and as many of their
-    //!        shifted blocks): 2²⁰, 16 MiB each, and at least one point.
-    inline constexpr std::size_t funm_batch_elements {std::size_t {1} << 20};
+    //! \brief The points \ref add_circle_terms takes together down a column of their resolvents, their real and
+    //!        imaginary parts apart: each of `T`'s entries serves this many, in sixteen chains of multiply-adds on
+    //!        arm64 (eight held one chain each to half the units' rate). Half of \ref contour_points, so every call's
+    //!        points (every other point of a grid of `contour_points · 2ᵏ`) fill whole groups.
+    inline constexpr std::size_t circle_lanes {32};
+    static_assert((contour_points / 2) % circle_lanes == 0, "a circle's calls take whole groups of points");
 
     /*!
      * \brief Adds to \p sum, for the points `k = from, from + step, … < count` of the grid of \p count points on the
@@ -2366,43 +2369,69 @@ namespace numerical {
                                  buffer<double>&                     moduli)
     {
       using C = std::complex<double>;
-      // The points' inverses in batches on the threads (each point's own buffers), then their terms added in the
-      // points' order: the same bits on any number of threads. Only the upper triangle: an upper triangular matrix's
-      // inverse is upper triangular, and the sum's lower part stays the zero it starts as.
-      const std::size_t terms {((count - from) + step - 1) / step}; // from < count: a grid of 64 points or more
-      const std::size_t batch {std::clamp<std::size_t>(funm_batch_elements / std::max<std::size_t>(1, p * p), 1, std::max<std::size_t>(1, terms))};
-      buffer<C>         inverses(batch * p * p);
-      buffer<C>         shifted(batch * p * p);
-      for (std::size_t done {0}; done < terms; done += batch) {
-        const std::size_t now {std::min(batch, terms - done)};
-        parallel_for(now, p * p * p, [&](std::size_t b) {
-                       const std::size_t k {from + ((done + b) * step)};
-                       const C           point {centre + std::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count))};
-                       C* const          a {shifted.data() + (b * p * p)};
-                       C* const          x {inverses.data() + (b * p * p)};
-                       std::fill(x, x + (p * p), C {});
-                       for (std::size_t i {0}; i < p; ++i) {
-                         for (std::size_t j {i}; j < p; ++j) {
-                           a[(i * p) + j] = (i == j ? point : C {}) - t(first + i, first + j);
-                         }
-                         x[(i * p) + i] = C {1.0};
-                       }
-                       solve_triangular_in_place(a, p, false, triangular_op::none, false, x, p);
-                     });
-        for (std::size_t b {0}; b < now; ++b) {
-          const std::size_t k      {from + ((done + b) * step)};
-          const C           point  {centre + std::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count))};
-          const C           weight {*images++ * (point - centre)};
-          const C* const    x      {inverses.data() + (b * p * p)};
-          for (std::size_t i {0}; i < p; ++i) {
-            for (std::size_t j {i}; j < p; ++j) {
-              const C term {weight * x[(i * p) + j]};
-              sum[(i * p) + j]    += term;
-              moduli[(i * p) + j] += std::abs(term.real()) + std::abs(term.imag());
-            }
-          }
+      // Each column j of the inverses, upper triangular as T_b, by back substitution, the points circle_lanes at a
+      // time: X(j, j) = 1 / (z − T(j, j)), X(i, j) = Σ_{l = i+1…j} T(i, l) X(l, j) / (z − T(i, i)), the sum from l =
+      // i + 1 up. Each column on one thread, its terms added in the points' order: the same bits on any number of
+      // threads. The sum's lower part stays the zero it starts as.
+      constexpr std::size_t                lanes  {circle_lanes};
+      const std::size_t                    terms  {((count - from) + step - 1) / step}; // every other point of a grid of 64 · 2ᵏ
+      const std::size_t                    groups {terms / lanes};                      // whole: circle_lanes divides contour_points / 2
+      std::vector<C>                       weights(terms);
+      std::vector<complex_divisor<double>> divisors(terms * p);                         // (group, i, lane)
+      for (std::size_t q {0}; q < terms; ++q) {
+        const std::size_t k     {from + (q * step)};
+        const C           point {centre + std::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count))};
+        weights[q] = images[q] * (point - centre);
+        for (std::size_t i {0}; i < p; ++i) {
+          divisors[((((q / lanes) * p) + i) * lanes) + (q % lanes)] = pivot_divisor(point - t(first + i, first + i));
         }
       }
+      // Each row i of T_b as two rows of real factors over X's column held as its parts' rows in turn (Re X(l, ·),
+      // Im X(l, ·)): Re −= Σ (−Re T(i, l)) Re X(l) + Im T(i, l) Im X(l), Im −= Σ (−Im T(i, l)) Re X(l) + (−Re T(i, l))
+      // Im X(l), by subtract_products (fused where the decompositions' row updates are).
+      buffer<double> real_factors(2 * p * p);
+      buffer<double> imaginary_factors(2 * p * p);
+      for (std::size_t i {0}; i < p; ++i) {
+        for (std::size_t l {0}; l < p; ++l) {
+          const C entry {t(first + i, first + l)};
+          real_factors[(2 * ((i * p) + l))]          = -entry.real();
+          real_factors[(2 * ((i * p) + l)) + 1]      = entry.imag();
+          imaginary_factors[(2 * ((i * p) + l))]     = -entry.imag();
+          imaginary_factors[(2 * ((i * p) + l)) + 1] = -entry.real();
+        }
+      }
+      parallel_for(p, std::max<std::size_t>(1, (p * p * terms * 2) / 3), [&](std::size_t q) {
+                     const std::size_t j {p - 1 - q}; // the longest columns first
+                     buffer<double>    column(2 * (j + 1) * lanes);
+                     for (std::size_t g {0}; g < groups; ++g) {
+                       const complex_divisor<double>* const divisor {divisors.data() + (g * p * lanes)};
+                       for (std::size_t i {j + 1}; i-- > 0;) {
+                         std::array<double, lanes> re {};
+                         std::array<double, lanes> im {};
+                         if (i == j) {
+                           re.fill(1.0);
+                         }
+                         else {
+                           const std::size_t from_l {(2 * ((i * p) + i + 1))};
+                           const std::size_t rows   {2 * (j - i)};
+                           subtract_products(re.data(), real_factors.data() + from_l, column.data() + (2 * (i + 1) * lanes), lanes, rows, lanes);
+                           subtract_products(im.data(), imaginary_factors.data() + from_l, column.data() + (2 * (i + 1) * lanes), lanes, rows, lanes);
+                         }
+                         for (std::size_t k {0}; k < lanes; ++k) {
+                           const C x {over_pivot(C {re[k], im[k]}, divisor[(i * lanes) + k])};
+                           column[(2 * i * lanes) + k]         = x.real();
+                           column[(((2 * i) + 1) * lanes) + k] = x.imag();
+                         }
+                       }
+                       for (std::size_t i {0}; i <= j; ++i) {
+                         for (std::size_t k {0}; k < lanes; ++k) {
+                           const C term {weights[(g * lanes) + k] * C {column[(2 * i * lanes) + k], column[(((2 * i) + 1) * lanes) + k]}};
+                           sum[(i * p) + j]    += term;
+                           moduli[(i * p) + j] += std::abs(term.real()) + std::abs(term.imag());
+                         }
+                       }
+                     }
+                   });
     }
 
     //! \brief The points `k = from, from + step, … < count` of the grid of \p count points on the circle (\p centre,

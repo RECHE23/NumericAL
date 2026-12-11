@@ -70,9 +70,9 @@ namespace numerical {
     template <typename R>
     struct complex_divisor
     {
-      std::complex<R> reciprocal; //!< `1 / pivot`.
-      std::complex<R> pivot;      //!< The pivot.
-      bool            divides;    //!< Whether \ref over_pivot divides by the pivot: its parts under the smallest normal.
+      std::complex<R> reciprocal;      //!< `1 / pivot`.
+      std::complex<R> pivot;           //!< The pivot.
+      bool            divides {false}; //!< Whether \ref over_pivot divides by the pivot: its parts under the smallest normal.
     };
 
     //! \brief \ref pivot_divisor of a complex pivot: its reciprocal, as zgetf2 takes one at least the smallest normal

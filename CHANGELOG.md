@@ -8,6 +8,19 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **`funm` is about twice as fast where eigenvalues gather, its last bits changed**: `exp` of a matrix near the
+  identity (eigenvalues within about 1 of 1, one cluster) of order 256, 92 → 45 ms from Python on an M1 Pro
+  (`scipy.linalg.funm`'s, Parlett's recurrence alone, 36), float32 of order 142 24 → 11.8 ms (8.8); in C++ on an AVX2
+  core, order 256 376 → 227 ms. Each point of Cauchy's integral took its resolvent `(zI − T)⁻¹` by a triangular solve
+  against the identity, the whole square; it now takes it by back substitution down each column, the triangle alone,
+  32 points at a time, their real and imaginary parts apart, through the fused row updates of the decompositions (one
+  thread, 64 points at order 256: 146 → 53 ms on the M1, 267 → 80 ms on the AVX2 core). The terms are added in the
+  points' order as before: the same bits on any number of threads. Of 126 matrices of orders 2 to 160 (eigenvalues
+  close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
+  8.2e-14.
+
 ## 2026.12.5 — 2026-12-11
 
 ### Fixed
