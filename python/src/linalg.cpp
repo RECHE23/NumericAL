@@ -1282,6 +1282,17 @@ any_tensor qr_r(const any_tensor& v)
 // copied, or a Tensor; its rows are the solve's to check). NotImplemented for anything else (a Tensor, a stack, single
 // precision, a shape the converting path rejects), the caller then converting: each answer is the converting
 // path's, from the same values, and so is each error.
+namespace {
+
+// A float32 or complex64 operand read where it lies (borrow_operand's dtype 2 or 3) as the Tensor asarray gave the
+// converting path: its own copy, of its dtype.
+any_tensor single_copy(const borrowed_operand& operand)
+{
+    return operand.dtype == 2 ? any_tensor {owned_copy<float>(operand)} : any_tensor {owned_copy<std::complex<float>>(operand)};
+}
+
+} // namespace
+
 PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
 {
     const char* name = nullptr;
@@ -1298,9 +1309,17 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
         }
         borrowed_operand matrix;
         const bool       tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
-        if (tensor || !borrow_operand(a, matrix) || matrix.dtype > 1 || matrix.shape.size() != 2 || matrix.shape[0] != matrix.shape[1]
+        if (tensor || !borrow_operand(a, matrix) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] != matrix.shape[1]
             || matrix.shape[0] == 0) {
             Py_RETURN_NOTIMPLEMENTED;
+        }
+        if (matrix.dtype > 1) { // single precision: the converting path's own call, without its Python steps
+            try {
+                return wrap(cholesky(single_copy(matrix), upper != 0));
+            }
+            catch (...) {
+                return set_cpp_error();
+            }
         }
         const std::size_t order {matrix.shape[0]};
         const auto factor = [&]<typename T>(std::type_identity<T>) -> PyObject* {
@@ -1320,7 +1339,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
     }
     borrowed_operand  left;
     const bool        tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
-    if (tensor || !borrow_operand(a, left) || left.dtype > 1 || left.shape.size() != 2 || left.shape[0] != left.shape[1]
+    if (tensor || !borrow_operand(a, left) || left.dtype > 3 || left.shape.size() != 2 || left.shape[0] != left.shape[1]
         || left.shape[0] == 0 || (operation == "solve") != (b != nullptr)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
@@ -1328,6 +1347,22 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
     borrowed_operand  right;
     if (b != nullptr && (!borrow_operand(b, right) || right.dtype != left.dtype || right.shape.empty() || right.shape.size() > 2)) {
         Py_RETURN_NOTIMPLEMENTED;
+    }
+    if (left.dtype > 1) { // single precision: the converting path's own calls (each in double, narrowed), without its Python steps
+        if (operation != "solve" && operation != "inverse" && operation != "expm") {
+            Py_RETURN_NOTIMPLEMENTED;
+        }
+        try {
+            const any_tensor matrix {single_copy(left)};
+            if (operation == "solve") {
+                const bool rhs_tensor {PyObject_TypeCheck(b, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
+                return wrap(solve(matrix, rhs_tensor ? *reinterpret_cast<sb::wrapper<any_tensor>*>(b)->held : single_copy(right)));
+            }
+            return wrap(operation == "inverse" ? inverse(matrix) : expm(matrix));
+        }
+        catch (...) {
+            return set_cpp_error();
+        }
     }
     const auto run = [&]<typename T>(std::type_identity<T>) -> PyObject* {
         std::optional<numerical::tensor<T>> rhs;

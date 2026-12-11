@@ -761,8 +761,19 @@ class BorrowedOperands(unittest.TestCase):
                 want = failure(f, *(numerical.asarray(x) for x in args))
                 self.assertIsNotNone(want)
                 self.assertEqual(failure(f, *args), want)
+        for dtype in (np.float32, np.complex64):  # single precision: the converting path's native calls, read in place
+            small = a.astype(dtype)
+            for f, args in ((numerical.inv, (singular.astype(dtype),)), (numerical.expm, (holed.astype(dtype),)),
+                            (numerical.solve, (small, np.ones(4, dtype))), (numerical.solve, (singular.astype(dtype), np.ones(4, dtype))),
+                            (numerical.cholesky, (-np.eye(3, dtype=dtype),))):
+                with self.subTest(function=f.__name__, dtype=np.dtype(dtype).name, shape=args[0].shape):
+                    want = failure(f, *(numerical.asarray(x) for x in args))
+                    self.assertIsNotNone(want)
+                    self.assertEqual(failure(f, *args), want)
+            self.same(numerical.solve(small, np.ones(5)), numerical.solve(numerical.asarray(small), numerical.asarray(np.ones(5))))
         strided = np.eye(6)[::2, ::2] * 2
         np.testing.assert_allclose(np.asarray(numerical.inv(strided)), np.eye(3) / 2)
+        self.same(numerical.inv(strided.astype(np.float32)), numerical.inv(numerical.asarray(np.eye(3, dtype=np.float32) * 2)))
         self.assertEqual(numerical.inv(np.stack([np.eye(3)] * 2)).shape, (2, 3, 3))
         stacked = self.operand((2, 5, 3), np.float64)  # a stack of right-hand sides, broadcast against one matrix
         self.same(numerical.solve(a, stacked), numerical.solve(numerical.asarray(a), numerical.asarray(stacked)))
