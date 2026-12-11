@@ -2953,11 +2953,11 @@ def qr(a, mode="reduced", *, pivoting=False, overwrite_a=False, lwork=None, chec
     if mode not in _QR_MODES:
         raise ValueError(f"qr: mode {mode!r} is none of {_QR_MODES} (the LAPACK reflectors of \"raw\" are not offered)")
     if pivoting:
-        q, r, p = _qr_pivoted(a, mode == "complete")
+        q, r, p = _borrowed("qr_pivoted", _qr_pivoted, a, mode == "complete")
         return (r, tuple(p)) if mode == "r" else (q, r, tuple(p))
     if mode == "r":
-        return _qr_r(a)
-    return _qr(a, mode)
+        return _borrowed("qr_r", _qr_r, a)
+    return _borrowed("qr", _qr, a, mode)
 
 
 def _tensor(x):

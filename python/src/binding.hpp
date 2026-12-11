@@ -4099,7 +4099,9 @@ numerical::tensor<T> owned_copy(const borrowed_operand& operand)
     return numerical::tensor<T> {operand.shape, std::move(values)};
 }
 
-// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
+// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: qr (b its mode), qr_r and qr_pivoted (b its complete
+// flag) of a NumPy matrix of float64, complex128, float32 or complex64 copied into the Tensor of its dtype and given to
+// the converting path's native call; cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
 // copied, or a Tensor; its rows are the solve's to check). A float32 or complex64 array is copied into the Tensor of

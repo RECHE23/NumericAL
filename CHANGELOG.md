@@ -21,6 +21,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
   8.2e-14.
 
+- **`qr` of a NumPy matrix skips the conversion's Python steps**, in every mode and with `pivoting`, about 2 to 3 µs a
+  call: the matrix (float64, complex128, float32 or complex64, any strides) is copied into the Tensor of its dtype and
+  given to the same native call, the factors the same to the bit (672 drawn cases). 290 × 1 float64, one thread: on
+  an M1 Pro `qr(a, pivoting=True)` 6.95 → 4.78 µs, `qr(a)` 6.68 → 4.58, `mode="r"` 3.63 → 1.57; on an AVX2 core
+  9.7 → 6.4 µs (`scipy.linalg.qr(a, pivoting=True, mode="economic")` 6.8) and 8.4 → 5.5 (SciPy's 6.4).
 - **`solve`, `inv`, `expm`, `cholesky`, `det` and `slogdet` of a float32 or complex64 NumPy array skip the
   conversion's Python steps**, about 1.2 to 1.6 µs a call: the array is copied into the Tensor of its dtype and given
   to the same native call the conversion made, the answers and errors the same to the bit (420 drawn cases, 774 for

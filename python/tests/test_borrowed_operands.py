@@ -17,6 +17,13 @@ if np is not None:
         """An ndarray subclass: read through __array_struct__, where an ndarray itself is read through its buffer."""
 
 
+class Unbooled:
+    """An object whose truth raises: a flag the natives must refuse, its error kept."""
+
+    def __bool__(self):
+        raise TypeError("no truth")
+
+
 @unittest.skipIf(np is None, "NumPy is not installed")
 class BufferAndArrayStruct(unittest.TestCase):
     """An ndarray is read through the buffer protocol, any other array (a subclass) through __array_struct__: the two
@@ -721,6 +728,40 @@ class BorrowedOperands(unittest.TestCase):
                         b = self.operand(rhs, dtype)
                         self.same(numerical.solve(a, b), numerical.solve(tensor, numerical.asarray(b)))
                         self.same(numerical.solve(a, numerical.asarray(b)), numerical.solve(tensor, numerical.asarray(b)))
+
+    def test_qr_gives_the_tensors_factors_in_every_mode(self):
+        modes = ({}, {"mode": "complete"}, {"mode": "r"}, {"mode": "economic"}, {"pivoting": True},
+                 {"pivoting": True, "mode": "complete"}, {"pivoting": True, "mode": "r"})
+        for dtype in (np.float64, np.complex128, np.float32, np.complex64):
+            for shape in ((1, 1), (290, 1), (1, 7), (5, 3), (3, 5), (40, 33)):
+                a = self.operand(shape, dtype)
+                for view in (a, np.asfortranarray(a), np.repeat(a, 2, axis=1)[:, ::2]):
+                    tensor = numerical.asarray(np.ascontiguousarray(view))
+                    for kw in modes:
+                        with self.subTest(dtype=np.dtype(dtype).name, shape=shape, strides=view.strides, kw=kw):
+                            self.same(numerical.qr(view, **kw), numerical.qr(tensor, **kw))
+        # Converted, not read in place: integers (in float64), a stack, an empty matrix.
+        for a in (np.arange(6).reshape(3, 2), self.operand((2, 4, 3), np.float64), np.ones((0, 3))):
+            for kw in modes[:3] + (modes[4:5] if a.ndim == 2 else ()):  # pivoting takes a matrix only
+                with self.subTest(shape=a.shape, dtype=a.dtype.name, kw=kw):
+                    self.same(numerical.qr(a, **kw), numerical.qr(numerical.asarray(a), **kw))
+        holed = np.eye(3)
+        holed[1, 2] = np.inf
+        for dtype in (np.float64, np.complex64):
+            for kw in modes:
+                with self.subTest(dtype=np.dtype(dtype).name, kw=kw):
+                    with self.assertRaises(numerical.LinAlgError) as borrowed:
+                        numerical.qr(holed.astype(dtype), **kw)
+                    with self.assertRaises(numerical.LinAlgError) as converted:
+                        numerical.qr(numerical.asarray(holed.astype(dtype)), **kw)
+                    self.assertEqual(str(borrowed.exception), str(converted.exception))
+        native = numerical._numerical._borrowed_linalg
+        self.assertIs(native("qr", np.eye(2), 1), NotImplemented)  # a mode that is not a string: converted
+        self.assertIs(native("qr", numerical.asarray(np.eye(2)), "reduced"), NotImplemented)
+        with self.assertRaises(TypeError):
+            native("qr_pivoted", np.eye(2), Unbooled())
+        for dtype in (np.float64, np.complex128, np.float32, np.complex64):  # a name no branch takes
+            self.assertIs(native("nonsense", np.eye(2, dtype=dtype)), NotImplemented)
 
     def test_cholesky_gives_the_tensors_factor_either_triangle(self):
         for dtype in (np.float64, np.complex128, np.float32, np.complex64):

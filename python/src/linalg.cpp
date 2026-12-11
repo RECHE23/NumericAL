@@ -1292,7 +1292,9 @@ any_tensor qr_r(const any_tensor& v)
     return any_tensor {numerical::tensor<double> {numerical::qr_r(matrix_from(std::get<real_tensor>(v)))}};
 }
 
-// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
+// _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: qr (b its mode), qr_r and qr_pivoted (b its complete
+// flag) of a NumPy matrix of float64, complex128, float32 or complex64 copied into the Tensor of its dtype and given to
+// the converting path's native call; cholesky (b its upper flag), solve, determinant, slogdet, inverse or expm of a square
 // float64 or complex128 NumPy array read where it lies (borrow_operand), its one copy the one the factorisation takes
 // in place, where asarray's Tensor was a copy before it; b, if any, of the same dtype and rank 1 or 2 (a NumPy array
 // copied, or a Tensor; its rows are the solve's to check). A float32 or complex64 array is copied into the Tensor of its
@@ -1308,6 +1310,65 @@ any_tensor single_copy(const borrowed_operand& operand)
     return operand.dtype == 2 ? any_tensor {owned_copy<float>(operand)} : any_tensor {owned_copy<std::complex<float>>(operand)};
 }
 
+// Any operand of borrow_operand's dtypes 0 to 3 as the Tensor asarray gave the converting path: its own copy.
+any_tensor operand_copy(const borrowed_operand& operand)
+{
+    if (operand.dtype > 1) {
+        return single_copy(operand);
+    }
+    return operand.dtype == 0 ? any_tensor {owned_copy<double>(operand)} : any_tensor {owned_copy<std::complex<double>>(operand)};
+}
+
+// qr (b its mode), qr_r or qr_pivoted (b its complete flag) of a NumPy matrix, the converting path's native on its
+// copy; NotImplemented where that path would be taken (see module_borrowed_linalg).
+PyObject* borrowed_qr(const std::string& operation, PyObject* a, PyObject* b)
+{
+    borrowed_operand matrix;
+    const bool       tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
+    if (tensor || !borrow_operand(a, matrix) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] == 0
+        || matrix.shape[1] == 0 || (operation == "qr_r") != (b == nullptr) || (operation == "qr" && PyUnicode_Check(b) == 0)) {
+        Py_RETURN_NOTIMPLEMENTED;
+    }
+    int complete {0};
+    if (operation == "qr_pivoted") {
+        complete = PyObject_IsTrue(b);
+        if (complete < 0) {
+            return nullptr;
+        }
+    }
+    const char* mode {operation == "qr" ? PyUnicode_AsUTF8AndSize(b, nullptr) : ""};
+    if (mode == nullptr) {
+        return nullptr;
+    }
+    try {
+        const any_tensor copy {operand_copy(matrix)};
+        if (operation == "qr_r") {
+            return wrap(qr_r(copy));
+        }
+        if (operation == "qr") {
+            auto [q, r] {qr(copy, mode)};
+            return Py_BuildValue("(NN)", wrap(std::move(q)), wrap(std::move(r)));
+        }
+        auto [q, r, p] {qr_pivoted(copy, complete != 0)};
+        PyObject* columns {PyTuple_New(static_cast<Py_ssize_t>(p.size()))}; // new ref
+        if (columns == nullptr) {
+            return nullptr;
+        }
+        for (std::size_t j {0}; j < p.size(); ++j) {
+            PyObject* origin {PyLong_FromSize_t(p[j])};
+            if (origin == nullptr) {
+                Py_DECREF(columns);
+                return nullptr;
+            }
+            PyTuple_SetItem(columns, static_cast<Py_ssize_t>(j), origin); // steals origin
+        }
+        return Py_BuildValue("(NNN)", wrap(std::move(q)), wrap(std::move(r)), columns);
+    }
+    catch (...) {
+        return set_cpp_error();
+    }
+}
+
 } // namespace
 
 PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
@@ -1319,6 +1380,9 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
         return nullptr;
     }
     const std::string operation {name};
+    if (operation == "qr" || operation == "qr_r" || operation == "qr_pivoted") {
+        return borrowed_qr(operation, a, b);
+    }
     if (operation == "cholesky") { // the third argument is the upper flag, not a right-hand side
         const int upper {b == nullptr ? 0 : PyObject_IsTrue(b)};
         if (upper < 0) {
@@ -1378,7 +1442,13 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
                 const bool rhs_tensor {PyObject_TypeCheck(b, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
                 return wrap(solve(matrix, rhs_tensor ? *reinterpret_cast<sb::wrapper<any_tensor>*>(b)->held : single_copy(right)));
             }
-            return wrap(operation == "inverse" ? inverse(matrix) : expm(matrix));
+            if (operation == "inverse") {
+                return wrap(inverse(matrix));
+            }
+            if (operation == "expm") {
+                return wrap(expm(matrix));
+            }
+            Py_RETURN_NOTIMPLEMENTED;
         }
         catch (...) {
             return set_cpp_error();
