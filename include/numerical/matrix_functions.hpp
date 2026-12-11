@@ -1774,6 +1774,58 @@ namespace numerical {
     return detail::complex_square_root(t, &z);
   }
 
+  namespace detail {
+
+    /*!
+     * \brief The real principal square root of the real square \p a (\ref sqrtm's), or none where a real eigenvalue is
+     *        below 0; then, with \p complex_root, its complex root written there (\ref complex_sqrtm's), each to the
+     *        bit, from the eigensystem or the Schur form computed once.
+     * \throws dimension_error   If \p a is not square.
+     * \throws non_finite_error  If an entry is infinite or NaN.
+     * \throws convergence_error If the Schur form's iterations did not converge.
+     */
+    [[nodiscard]] inline std::optional<matrix<double>> real_matrix_root(const matrix<double>&         a,
+                                                                        matrix<std::complex<double>>* complex_root)
+    {
+      if (a.rows() != a.cols()) {
+        throw dimension_error("sqrtm requires a square matrix");
+      }
+      require_finite(a, "sqrtm");
+      if (exactly_hermitian(a)) {
+        const auto [values, vectors] {hermitian_system(a)};
+        if (std::all_of(values.begin(), values.end(), [](double v) { return v >= 0.0; })) {
+          std::vector<double> roots(values.size());
+          for (std::size_t k {0}; k < roots.size(); ++k) {
+            roots[k] = std::sqrt(values[k]);
+          }
+          return spectral<double>(vectors, roots, true);
+        }
+        if (complex_root != nullptr) { // hermitian_root's
+          std::vector<std::complex<double>> roots(values.size());
+          for (std::size_t k {0}; k < roots.size(); ++k) {
+            roots[k] = complex_sqrt(std::complex<double> {values[k]});
+          }
+          *complex_root = spectral<std::complex<double>>(vectors, roots, false);
+        }
+        return std::nullopt;
+      }
+      if (upper_triangular(a)) {
+        std::optional<matrix<double>> root {real_square_root(a, nullptr)};
+        if (!root && complex_root != nullptr) {
+          *complex_root = complex_square_root(complex_schur_form(a, a).first, nullptr);
+        }
+        return root;
+      }
+      const schur_decomposition<double> s    {a};
+      std::optional<matrix<double>>     root {real_square_root(s.t(), &s.z())};
+      if (!root && complex_root != nullptr) {
+        const auto [t, z] {complex_schur_form(s.t(), s.z())};
+        *complex_root = complex_square_root(t, &z);
+      }
+      return root;
+    }
+  } // namespace detail
+
   /*!
    * \brief The real principal square root of a real square matrix, as `scipy.linalg.sqrtm` answers one: in real
    *        arithmetic on its real Schur form (Higham, 1987), a complex pair's block by its own real root.
@@ -1785,29 +1837,7 @@ namespace numerical {
    */
   [[nodiscard]] inline matrix<double> sqrtm(const matrix<double>& a)
   {
-    if (a.rows() != a.cols()) {
-      throw dimension_error("sqrtm requires a square matrix");
-    }
-    detail::require_finite(a, "sqrtm");
-    std::optional<matrix<double>> root;
-    if (detail::exactly_hermitian(a)) {
-      const auto [values, vectors] {detail::hermitian_system(a)};
-      if (!std::all_of(values.begin(), values.end(), [](double v) { return v >= 0.0; })) {
-        throw no_real_root_error("sqrtm: a real eigenvalue below 0, whose principal square root is complex");
-      }
-      std::vector<double> roots(values.size());
-      for (std::size_t k {0}; k < roots.size(); ++k) {
-        roots[k] = std::sqrt(values[k]);
-      }
-      return detail::spectral<double>(vectors, roots, true);
-    }
-    if (detail::upper_triangular(a)) {
-      root = detail::real_square_root(a, nullptr);
-    }
-    else {
-      const schur_decomposition<double> s {a};
-      root = detail::real_square_root(s.t(), &s.z());
-    }
+    std::optional<matrix<double>> root {detail::real_matrix_root(a, nullptr)};
     if (!root) {
       throw no_real_root_error("sqrtm: a real eigenvalue below 0, whose principal square root is complex");
     }

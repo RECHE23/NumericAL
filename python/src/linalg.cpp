@@ -425,20 +425,18 @@ any_tensor sqrtm(const any_tensor& v)
         const auto complex_root = [](const any_tensor& m) {
             return any_tensor {cplx_tensor {numerical::complex_sqrtm(matrix_from(std::get<real_tensor>(m)))}};
         };
-        try {
-            if (shape_of(v).size() > 2) {
+        if (shape_of(v).size() > 2) {
+            try {
                 return over_stack<any_tensor>(v, real_root);
             }
-            const sb::scoped_gil_release unlocked {releases_gil(count_of(v) * 8)};
-            return real_root(v);
-        }
-        catch (const std::domain_error&) { // a real eigenvalue below 0: every matrix's complex root, as SciPy's
-            if (shape_of(v).size() > 2) {
+            catch (const numerical::no_real_root_error&) { // a real eigenvalue below 0: every matrix's complex root, as SciPy's
                 return over_stack<any_tensor>(v, complex_root);
             }
-            const sb::scoped_gil_release unlocked {releases_gil(count_of(v) * 8)};
-            return complex_root(v);
         }
+        const sb::scoped_gil_release            unlocked {releases_gil(count_of(v) * 8)};
+        numerical::matrix<std::complex<double>> complex; // its complex root where it has no real one, the Schur form reused
+        std::optional<numerical::matrix<double>> root {numerical::detail::real_matrix_root(matrix_from(std::get<real_tensor>(v)), &complex)};
+        return root ? any_tensor {real_tensor {std::move(*root)}} : any_tensor {cplx_tensor {std::move(complex)}};
     }
     if (shape_of(v).size() > 2) {
         return over_stack<any_tensor>(v, [](const any_tensor& m) { return sqrtm(m); });

@@ -21,6 +21,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   close, apart, and spread), the error against `expm` is 0.83 to 1.03 times the previous one, the worst unchanged at
   8.2e-14.
 
+- **`sqrtm` of a real matrix with a real eigenvalue below 0 computes its Schur form once**: the real root was tried
+  on the real Schur form, refused by an exception, and the complex root then factored the matrix again; the complex
+  root now goes on from the same form (or eigensystem), without the exception, the bits the same (665 answers and
+  errors hashed alike). On an M1 Pro, a standard normal matrix: 2 × 2 9.2 → 2.1 µs (`scipy.linalg.sqrtm`'s 3.3),
+  32 × 32 273 → 153 µs (190), 128 × 128 8.5 → 4.8 ms (9.2).
 - **`t[:, index]` with an integer array or list past whole axes is gathered in C**, as `t[index]` already was: the
   key went through the general advanced-indexing path, about 13 µs of Python on a small tensor (bounds checked by
   several tensor operations). On an M1 Pro `eye(8)[:, rows]` 13.1 → 1.2 µs, `m[:, [1, 5]]` of a 100 × 50 1.3 µs;

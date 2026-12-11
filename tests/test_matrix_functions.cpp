@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -379,6 +380,22 @@ TEST(sqrtm_squares_back)
   EXPECT_THROWS(static_cast<void>(numerical::sqrtm(matrix<double> {{std::numeric_limits<double>::infinity()}})), numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::sqrtm(matrix<C> {{C {std::numeric_limits<double>::quiet_NaN()}}})), numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::complex_sqrtm(matrix<double> {{std::numeric_limits<double>::quiet_NaN()}})), numerical::non_finite_error);
+  // detail::real_matrix_root: sqrtm's real root where there is one, else complex_sqrtm's to the bit (Hermitian,
+  // triangular, general), its eigensystem or Schur form computed once
+  const matrix<double> symmetric_below {{-2.0, 1.0}, {1.0, 3.0}};
+  const matrix<double> general_below   {{1.0, 2.0, 0.0}, {3.0, -1.0, 1.0}, {0.5, 1.0, -4.0}};
+  for (const matrix<double>& below : {negative, pair_below, symmetric_below, general_below}) {
+    matrix<C> complex_root;
+    EXPECT(!numerical::detail::real_matrix_root(below, &complex_root).has_value());
+    EXPECT((complex_root == numerical::complex_sqrtm(below)));
+    EXPECT(!numerical::detail::real_matrix_root(below, nullptr).has_value());
+  }
+  const matrix<double> spd {{4.0, 1.0}, {1.0, 3.0}};
+  for (const matrix<double>& real : {rotation, spd, matrix<double> {{4.0, 1.0}, {0.0, 9.0}}}) {
+    matrix<C>                           untouched;
+    const std::optional<matrix<double>> real_root {numerical::detail::real_matrix_root(real, &untouched)};
+    EXPECT(real_root.has_value() && (*real_root == numerical::sqrtm(real)) && untouched.rows() == 0);
+  }
 }
 
 namespace {
