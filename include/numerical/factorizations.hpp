@@ -3074,6 +3074,43 @@ namespace numerical {
       buffer<T> r; //!< The triangular factor.
     };
 
+    //! \brief `w = Σᵢ conj(v[i]) · rows[i]`, \p count elements of each of the `v.size()` rows \p ld apart, a row's
+    //!        term added after another's (\ref add_product).
+    template <typename T>
+    void reflection_weights(T*               w,
+                            const buffer<T>& v,
+                            const T*         rows,
+                            std::size_t      ld,
+                            std::size_t      count)
+    {
+      for (std::size_t i {0}; i < v.size(); ++i) {
+        add_product(w, conj_of(v[i]), rows + (i * ld), count);
+      }
+    }
+
+    /*!
+     * \brief \ref reflection_weights of `double`: summed as \ref subtract_products sums over the negated reflector,
+     *        `w` held in registers through the rows, the same fused multiply-adds as \ref add_product's in the same
+     *        order (`fmadd(−(−v), x, w)` is `fmadd(v, x, w)`), where each row's term loaded and stored `w` (complex
+     *        kernels round apart: they keep the template).
+     */
+    inline void reflection_weights(double*               w,
+                                   const buffer<double>& v,
+                                   const double*         rows,
+                                   std::size_t           ld,
+                                   std::size_t           count)
+    {
+      constexpr std::size_t       chunk {64};
+      std::array<double, chunk>   minus {};
+      for (std::size_t first {0}; first < v.size(); first += chunk) {
+        const std::size_t terms {std::min(chunk, v.size() - first)};
+        for (std::size_t i {0}; i < terms; ++i) {
+          minus[i] = -v[first + i];
+        }
+        subtract_products(w, minus.data(), rows + (first * ld), ld, terms, count);
+      }
+    }
+
     /*!
      * \brief Applies `I − s v vᴴ` from the left (\p s 2 for a unit `v`) to the rows `first…first+|v|-1` of a
      *        row-major array, on its columns `from…cols-1`.
@@ -3102,11 +3139,7 @@ namespace numerical {
                      const std::size_t start {from + (chunk * width)};
                      const std::size_t count {std::min(width, cols - start)};
                      buffer<T>    w(count, T {});
-                     for (std::size_t i {0}; i < v.size(); ++i) {
-                       const T  weight {conj_of(v[i])};
-                       const T* row    {a.data() + ((first + i) * cols) + start};
-                       add_product(w.data(), weight, row, count);
-                     }
+                     reflection_weights(w.data(), v, a.data() + (first * cols) + start, cols, count);
                      for (std::size_t i {0}; i < v.size(); ++i) {
                        const T scale {s * v[i]};
                        T*      row   {a.data() + ((first + i) * cols) + start};

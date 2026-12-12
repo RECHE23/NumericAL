@@ -10,6 +10,13 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **A real Householder reflection from the left sums its row of weights in registers**: `reflect_rows` (the unblocked
+  QR's and bidiagonalisation's left reflections) added each row's term to the weights through memory, one row after
+  another; a real one now sums them as the fused row updates do, through `subtract_products` over the negated
+  reflector, the same fused multiply-adds in the same order, so the same bits (SVD, singular values and QR of 150
+  random matrices hashed alike on arm64 under clang, GCC 14 and the portable path, and on x86-64 AVX2 and portable).
+  M1 Pro, one thread, the unblocked bidiagonalisation measured in turn with the previous: order 32 15.1 → 13.3 µs, 64
+  78 → 70 µs (Accelerate's `dgebrd` 55), 96 247 → 215 µs.
 - **The dqds transform keeps the test of a zero shift off its chain of quotients**: one loop for a zero shift and
   one for any other, as LAPACK's `dlasq5` has them, where every step tested the shift on the chain of `d`s it carries
   from step to step; the same operations, so the same bits (3000 bidiagonals, graded, tiny, split and with zero
