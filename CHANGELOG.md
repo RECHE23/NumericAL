@@ -10,6 +10,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **The dqds transform keeps the test of a zero shift off its chain of quotients**: one loop for a zero shift and
+  one for any other, as LAPACK's `dlasq5` has them, where every step tested the shift on the chain of `d`s it carries
+  from step to step; the same operations, so the same bits (3000 bidiagonals, graded, tiny, split and with zero
+  entries among them, hashed alike under clang and GCC 14). On an M1 Pro, the singular values of a random matrix's
+  bidiagonal: order 128 335 → 277 µs (Accelerate's `dlasq1` 239), 256 1.40 → 0.99 ms (0.84); `svdvals` of order 64
+  182 → 160 µs, 128 one thread 840 → 785 µs.
 - **The complex `eigvalsh`, `svdvals` and `svd` scale their matrix part by part**: each entry was divided by the power
   of two of the largest magnitude made complex, the C library's scaled division for every element (a twelfth of a
   complex `eigvalsh` of order 64); each part is now divided by it, the same quotients (hashed alike on 120 matrices

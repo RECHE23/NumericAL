@@ -365,31 +365,34 @@ namespace numerical::detail {
     double     d          {z(j4) - tau};
     const bool zero_shift {tau == 0.0};
     dmin = d;
-    if (pp == 0) {
-      for (j4 = 4 * i0; j4 <= 4 * (n0 - 3); j4 += 4) {
-        z(j4 - 2) = d + z(j4 - 1);
-        const double temp {z(j4 + 1) / z(j4 - 2)};
-        d = (d * temp) - tau;
-        if (zero_shift && d < dthresh) {
-          d = 0.0;
-        }
-        dmin  = std::min(dmin, d);
-        z(j4) = z(j4 - 1) * temp;
-        emin  = std::min(z(j4), emin);
-      }
+    // One loop for each half and for a zero shift or not, as dlasq5 has them: the test of a zero shift's small d stays
+    // off the chain of d's from step to step (a fifth to a third of the transform's time where every step took it).
+    const auto sweep = [&]<bool Zero, qd_index p>() {
+                         for (j4 = 4 * i0; j4 <= 4 * (n0 - 3); j4 += 4) {
+                           z(j4 - 2 - p) = d + z(j4 - 1 + p);
+                           const double temp {z(j4 + 1 + p) / z(j4 - 2 - p)};
+                           d = (d * temp) - tau;
+                           if constexpr (Zero) {
+                             if (d < dthresh) {
+                               d = 0.0;
+                             }
+                           }
+                           dmin              = std::min(dmin, d);
+                           z(j4 - p)         = z(j4 - 1 + p) * temp;
+                           emin              = std::min(z(j4 - p), emin);
+                         }
+                       };
+    if (zero_shift && pp == 0) {
+      sweep.template operator()<true, 0>();
+    }
+    else if (zero_shift) {
+      sweep.template operator()<true, 1>();
+    }
+    else if (pp == 0) {
+      sweep.template operator()<false, 0>();
     }
     else {
-      for (j4 = 4 * i0; j4 <= 4 * (n0 - 3); j4 += 4) {
-        z(j4 - 3) = d + z(j4);
-        const double temp {z(j4 + 2) / z(j4 - 3)};
-        d = (d * temp) - tau;
-        if (zero_shift && d < dthresh) {
-          d = 0.0;
-        }
-        dmin      = std::min(dmin, d);
-        z(j4 - 1) = z(j4) * temp;
-        emin      = std::min(z(j4 - 1), emin);
-      }
+      sweep.template operator()<false, 1>();
     }
     // The last two steps apart, their d's kept for the shift.
     state.dn2   = d;
