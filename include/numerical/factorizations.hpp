@@ -357,6 +357,19 @@ namespace numerical {
       return static_cast<T>(static_cast<magnitude_t<T>>(x));
     }
 
+    /*!
+     * \brief \p x over \p scale, a power of two (\ref power_of_two_scale's), divided by `T`'s real type: a complex
+     *        `x` part by part, each quotient exact unless it falls below the smallest normal number, where its division
+     *        by the scale made complex called the C library's scaled division for each element (a twelfth of a complex
+     *        `eigvalsh` of order 64).
+     */
+    template <typename T>
+    [[nodiscard]] T over_scale(const T&     x,
+                               carried_t<T> scale)
+    {
+      return x / static_cast<magnitude_t<T>>(scale);
+    }
+
     //! \brief The real part of a real (or general) scalar, in \ref carried_t.
     template <typename T>
     [[nodiscard]] carried_t<T> real_part(const T& x)

@@ -8,6 +8,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **The complex `eigvalsh`, `svdvals` and `svd` scale their matrix part by part**: each entry was divided by the power
+  of two of the largest magnitude made complex, the C library's scaled division for every element (a twelfth of a
+  complex `eigvalsh` of order 64); each part is now divided by it, the same quotients (hashed alike on 120 matrices
+  scaled from 2^-300 to 2^300, signed zeros among them). On an M1 Pro, complex order 64: `eigvalsh` 277 → 215 µs
+  (`scipy.linalg.eigvalsh`'s 248), `eigh(a, b, eigvals_only=True)` 393 → 328 µs (316).
+
 ## 2026.12.6 — 2026-12-12
 
 ### Changed

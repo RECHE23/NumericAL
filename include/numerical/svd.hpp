@@ -1804,10 +1804,9 @@ namespace numerical {
       const carried     most    {std::accumulate(largest.begin(), largest.end(), carried {0}, [](carried x, carried y) { return std::max(x, y); })};
       const carried     scale   {most == carried {0} ? carried {1} : std::ldexp(carried {1}, std::ilogb(most))};
       T* const          into    {entries.data()};
-      const T           divisor {detail::from_carried<T>(scale)};
-      detail::parallel_for(bands, detail::memory_element_weight * detail::svd_band * cols, [source, into, rows, cols, divisor](std::size_t band) {
+      detail::parallel_for(bands, detail::memory_element_weight * detail::svd_band * cols, [source, into, rows, cols, scale](std::size_t band) {
                              for (std::size_t e {band * detail::svd_band * cols}; e < std::min(rows, (band + 1) * detail::svd_band) * cols; ++e) {
-                               into[e] = source[e] / divisor;
+                               into[e] = detail::over_scale(source[e], scale);
                              }
                            });
       // A square matrix is reduced to bidiagonal form as it is (as LAPACK's dgesdd does short of a tall one): a QR
@@ -2306,13 +2305,12 @@ namespace numerical {
     // 1e155. The largest found by bands of rows on the threads (a maximum, whatever the order); each entry divided
     // once, copied by bands of rows, or by blocks where the matrix is read transposed.
     const double scale   {detail::largest_magnitude(a.rows(), a.cols(), [&a](std::size_t i, std::size_t j) { return a(i, j); })};
-    const T      divisor {detail::from_carried<T>(scale)};
     buffer<T>    entries(rows * cols);
     if (tall) {
       detail::parallel_for((rows + detail::svd_band - 1) / detail::svd_band, detail::memory_element_weight * detail::svd_band * cols, [&](std::size_t band) {
                              for (std::size_t i {band * detail::svd_band}; i < std::min(rows, (band + 1) * detail::svd_band); ++i) {
                                for (std::size_t j {0}; j < cols; ++j) {
-                                 entries[(i * cols) + j] = a(i, j) / divisor;
+                                 entries[(i * cols) + j] = detail::over_scale(a(i, j), scale);
                                }
                              }
                            });
@@ -2324,7 +2322,7 @@ namespace numerical {
                              const std::size_t i1 {std::min(i0 + transpose_tile, rows)};
                              for (std::size_t j0 {0}; j0 < cols; j0 += transpose_tile) {
                                detail::transpose_walk(i0, i1, j0, std::min(j0 + transpose_tile, cols), piece,
-                                                      [&](std::size_t i, std::size_t j) { entries[(i * cols) + j] = detail::conj_of(a(j, i)) / divisor; });
+                                                      [&](std::size_t i, std::size_t j) { entries[(i * cols) + j] = detail::over_scale(detail::conj_of(a(j, i)), scale); });
                              }
                            });
     }
@@ -2366,7 +2364,7 @@ namespace numerical {
     detail::parallel_for((n + detail::svd_band - 1) / detail::svd_band, detail::memory_element_weight * detail::svd_band * n, [&](std::size_t band) {
                            for (std::size_t i {band * detail::svd_band}; i < std::min(n, (band + 1) * detail::svd_band); ++i) {
                              for (std::size_t j {0}; j < i; ++j) {
-                               entries[(i * n) + j] = a(i, j) / detail::from_carried<T>(scale);
+                               entries[(i * n) + j] = detail::over_scale(a(i, j), scale);
                              }
                              entries[(i * n) + i] = detail::from_carried<T>(detail::real_part(a(i, i)) / scale);
                              std::fill(entries.begin() + static_cast<std::ptrdiff_t>((i * n) + i + 1), entries.begin() + static_cast<std::ptrdiff_t>((i + 1) * n), T {});
@@ -2938,7 +2936,7 @@ namespace numerical {
       buffer<T>    work(n * n, T {});
       for (std::size_t i {0}; i < n; ++i) { // the lower triangle divided, nothing above it
         for (std::size_t j {0}; j <= i; ++j) {
-          work[(i * n) + j] = a(i, j) / T {scale};
+          work[(i * n) + j] = over_scale(a(i, j), scale);
         }
       }
       buffer<double>                 diagonal(n, 0.0);
