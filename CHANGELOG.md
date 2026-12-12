@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.6 — 2026-12-12
+
 ### Changed
 
 - **`funm` is about twice as fast where eigenvalues gather, its last bits changed**: `exp` of a matrix near the
