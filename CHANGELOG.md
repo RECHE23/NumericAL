@@ -10,6 +10,11 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **A real reflection from the right takes sixteen rows' products together**: the unblocked bidiagonalisation's right
+  reflections took each row's product with the reflector alone; sixteen rows now take theirs together (`row_dots`,
+  each the row's `dot_product` to the bit, the loads of the reflector shared), each row's update as before: the same
+  bits (the hashes above). M1 Pro, one thread, measured in turn with the previous: order 64 69 → 65 µs, 128 (the
+  unblocked path) 484 → 430 µs.
 - **A real Householder reflection from the left sums its row of weights in registers**: `reflect_rows` (the unblocked
   QR's and bidiagonalisation's left reflections) added each row's term to the weights through memory, one row after
   another; a real one now sums them as the fused row updates do, through `subtract_products` over the negated

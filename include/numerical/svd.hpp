@@ -535,6 +535,54 @@ namespace numerical {
       }
     }
 
+    //! \brief Each of the \p count rows at \p rows (\p ld apart) times `I − τ y yᴴ`: its product with `y` (\ref
+    //!        dot_product), then `y`'s conjugates times `τ` and that product taken from it; one row to a thread.
+    template <typename T>
+    void reflect_from_right(T*               rows,
+                            std::size_t      ld,
+                            std::size_t      count,
+                            const buffer<T>& y,
+                            const T&         tau)
+    {
+      parallel_for(count, 2 * y.size(), [&](std::size_t r) {
+                     T*      row   {rows + (r * ld)};
+                     const T scale {tau * dot_product(row, y.data(), y.size())};
+                     for (std::size_t j {0}; j < y.size(); ++j) {
+                       row[j] -= scale * conj_of(y[j]);
+                     }
+                   });
+    }
+
+    //! \brief The rows a thread takes in \ref reflect_from_right of `double`, their products with `y` together.
+    inline constexpr std::size_t right_reflection_rows {16};
+
+    /*!
+     * \brief \ref reflect_from_right of `double`: the products of \ref right_reflection_rows rows with `y` together
+     *        (\ref row_dots, each \ref dot_product to the bit, the loads of `y` shared), then each row's update as
+     *        before: the same bits.
+     */
+    inline void reflect_from_right(double*               rows,
+                                   std::size_t           ld,
+                                   std::size_t           count,
+                                   const buffer<double>& y,
+                                   const double&         tau)
+    {
+      const std::size_t width {y.size()};
+      parallel_for((count + right_reflection_rows - 1) / right_reflection_rows, 2 * width * right_reflection_rows, [&](std::size_t block) {
+                     const std::size_t                          first {block * right_reflection_rows};
+                     const std::size_t                          taken {std::min(right_reflection_rows, count - first)};
+                     std::array<double, right_reflection_rows> dots {};
+                     row_dots(rows + (first * ld), ld, taken, y.data(), width, dots.data());
+                     for (std::size_t r {0}; r < taken; ++r) {
+                       double* const row   {rows + ((first + r) * ld)};
+                       const double  scale {tau * dots[r]};
+                       for (std::size_t j {0}; j < width; ++j) {
+                         row[j] -= scale * y[j];
+                       }
+                     }
+                   });
+    }
+
     /*!
      * \brief Reduces the `rows × n` row-major \p b (`rows ≥ n`) to real upper-bidiagonal form, `B = U_b D V_bᴴ` with
      *        `D` real and `n × n`, by Householder reflections alternately from the left and the right (Golub–Kahan,
@@ -593,14 +641,8 @@ namespace numerical {
         }
         if (y.size() > 1 && scaled_norm(y.data() + 1, y.size() - 1) > 0.0) {
           const auto [beta, tau] {larfg_in_place(y)};
-          parallel_for(rows - k - 1, 2 * y.size(), [&](std::size_t r) { // row ← row (I − τ y yᴴ); rows above k are zero there
-                         T*      row   {b.data() + ((k + 1 + r) * n) + k + 1};
-                         const T scale {tau * dot_product(row, y.data(), y.size())};
-                         for (std::size_t j {0}; j < y.size(); ++j) {
-                           row[j] -= scale * conj_of(y[j]);
-                         }
-                       });
-          b[(k * n) + k + 1] = beta; // row k is β e₁ past the diagonal: the rest is read no more
+          reflect_from_right(b.data() + ((k + 1) * n) + k + 1, n, rows - k - 1, y, tau); // rows above k are zero there
+          b[(k * n) + k + 1] = beta;                                                     // row k is β e₁ past the diagonal: the rest is read no more
           right[k]           = std::move(y);
           right_tau[k]       = tau;
         }
