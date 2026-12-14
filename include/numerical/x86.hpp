@@ -1934,6 +1934,58 @@ namespace numerical::detail {
     return {rr - ii, ri + ir};
   }
 
+  /*!
+   * \brief `Σ conj(x[i]) · y[i]` of complex `double`s by the sums of the portable vectors of 16 bytes
+   *        (`complex_dot_sums`' four lanes of one complex number each, products and sums apart, unfused), two of its
+   *        lanes to a register, their elements summed in its lanes' order: that function's bits, where the baseline
+   *        build gives the x86-64 units SSE2 vectors alone (a fifth of a complex QR of 140 × 43 on an AVX2 core).
+   */
+  NUMERICAL_TARGET("avx2,fma") inline std::complex<double> avx2_conjugate_dot(const std::complex<double>* x,
+                                                                              const std::complex<double>* y,
+                                                                              std::size_t                 count) noexcept
+  {
+    constexpr std::size_t           block {8};                                  // parts of the portable lanes' one step: four complex numbers
+    const auto* const               a     {reinterpret_cast<const double*>(x)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is an array of its two parts
+    const auto* const               b     {reinterpret_cast<const double*>(y)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): as above
+    const std::size_t               parts {2 * count};
+    std::array<ymm_register, 2>     same  {};                                   // lanes 0 and 1, then 2 and 3
+    std::array<ymm_register, 2>     cross {};
+    const std::size_t               done  {parts - (parts % block)};
+    for (std::size_t i {0}; i < done; i += block) {
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t r {0}; r < 2; ++r) {
+        const __m256d av {_mm256_loadu_pd(a + i + (4 * r))};
+        const __m256d bv {_mm256_loadu_pd(b + i + (4 * r))};
+        same[r].v  = _mm256_add_pd(same[r].v, _mm256_mul_pd(av, bv));
+        cross[r].v = _mm256_add_pd(cross[r].v, _mm256_mul_pd(av, _mm256_permute_pd(bv, 0x5))); // each pair's parts swapped
+      }
+    }
+    double rr {0.0};
+    double ii {0.0};
+    double ri {0.0};
+    double ir {0.0};
+    for (std::size_t r {0}; r < 2; ++r) { // the lanes in order: each register's low half, then its high half
+      alignas(32) std::array<double, 4> s {};
+      alignas(32) std::array<double, 4> c {};
+      _mm256_storeu_pd(s.data(), same[r].v);
+      _mm256_storeu_pd(c.data(), cross[r].v);
+      for (std::size_t half {0}; half < 4; half += 2) {
+        rr += s[half];
+        ii += s[half + 1];
+        ri += c[half];
+        ir += c[half + 1];
+      }
+    }
+    for (std::size_t i {done}; i < parts; i += 2) {
+      rr += a[i] * b[i];
+      ii += a[i + 1] * b[i + 1];
+      ri += a[i] * b[i + 1];
+      ir += a[i + 1] * b[i];
+    }
+    _mm256_zeroupper(); // the upper halves cleared: code past the kernel may be SSE alone
+    return {rr + ii, ri - ir};
+  }
+
   //! \brief \ref avx2_complex_dot of `std::complex<float>`: four complex numbers a register.
   NUMERICAL_TARGET("avx2,fma") inline std::complex<float> avx2_complex_dot(const std::complex<float>* x,
                                                                            const std::complex<float>* y,

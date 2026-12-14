@@ -10,6 +10,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **The complex conjugate dot product takes AVX2 registers on x86-64**: `conjugate_dot_product` of complex double (the
+  QR's and pivoted QR's reflections, the Hermitian reduction's corrections) ran on the baseline build's SSE2 vectors;
+  on AVX2 and AVX-512 processors it now holds two of their lanes to a register, the same products and sums in the
+  same order, so the same bits (6000 dot products against the template, and complex QR and pivoted QR of 60
+  matrices hashed alike under GCC and clang). AVX2 core, one thread: complex QR of 140 × 43 393 → 376 µs, 593 × 64
+  2.63 → 2.54 ms, complex `eigvalsh` of order 64 318 → 306 µs.
 - **A real reflection from the right takes sixteen rows' products together**: the unblocked bidiagonalisation's right
   reflections took each row's product with the reflector alone; sixteen rows now take theirs together (`row_dots`,
   each the row's `dot_product` to the bit, the loads of the reflector shared), each row's update as before: the same
