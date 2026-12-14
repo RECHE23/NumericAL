@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.7 — 2026-12-14
+
 ### Changed
 
 - **The complex conjugate dot product takes AVX2 registers on x86-64**: `conjugate_dot_product` of complex double (the
