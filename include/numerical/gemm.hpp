@@ -896,15 +896,15 @@ namespace numerical::detail {
   }
 
   /*!
-   * \brief \ref conjugate_dot_product for `std::complex<double>`: on the x86-64 units of a baseline build (16-byte
-   *        native vectors) by `avx2_conjugate_dot`, the same sums two lanes to a register, so the same bits;
-   *        elsewhere the template.
+   * \brief \ref conjugate_dot_product for `std::complex<double>`: on the x86-64 units of a baseline GCC or clang
+   *        build (16-byte native vectors) by `avx2_conjugate_dot`, the same sums two lanes to a register, so the same
+   *        bits; elsewhere the template.
    */
   [[nodiscard]] inline std::complex<double> conjugate_dot_product(const std::complex<double>* x,
                                                                   const std::complex<double>* y,
                                                                   std::size_t                 count)
   {
-#ifdef NUMERICAL_X86_COMPILED
+#if defined(NUMERICAL_X86_COMPILED) && defined(__GNUC__) // MSVC's template sums one product at a time, not by these lanes
     if (native_vector_bytes == 16 && gemm_path_current() != gemm_path::portable) {
       return avx2_conjugate_dot(x, y, count);
     }
