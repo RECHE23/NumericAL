@@ -8,6 +8,19 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **The blocked bidiagonalisation takes several rows' products together and keeps its workspaces**: from order 128,
+  each step's products with the reflectors (the trailing rows' with the right one, the panel's earlier reflectors'
+  and moved vectors' with each new one) took one row at a time; real ones now take up to sixteen together
+  (`row_dots`, each the row's `dot_product` to the bit, the loads of the reflector shared). The step's six workspaces
+  are allocated once for the reduction, each written in full before it is read, where every step allocated and zeroed
+  them. The same bits: singular values and SVD of 24 random real and complex matrices of orders 128 to 327 hashed
+  alike on arm64 under clang, GCC 14 and the portable path, and on x86-64 under GCC 14, clang and the portable path.
+  One thread, measured in turn with the previous: M1 Pro, real `svdvals` of order 128 950 → 834 µs, 256 5.20 → 4.62
+  ms (the reduction of order 128 630 → 512 µs, Accelerate's `dgebrd` 467), complex 1.90 → 1.83 ms at 128; AVX2 core,
+  real 128 1.35 → 0.95 ms, 200 3.52 → 2.57 ms, 256 6.68 → 5.4 ms.
+
 ## 2026.12.7 — 2026-12-14
 
 ### Changed
