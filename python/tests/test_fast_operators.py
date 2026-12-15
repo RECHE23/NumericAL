@@ -348,8 +348,9 @@ class FunctionsInC(unittest.TestCase):
             for x in operands:
                 for y in operands:
                     with self.subTest(function=name, x=repr(x)[:40], y=repr(y)[:40]):
-                        want = self.outcome(lambda: python_function(x, y))
-                        self.assertEqual(self.outcome(lambda: ours(x, y)), want)
+                        with np.errstate(all="ignore"):  # the operands' zeros, on purpose
+                            want = self.outcome(lambda: python_function(x, y))
+                            self.assertEqual(self.outcome(lambda: ours(x, y)), want)
             t = numerical.asarray([1.0, 2.0])
             for args, keywords in (((t,), {}), ((t, t, t), {}), ((), {"x1": t, "x2": t}), ((t,), {"x2": t})):
                 with self.subTest(function=name, arguments=len(args), keywords=sorted(keywords)):

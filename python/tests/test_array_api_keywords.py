@@ -161,7 +161,8 @@ class AgainstNumPy(unittest.TestCase):
             for array, dtype, axis in ((single, np.float64, None), (double, np.float32, 1), (double, np.float32, None),
                                        (whole, np.float64, None), (single[:20], np.complex128, None)):
                 with self.subTest(name=name, dtype=dtype, axis=axis, of=array.dtype):
-                    want = getattr(np, name)(array, axis=axis, dtype=dtype)
+                    with np.errstate(over="ignore"):  # a product of a thousand draws overflows, as ours
+                        want = getattr(np, name)(array, axis=axis, dtype=dtype)
                     got = getattr(numerical, name)(array, axis=axis, dtype=dtype)
                     method = getattr(numerical.asarray(array), name)(axis=axis, dtype=dtype)
                     if axis is None:  # a number: its value in that dtype
@@ -180,7 +181,7 @@ class AgainstNumPy(unittest.TestCase):
             with self.subTest(dtype=dtype):
                 with np.errstate(all="ignore"):
                     expected = np.sign(z.astype(dtype))
-                got = numerical.sign(z.astype(dtype))
+                    got = numerical.sign(z.astype(dtype))
                 self.same(np.asarray(got).real, expected.real)
                 self.same(np.asarray(got).imag, expected.imag)
         self.same(np.asarray(numerical.sign(numerical.asarray(z))), want)

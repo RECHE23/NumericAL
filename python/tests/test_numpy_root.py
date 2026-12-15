@@ -94,10 +94,11 @@ class NumpyRoot(unittest.TestCase):
         self.same(numerical.negative(x), np.negative(x))
         self.same(numerical.positive(x), np.positive(x))
         self.same(numerical.square(x), np.square(x))
-        self.same(numerical.divide(x, y), np.divide(x, y))
-        self.same(numerical.true_divide(2.0, y), np.true_divide(2.0, y))
-        self.same(numerical.divide(x, 2.0), np.divide(x, 2.0))
-        self.same(numerical.divide(x.tolist(), y.tolist()), np.divide(x, y))
+        with np.errstate(divide="ignore", invalid="ignore"):  # y's zeros and NaN, on purpose
+            self.same(numerical.divide(x, y), np.divide(x, y))
+            self.same(numerical.true_divide(2.0, y), np.true_divide(2.0, y))
+            self.same(numerical.divide(x, 2.0), np.divide(x, 2.0))
+            self.same(numerical.divide(x.tolist(), y.tolist()), np.divide(x, y))
         zeros = (x == 0) & (y == 0)  # their signs as IEEE 754-2019 orders them; NumPy's are its platform's (x86: y's)
         for function, expected, negative_zero in ((numerical.maximum, np.maximum, np.signbit(x) & np.signbit(y)),
                                                   (numerical.minimum, np.minimum, np.signbit(x) | np.signbit(y))):

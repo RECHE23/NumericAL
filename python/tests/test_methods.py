@@ -17,6 +17,13 @@ except ImportError:
 DTYPES = ("float64", "complex128", "float32", "complex64", "bool")
 
 
+def complex_of(real, imaginary):
+    """The complex array of these parts, each kept: `real + 1j * imaginary` would multiply an infinity by 0 (NaN)."""
+    z = np.empty(np.shape(real), np.complex128)
+    z.real, z.imag = real, imaginary
+    return z
+
+
 @unittest.skipIf(np is None, "NumPy not installed")
 class Methods(unittest.TestCase):
     def setUp(self):
@@ -42,7 +49,7 @@ class Methods(unittest.TestCase):
         for dtype, shape in itertools.product(DTYPES, [(), (0,), (7,), (2, 3, 4)]):
             x = self.array(shape, dtype)
             if shape == (7,) and dtype != "bool":
-                x = (special + (1j * special[::-1] if dtype.startswith("complex") else 0)).astype(dtype)
+                x = (complex_of(special, special[::-1]) if dtype.startswith("complex") else special).astype(dtype)
             t = numerical.asarray(x, dtype)
             with self.subTest(dtype=dtype, shape=shape):
                 for protocol in range(pickle.HIGHEST_PROTOCOL + 1):

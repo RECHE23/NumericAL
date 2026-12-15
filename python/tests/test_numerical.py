@@ -260,7 +260,8 @@ class HighRanks(unittest.TestCase):
         z = np.array([complex(r, i) for r in values for i in values] + list(drawn[:, 0] + 1j * drawn[:, 1]))
         glibc = platform.libc_ver()[0] == "glibc"
         for dtype in (np.complex128, np.complex64):
-            a = z.astype(dtype)
+            with np.errstate(over="ignore"):  # 1e308 overflows to infinity in complex64, on purpose
+                a = z.astype(dtype)
             eps = np.finfo(dtype).eps
             for name in ("exp", "log", "sin", "cos", "tan", "tanh", "sinh", "cosh", "arcsin", "arccos", "arctan", "arcsinh",
                          "arccosh", "arctanh", "log2", "log10", "exp2", "expm1"):

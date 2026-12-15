@@ -44,8 +44,10 @@ class WithoutNumPy(unittest.TestCase):
         self.assertEqual(numerical.std(numerical.asarray([0.0, 2.0], "float32"), keepdims=True).tolist(), [1.0])
         self.assertEqual(numerical.ptp(numerical.asarray([INT64_MIN, INT64_MAX], "int64")), -1)
         self.assertTrue(math.isnan(numerical.corrcoef([1.0, 1.0])))
-        self.assertTrue(math.isnan(numerical.nanquantile([], [0.5, 0.9])))
-        self.assertEqual(numerical.nanpercentile(numerical.zeros((0, 2)), 50, axis=0, keepdims=True).shape, (1, 2))
+        with self.assertWarns(RuntimeWarning):  # NumPy's "Mean of empty slice"
+            self.assertTrue(math.isnan(numerical.nanquantile([], [0.5, 0.9])))
+        with self.assertWarns(RuntimeWarning):  # NumPy's "Mean of empty slice"
+            self.assertEqual(numerical.nanpercentile(numerical.zeros((0, 2)), 50, axis=0, keepdims=True).shape, (1, 2))
         self.assertEqual(numerical.setdiff1d(numerical.asarray([INT64_MIN, INT64_MIN + 1, 5], "int64"), 1.5).tolist(),
                          [INT64_MIN, INT64_MIN + 1, 5])
         self.assertEqual(numerical.polymul([0, 2, 4], [0, 3, 0, -3]).tolist(), [6, 12, -6, -12])

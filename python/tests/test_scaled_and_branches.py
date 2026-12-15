@@ -77,7 +77,8 @@ class ScaledAndBranches(unittest.TestCase):
             a = rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if rng.random() < 0.4 else 0)
             spread = float(rng.choice([75, 150]))
             a = (10.0 ** rng.uniform(-spread, spread, n))[:, None] * a * (10.0 ** rng.uniform(-spread, spread, n))[None, :]
-            want = complex(np.linalg.det(a))
+            with np.errstate(over="ignore"):  # past the doubles midway, on purpose
+                want = complex(np.linalg.det(a))
             got = complex(numerical.linalg.det(a))
             if want != 0 and np.isfinite(want):
                 self.assertLessEqual(abs(got - want), 1e-10 * abs(want))

@@ -189,9 +189,11 @@ class IllConditioned(unittest.TestCase):
         a = np.diag([1e300, 1e-300])
         for structure in ("gen", "diagonal", "upper triangular", "pos", "sym", "tridiagonal", "banded"):
             with self.subTest(structure=structure):
-                got = self.warned(numerical.solve, a, np.ones(2), assume_a=structure)
-                self.assertEqual(len(got), 1)
-                np.testing.assert_allclose(np.asarray(numerical.solve(a, np.ones(2), assume_a=structure)), [1e-300, 1e300])
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    x = numerical.solve(a, np.ones(2), assume_a=structure)
+                self.assertEqual([w.category.__name__ for w in caught], ["LinAlgWarning"])
+                np.testing.assert_allclose(np.asarray(x), [1e-300, 1e300])
 
     def test_large_orders(self):
         """From order 2000 a well-conditioned system goes in mixed precision, its estimate from the float32 factors (no

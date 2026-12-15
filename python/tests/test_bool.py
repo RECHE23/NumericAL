@@ -18,6 +18,13 @@ COMPARISONS = [operator.lt, operator.le, operator.eq, operator.ne, operator.gt, 
 SPECIAL = [0.0, -0.0, 1.0, -1.0, np.nan if np else 0.0, np.inf if np else 0.0, -np.inf if np else 0.0]
 
 
+def complex_of(real, imaginary):
+    """The complex array of these parts, each kept: `real + 1j * imaginary` would multiply an infinity by 0 (NaN)."""
+    z = np.empty(np.shape(real), np.complex128)
+    z.real, z.imag = real, imaginary
+    return z
+
+
 @unittest.skipIf(np is None, "NumPy not installed")
 class Comparisons(unittest.TestCase):
     def setUp(self):
@@ -66,7 +73,7 @@ class Comparisons(unittest.TestCase):
                 self.check(compare(t, numerical.asarray(x.astype(np.float64))), compare(x.astype(np.float64), x))
 
     def test_complex_tensors_compare_for_equality_only(self):
-        x = self.values((2, 3)) + 1j * self.values((2, 3))
+        x = complex_of(self.values((2, 3)), self.values((2, 3)))
         y = x.copy()
         y[0, 0] = 5.0
         a, b = numerical.asarray(x), numerical.asarray(y)
@@ -262,7 +269,7 @@ class Reductions(unittest.TestCase):
 class Conversions(unittest.TestCase):
     def test_astype_converts_as_numpy(self):
         values = np.array([0.0, -0.0, 1.5, np.nan, np.inf, -2.0])
-        for source, dtype in itertools.product((values, values.astype(np.float32), values + 1j * values[::-1]),
+        for source, dtype in itertools.product((values, values.astype(np.float32), complex_of(values, values[::-1])),
                                                ("bool", "float64", "complex128", "float32", "complex64")):
             if np.iscomplexobj(source) and dtype in ("float64", "float32"):
                 with self.subTest(source=str(source.dtype), dtype=dtype), self.assertRaises(numerical.error):
@@ -386,7 +393,8 @@ class KeptOutOfTheArithmetic(unittest.TestCase):
         f32 = np.array([1.5, np.inf, -2.0], np.float32)
         for other in (2.5, 3, 1j, np.array([1.0, -0.0, np.nan]), f32):
             for op in (operator.add, operator.mul, operator.truediv):
-                expected = op(x, other)
+                with np.errstate(all="ignore"):  # NaN and infinities on purpose
+                    expected = op(x, other)
                 with self.subTest(other=other, op=op.__name__):
                     got = op(mask, other)
                     # NumPy's integer (int64, or int32 under a 32-bit CPython or NumPy 1 on Windows) is int64 here
