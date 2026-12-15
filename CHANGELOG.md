@@ -21,6 +21,15 @@ A change that can break code is listed under **Breaking** and held for a month's
   ms (the reduction of order 128 630 → 512 µs, Accelerate's `dgebrd` 467), complex 1.90 → 1.83 ms at 128; AVX2 core,
   real 128 1.35 → 0.95 ms, 200 3.52 → 2.57 ms, 256 6.68 → 5.4 ms.
 
+### Fixed
+
+- **2026.12.7's part-by-part scaling of complex matrices did not keep every bit under libc++**: libc++ (the macOS
+  wheels, clang) divided by the scale made complex through the product of each part with its zero imaginary part,
+  which turns a negative zero part positive; dividing each part keeps its sign, as libstdc++'s division already did.
+  So under libc++, complex `eigvalsh`, `svdvals` and `svd` may differ from 2026.12.6 in the sign of a zero; every
+  other bit is as before (12 kinds of matrices, scaled to 2^±1000, graded, rank-deficient, subnormal, of orders 1
+  to 200, hashed against 2026.12.6 under clang, GCC 14 and the portable path on arm64, GCC and clang on x86-64).
+
 ## 2026.12.7 — 2026-12-14
 
 ### Changed
