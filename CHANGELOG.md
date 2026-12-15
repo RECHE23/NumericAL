@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.8 — 2026-12-15
+
 ### Changed
 
 - **The blocked bidiagonalisation takes several rows' products together and keeps its workspaces**: from order 128,
