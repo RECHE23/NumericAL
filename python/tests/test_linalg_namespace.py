@@ -80,6 +80,33 @@ class WithoutNumPy(unittest.TestCase):
             self.assertIs(type(result), tuple)
         self.assertFalse(hasattr(numerical, "EigResult"))  # no name joins the root that NumPy's has not
 
+    def test_tensor_operands(self):
+        """One or two Tensors of one dtype go straight to the native solver: the answer of the same operands as lists,
+        int64 still read as float64, two dtypes still promoted, and a failure still a LinAlgError."""
+        a, b = [[4.0, 1.0], [2.0, 3.0]], [[1.0], [2.0]]
+        calls = [(numerical.inv, (a,)), (numerical.det, (a,)), (numerical.expm, (a,)), (numerical.solve, (a, b)),
+                 (numerical.solve_triangular, (a, b)), (numerical.eigvals, (a,))]
+        for call, operands in calls:
+            for dtype in ("float64", "complex128"):  # lists read as these dtypes
+                tensors = [numerical.asarray(operand, dtype) for operand in operands]
+                plain, listed = call(*tensors), call(*[tensor.tolist() for tensor in tensors])
+                self.assertEqual((plain.dtype, plain.tolist()), (listed.dtype, listed.tolist()), (call, dtype))
+            for dtype, kept in (("float32", ("float32", "complex64")), ("complex64", ("complex64",))):
+                self.assertIn(call(*[numerical.asarray(operand, dtype) for operand in operands]).dtype, kept, call)
+            integers = [numerical.asarray([[4, 1], [2, 3]], "int64")] + [numerical.asarray(b, "int64")][:len(operands) - 1]
+            widened = call(*integers)
+            self.assertEqual((widened.dtype, widened.tolist()), (call(*operands).dtype, call(*operands).tolist()), call)
+        mixed = numerical.solve(numerical.asarray(a, "float32"), numerical.asarray(b, "complex64"))
+        self.assertEqual(mixed.dtype, "complex64")
+        mixed = numerical.solve(numerical.asarray(a, "float32"), numerical.asarray(b, "float64"))
+        self.assertEqual(mixed.dtype, "float64")
+        singular = numerical.asarray([[1.0, 2.0], [2.0, 4.0]])
+        for call, operands in ((numerical.inv, (singular,)), (numerical.solve, (singular, numerical.asarray(b)))):
+            with self.assertRaises(numerical.LinAlgError):
+                call(*operands)
+        with self.assertRaises(numerical.LinAlgError):
+            numerical.expm(numerical.asarray([[float("nan")]]))
+
 
 @unittest.skipIf(np is None, "NumPy is not installed")
 class AgainstNumPy(unittest.TestCase):

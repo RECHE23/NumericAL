@@ -8,6 +8,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **One or two Tensors of one dtype reach the linear-algebra solvers without the operand steps**: `inv`, `det`,
+  `solve`, `solve_triangular`, `expm`, `eigvals`, `lstsq` and the other functions on Tensors read, widened and
+  promoted their operands in Python on every call, when Tensors of one float or complex dtype need none of it. They
+  now go straight to the solver; int64 operands, two dtypes and array-likes take the steps as before. The same
+  results. M1 Pro, 3×3 operands: `inv` 1.46 → 0.96 µs, `solve` 1.67 → 0.96, `solve_triangular` 1.62 → 0.87,
+  `expm` of a 1×1 Tensor 1.17 → 0.62 (SciPy's 0.71).
+
 ## 2026.12.9 — 2026-12-16
 
 ### Added

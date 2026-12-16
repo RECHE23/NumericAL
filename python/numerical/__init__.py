@@ -336,6 +336,19 @@ def _linalg(native, arrays=None, integers=False):
     @_functools.wraps(native)
     def call(*args):
         count = len(args) if arrays is None else arrays
+        if count == 1:
+            plain = args and type(args[0]) is Tensor and (integers or args[0].dtype != "int64")
+        elif count == 2:
+            first, second = args[0], args[1]
+            plain = (type(first) is Tensor and type(second) is Tensor and (dtype := first.dtype) == second.dtype
+                     and (integers or dtype != "int64"))
+        else:
+            plain = False
+        if plain:  # Tensor operands of one dtype: nothing to read, widen or promote below
+            try:
+                return native(*args)
+            except error as caught:
+                raise LinAlgError(*caught.args) from None
         operands = [arg if isinstance(arg, (Tensor, str)) else _read(arg) for arg in args[:count]]
         if not integers:  # integers in float64, as numpy.linalg and scipy.linalg compute on them
             operands = [asarray(operand, "float64") if isinstance(operand, Tensor) and operand.dtype == "int64"
