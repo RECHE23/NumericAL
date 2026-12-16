@@ -1,7 +1,8 @@
 """numerical.linalg against numpy.linalg: the same names, the root's functions, and cross and outer as
 numpy.linalg's (3-vectors along one axis, vectors) where the root's take numpy.cross's and numpy.outer's arguments,
-every bit of the products as NumPy's (zeros' signs, infinities). Deterministic; the NumPy comparisons skipped
-without NumPy."""
+every bit of the products as NumPy's (zeros' signs, infinities), and the decompositions' results named as NumPy 2's
+(and the unique results'), which pickle. Deterministic; the NumPy comparisons skipped without NumPy."""
+import pickle
 import unittest
 import warnings
 
@@ -43,11 +44,58 @@ class WithoutNumPy(unittest.TestCase):
             with self.assertRaises(error):
                 call()
 
+    def test_named_results(self):
+        symmetric = [[2.0, 1.0], [1.0, 3.0]]
+        general = [[1.0, 2.0], [3.0, 4.0]]
+        named = [
+            (numerical.slogdet(general), "SlogdetResult", ("sign", "logabsdet")),
+            (numerical.eig(general), "EigResult", ("eigenvalues", "eigenvectors")),
+            (numerical.eig(general, numerical.eye(2)), "EigResult", ("eigenvalues", "eigenvectors")),
+            (numerical.eigh(symmetric), "EighResult", ("eigenvalues", "eigenvectors")),
+            (numerical.eigh(symmetric, b=numerical.eye(2)), "EighResult", ("eigenvalues", "eigenvectors")),
+            (numerical.eigh(symmetric, b=numerical.eye(2), type=2), "EighResult", ("eigenvalues", "eigenvectors")),
+            (numerical.eigh(symmetric, subset_by_index=[0, 0]), "EighResult", ("eigenvalues", "eigenvectors")),
+            (numerical.svd(general), "SVDResult", ("U", "S", "Vh")),
+            (numerical.svd(symmetric, hermitian=True), "SVDResult", ("U", "S", "Vh")),
+            (numerical.qr(general), "QRResult", ("Q", "R")),
+            (numerical.qr(general, mode="complete"), "QRResult", ("Q", "R")),
+            (numerical.unique_counts([2.0, 1.0, 2.0]), "UniqueCountsResult", ("values", "counts")),
+            (numerical.unique_inverse([2.0, 1.0, 2.0]), "UniqueInverseResult", ("values", "inverse_indices")),
+            (numerical.unique_all([2.0, 1.0, 2.0]), "UniqueAllResult", ("values", "indices", "inverse_indices",
+                                                                           "counts")),
+        ]
+        for result, name, fields in named:
+            self.assertIsInstance(result, tuple)
+            self.assertEqual((type(result).__name__, result._fields), (name, fields))
+            self.assertTrue(repr(result).startswith(name + "("), repr(result))
+            for field, part in zip(fields, result):
+                self.assertIs(getattr(result, field), part)
+            again = pickle.loads(pickle.dumps(result))
+            self.assertIs(type(again), type(result))
+            self.assertEqual([part.tolist() for part in again], [part.tolist() for part in result], name)
+        self.assertEqual(numerical.slogdet(general).logabsdet.tolist(), numerical.slogdet(general)[1].tolist())
+        # SciPy's other shapes keep a plain tuple: no NumPy name fits them
+        for result in (numerical.eig(general, left=True), numerical.eig(general, left=True, right=False),
+                       numerical.qr(general, pivoting=True), numerical.qr(general, mode="r", pivoting=True)):
+            self.assertIs(type(result), tuple)
+        self.assertFalse(hasattr(numerical, "EigResult"))  # no name joins the root that NumPy's has not
+
 
 @unittest.skipIf(np is None, "NumPy is not installed")
 class AgainstNumPy(unittest.TestCase):
     def test_names(self):
         self.assertEqual(sorted(numerical.linalg.__all__), sorted(np.linalg.__all__))
+
+    def test_named_results_as_numpys(self):
+        general = np.array([[1.0, 2.0], [3.0, 4.0]])
+        symmetric = general + general.T
+        for name, a in (("slogdet", general), ("eig", general), ("eigh", symmetric), ("svd", general),
+                        ("qr", general)):
+            want, got = getattr(np.linalg, name)(a), getattr(numerical.linalg, name)(numerical.asarray(a))
+            self.assertEqual((type(got).__name__, got._fields), (type(want).__name__, want._fields), name)
+        for name in ("unique_counts", "unique_inverse", "unique_all"):
+            want, got = getattr(np, name)(general), getattr(numerical, name)(numerical.asarray(general))
+            self.assertEqual((type(got).__name__, got._fields), (type(want).__name__, want._fields), name)
 
     def test_cross_and_outer_bits(self):
         rng = np.random.default_rng(4)

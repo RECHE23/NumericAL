@@ -1285,7 +1285,7 @@ def slogdet(a, /):
         a: The square matrix, or a stack of them (``(..., n, n)``): a Tensor or an array-like, real or complex.
 
     Returns:
-        tuple: ``(sign, logabsdet)``. For a real matrix `sign` is 1.0, -1.0 or 0.0 (a singular matrix, whose
+        tuple: ``(sign, logabsdet)``, named as NumPy's ``SlogdetResult``. For a real matrix `sign` is 1.0, -1.0 or 0.0 (a singular matrix, whose
         `logabsdet` is ``-inf``); for a complex one, a complex number of modulus 1. For a stack, two Tensors of the
         stack's leading shape.
 
@@ -1295,11 +1295,11 @@ def slogdet(a, /):
     Examples:
         >>> import numerical
         >>> numerical.slogdet([[-1.0, 0.0], [0.0, 1.0]])
-        (numerical.Tensor(-1.0, dtype=float64), numerical.Tensor(0.0, dtype=float64))
-        >>> numerical.slogdet([[0.0, 0.0], [0.0, 4.0]])
-        (numerical.Tensor(0.0, dtype=float64), numerical.Tensor(-inf, dtype=float64))
+        SlogdetResult(sign=numerical.Tensor(-1.0, dtype=float64), logabsdet=numerical.Tensor(0.0, dtype=float64))
+        >>> numerical.slogdet([[0.0, 0.0], [0.0, 4.0]]).logabsdet
+        numerical.Tensor(-inf, dtype=float64)
     """
-    return _borrowed("slogdet", _slogdet, a)
+    return _SlogdetResult(*_borrowed("slogdet", _slogdet, a))
 
 
 def inverse(a, /, *, overwrite_a=False, check_finite=True):
@@ -2064,8 +2064,9 @@ def eigh(a, UPLO="L", *, b=None, method="divide_and_conquer", subset_by_index=No
             divide and conquer, or the subset's bisection where one is asked.
 
     Returns:
-        tuple | Tensor: ``(w, v)``: `w` the eigenvalues, real, of `a`'s precision; `v` the eigenvectors as columns, of
-        `a`'s dtype (float64 for integers or bools). `w` alone with `eigvals_only`.
+        tuple | Tensor: ``(w, v)``, named as NumPy's ``EighResult`` (``eigenvalues``, ``eigenvectors``): `w` the
+        eigenvalues, real, of `a`'s precision; `v` the eigenvectors as columns, of `a`'s dtype (float64 for integers or
+        bools). `w` alone with `eigvals_only`.
 
     Raises:
         LinAlgError: if `a` is not square, holds an infinite or NaN entry, `b` is not positive definite or not of
@@ -2094,17 +2095,17 @@ def eigh(a, UPLO="L", *, b=None, method="divide_and_conquer", subset_by_index=No
         c, factor = _pencil_of_type(a, b, upper)
         found = eigh(c, method=method, subset_by_index=subset_by_index, subset_by_value=subset_by_value,
                      eigvals_only=eigvals_only)
-        return found if eigvals_only else (found[0], _pencil_vectors(factor, found[1], type))
+        return found if eigvals_only else _EighResult(found[0], _pencil_vectors(factor, found[1], type))
     subset = _subset("eigh", a, subset_by_index, subset_by_value)
     if subset is not None:
         pairs = (_eigh_pencil_subset(a, b, *subset, not eigvals_only, upper) if b is not None
                  else _eigh_subset(a, *subset, not eigvals_only, upper))
-        return pairs[0] if eigvals_only else pairs
+        return pairs[0] if eigvals_only else _EighResult(*pairs)
     if eigvals_only:
         return _eigvalsh_pencil(a, b, upper) if b is not None else _eigvalsh(a, upper)
     if b is not None:
-        return _eigh_pencil(a, b, method, upper)
-    return _eigh(a, method, upper)
+        return _EighResult(*_eigh_pencil(a, b, method, upper))
+    return _EighResult(*_eigh(a, method, upper))
 
 
 def _pencil_of_type(a, b, upper):
@@ -2237,8 +2238,9 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False,
             without `b`).
 
     Returns:
-        tuple | Tensor: ``(w, v)`` by default: `w` the eigenvalues, `v` the eigenvectors as columns, both complex. With
-        SciPy's arguments, ``w``, ``(w, vl)``, ``(w, vr)`` or ``(w, vl, vr)``.
+        tuple | Tensor: ``(w, v)`` by default, named as NumPy's ``EigResult`` (``eigenvalues``, ``eigenvectors``): `w`
+        the eigenvalues, `v` the eigenvectors as columns, both complex. With SciPy's arguments, ``w``, ``(w, vl)``,
+        ``(w, vr)`` (named as ``(w, v)``) or ``(w, vl, vr)``.
 
     Raises:
         LinAlgError: if `a` is not square (or a stack of square matrices) or holds an infinite or NaN entry.
@@ -2254,7 +2256,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False,
     """
     del overwrite_a, overwrite_b, check_finite
     if b is None and not left and right and not homogeneous_eigvals:
-        return _eig(a)
+        return _EigResult(*_eig(a))
     a = _operand(a)
     if b is None:
         if left:
@@ -2277,7 +2279,7 @@ def eig(a, b=None, left=False, right=True, overwrite_a=False, overwrite_b=False,
         return w
     if left:
         return (w, vl, vr) if right else (w, vl)
-    return w, vr
+    return _EigResult(w, vr)
 
 
 def eigvals(a, b=None, overwrite_a=False, check_finite=True, homogeneous_eigvals=False):
@@ -2859,8 +2861,8 @@ def svd(a, full_matrices=True, compute_uv=True, hermitian=False, *, method="divi
             replaces `method`.
 
     Returns:
-        tuple | Tensor: ``(U, S, Vh)``: `S` real, of `a`'s precision, `U` and `Vh` of `a`'s dtype (float64 for
-        integers or bools). `S` alone with ``compute_uv=False``.
+        tuple | Tensor: ``(U, S, Vh)``, named as NumPy's ``SVDResult``: `S` real, of `a`'s precision, `U` and `Vh` of
+        `a`'s dtype (float64 for integers or bools). `S` alone with ``compute_uv=False``.
 
     Raises:
         LinAlgError: if `a` is not a matrix (or a stack of them) or holds an infinite or NaN entry.
@@ -2890,10 +2892,10 @@ def svd(a, full_matrices=True, compute_uv=True, hermitian=False, *, method="divi
         raise ValueError(f"svd: method {method!r} is none of {_SVD_METHODS}")
     if hermitian:
         answer = _svd_hermitian(a)
-        return answer if compute_uv else answer[1]
+        return _SVDResult(*answer) if compute_uv else answer[1]
     if not compute_uv:
         return _singular_values(a)
-    return _svd(a, method, bool(full_matrices))
+    return _SVDResult(*_svd(a, method, bool(full_matrices)))
 
 
 def ldl(A, lower=True, hermitian=True, overwrite_a=False, check_finite=True):
@@ -2944,8 +2946,8 @@ def qr(a, mode="reduced", *, pivoting=False, overwrite_a=False, lwork=None, chec
         check_finite: Accepted for SciPy's signature; ignored (an infinite or NaN entry always raises).
 
     Returns:
-        tuple | Tensor: ``(Q, R)``, or `R` alone for ``"r"``. With `pivoting`, ``(Q, R, P)``, or ``(R, P)`` for
-        ``"r"``, `P` a tuple of the columns' origins (SciPy's an integer array).
+        tuple | Tensor: ``(Q, R)``, named as NumPy's ``QRResult``, or `R` alone for ``"r"``. With `pivoting`,
+        ``(Q, R, P)``, or ``(R, P)`` for ``"r"``, `P` a tuple of the columns' origins (SciPy's an integer array).
 
     Raises:
         LinAlgError: if `a` is not a matrix (or a stack of them) or holds an infinite or NaN entry.
@@ -2970,7 +2972,7 @@ def qr(a, mode="reduced", *, pivoting=False, overwrite_a=False, lwork=None, chec
         return (r, tuple(p)) if mode == "r" else (q, r, tuple(p))
     if mode == "r":
         return _borrowed("qr_r", _qr_r, a)
-    return _borrowed("qr", _qr, a, mode)
+    return _QRResult(*_borrowed("qr", _qr, a, mode))
 
 
 def _tensor(x):
@@ -9248,9 +9250,22 @@ def unique(ar, return_index=False, return_inverse=False, return_counts=False, ax
     return result[0] if len(result) == 1 else result
 
 
-_UniqueAllResult = _collections.namedtuple("UniqueAllResult", ["values", "indices", "inverse_indices", "counts"])
-_UniqueCountsResult = _collections.namedtuple("UniqueCountsResult", ["values", "counts"])
-_UniqueInverseResult = _collections.namedtuple("UniqueInverseResult", ["values", "inverse_indices"])
+def _named_result(name, fields):
+    """A named tuple of NumPy's `name` and `fields`, found by pickle as ``numerical._<name>``, where it is bound: no
+    name joins the root that NumPy's has not."""
+    result = _collections.namedtuple(name, fields)
+    result.__qualname__ = "_" + name
+    return result
+
+
+_UniqueAllResult = _named_result("UniqueAllResult", ["values", "indices", "inverse_indices", "counts"])
+_UniqueCountsResult = _named_result("UniqueCountsResult", ["values", "counts"])
+_UniqueInverseResult = _named_result("UniqueInverseResult", ["values", "inverse_indices"])
+_EigResult = _named_result("EigResult", ["eigenvalues", "eigenvectors"])
+_EighResult = _named_result("EighResult", ["eigenvalues", "eigenvectors"])
+_QRResult = _named_result("QRResult", ["Q", "R"])
+_SlogdetResult = _named_result("SlogdetResult", ["sign", "logabsdet"])
+_SVDResult = _named_result("SVDResult", ["U", "S", "Vh"])
 
 
 def unique_values(x):

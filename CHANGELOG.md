@@ -8,6 +8,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **The decompositions' results are named as NumPy 2's, and the unique results pickle**: `eig`, `eigh`, `svd`, `qr`
+  and `slogdet` gave plain tuples where `numpy.linalg`'s (and the array API's) are named (`EigResult`, `EighResult`,
+  `SVDResult`, `QRResult`, `SlogdetResult`), so `numerical.linalg.eigh(a).eigenvalues` raised `AttributeError`; they
+  are now those named tuples, unpacked as before. SciPy's other shapes (`eig` with `left`, `qr` with `pivoting`) stay
+  plain tuples. `unique_counts`, `unique_inverse` and `unique_all`'s named tuples raised `PicklingError`; theirs and
+  the new ones pickle, and no name joins the root that NumPy's has not.
+
 ## 2026.12.8 — 2026-12-15
 
 ### Changed
