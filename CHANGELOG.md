@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.9 — 2026-12-16
+
 ### Added
 
 - **`poly`**, as `numpy.poly`: the monic polynomial of given roots, or a square matrix's characteristic polynomial
