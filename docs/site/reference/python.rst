@@ -320,6 +320,7 @@ Reductions, scans and sorting
 .. autofunction:: numerical.polymul
 .. autofunction:: numerical.polydiv
 .. autofunction:: numerical.roots
+.. autofunction:: numerical.poly
 .. autofunction:: numerical.hamming
 .. autofunction:: numerical.hanning
 .. autofunction:: numerical.blackman

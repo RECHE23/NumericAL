@@ -8,6 +8,13 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Added
+
+- **`poly`**, as `numpy.poly`: the monic polynomial of given roots, or a square matrix's characteristic polynomial
+  (its `eigvals`), by NumPy's steps (`convolve` with `[1, -root]` in turn): NumPy's bits for real roots, the last bits
+  of `correlate` for complex ones; real where the roots come in conjugate pairs, float32 and complex64 kept.
+  `numpy.poly` of a Tensor is not handed to NumericAL, as `numpy.roots`; `numerical.poly(t)` is its call.
+
 ### Fixed
 
 - **The decompositions' results are named as NumPy 2's, and the unique results pickle**: `eig`, `eigh`, `svd`, `qr`

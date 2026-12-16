@@ -1,6 +1,6 @@
 """Indexing by int64 Tensors and take (every mode, empty axes and results), the reductions composed in Python kept in
 their dtype (var and std of float32, ptp of int64 wrapping, corrcoef of a constant), nanquantile of nothing,
-setdiff1d across dtypes, polymul's leading zeros, roots' real answers and correlate of bools, against NumPy's
+setdiff1d across dtypes, polymul's leading zeros, roots' real answers, poly and correlate of bools, against NumPy's
 answers: to the bit, a full reduction's number equal to NumPy's scalar; with NumPy's errors. Deterministic; the
 comparisons skipped without NumPy."""
 import math
@@ -55,6 +55,16 @@ class WithoutNumPy(unittest.TestCase):
         self.assertEqual(numerical.roots([1.0, -3.0, 2.0]).dtype, "float64")
         self.assertEqual(numerical.roots([1.0, 0.0, 1.0]).dtype, "complex128")
         self.assertEqual(numerical.roots([5.0, 0.0]).tolist(), [0.0])
+        self.assertEqual(numerical.poly([1.0, 2.0]).tolist(), [1.0, -3.0, 2.0])
+        self.assertEqual(numerical.poly([1, 2]).dtype, "float64")
+        self.assertEqual(numerical.poly([1j, -1j]).tolist(), [1.0, 0.0, 1.0])
+        self.assertEqual(numerical.poly([1j, 1j]).tolist(), [1, -2j, -1])  # no conjugate pairs: complex
+        self.assertEqual(numerical.poly(numerical.asarray([0.5], "float32")).dtype, "float32")
+        self.assertEqual(numerical.poly([[2.0, 0.0], [0.0, 3.0]]).tolist(), [1.0, -5.0, 6.0])
+        self.assertEqual(numerical.poly([]), 1.0)
+        for wrong in ([[1.0, 2.0]], numerical.zeros((0, 0)), numerical.zeros((2, 2, 2))):
+            with self.assertRaises(ValueError):
+                numerical.poly(wrong)
 
     def test_errors(self):
         t = numerical.asarray([1.0, 2.0])
@@ -204,6 +214,22 @@ class AgainstNumPy(unittest.TestCase):
             self.assertSame(lambda: numerical.polymul(a1, a2), lambda: np.polymul(a1, a2), f"polymul {a1} {a2}")
         for p in ([1, -3, 2], [1.0, 0.0, 1.0], [5], [5, 0], [0, 0], [1, -3, 2, 0, 0], [2j, 1], [1, 0, -1]):
             self.assertSame(lambda: numerical.roots(p).dtype.__str__(), lambda: str(np.roots(p).dtype), f"roots {p}")
+        rng = np.random.default_rng(11)
+        for count in range(5):  # real roots, of every dtype NumPy keeps: its bits
+            for roots in (rng.standard_normal(count), rng.standard_normal(count).astype(np.float32),
+                          rng.integers(-4, 4, count), rng.random(count) < 0.5):
+                self.assertSame(lambda: numerical.poly(numerical.asarray(roots)), lambda: np.poly(roots),
+                                f"poly {roots!r}")
+        for count in range(1, 6):  # complex ones: the dtype, real for conjugate pairs, the last bits of correlate
+            half = rng.standard_normal(count) + 1j * rng.standard_normal(count)
+            for roots in (half, np.concatenate([half, half.conj()]), half.astype(np.complex64),
+                          rng.standard_normal((count, count)), rng.integers(-3, 3, (count, count))):
+                want, got = np.poly(roots), numerical.poly(numerical.asarray(roots))
+                self.assertEqual(str(got.dtype), str(want.dtype), f"poly {roots!r}")
+                bound = np.poly(np.abs(np.linalg.eigvals(roots) if roots.ndim == 2 else roots)).real
+                tolerance = (64 if roots.ndim == 2 else 4) * np.finfo(want.dtype).eps
+                self.assertTrue(np.all(np.abs(np.asarray(got) - want) <= tolerance * np.abs(bound)),
+                                f"poly {roots!r}: {np.asarray(got)!r} {want!r}")
         for a, v in (([True, False, True], [True, True]), ([False, False], [True]), ([True], [False, True, True])):
             for mode in ("valid", "same", "full"):
                 ta, tv = numerical.asarray(a, "bool"), numerical.asarray(v, "bool")  # a list of bools reads as float64

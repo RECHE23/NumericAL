@@ -10300,6 +10300,41 @@ def roots(p):
     return concatenate([values, zeros((trailing,), values.dtype)])
 
 
+def poly(seq_of_zeros):
+    """The coefficients, highest power first, of the monic polynomial whose roots are `seq_of_zeros`, as
+    ``numpy.poly``: of a square matrix, its characteristic polynomial (the roots its :func:`eigvals`). Each root
+    multiplies in by :func:`convolve` with ``[1, -root]`` in turn, NumPy's steps: its bits for real roots; for complex
+    ones the last bits of :func:`correlate`'s sums. Real where the roots come in conjugate pairs; float32 and
+    complex64 roots kept in their precision, integers and bools read as float64. No root answers 1.0.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.poly([1.0, 2.0])
+        numerical.Tensor([1.0, -3.0, 2.0], dtype=float64)
+        >>> numerical.poly([1j, -1j])
+        numerical.Tensor([1.0, 0.0, 1.0], dtype=float64)
+    """
+    roots_ = atleast_1d(_coefficients(seq_of_zeros))
+    shape = roots_.shape
+    if len(shape) == 2 and shape[0] == shape[1] and shape[0] != 0:
+        roots_ = eigvals(roots_)
+    elif len(shape) != 1:
+        raise ValueError("input must be 1d or non-empty square 2d array.")
+    elif roots_.dtype in ("int64", "bool"):
+        roots_ = asarray(roots_, "float64")
+    if roots_.shape[0] == 0:
+        return 1.0
+    dtype = roots_.dtype
+    coefficients = ones((1,), dtype)
+    for root in roots_:
+        coefficients = convolve(coefficients, stack([ones((), dtype), -root]))
+    if dtype.startswith("complex"):
+        widened = asarray(roots_, "complex128")
+        if all(sort(widened) == sort(conj(widened))):  # NumPy's: conjugate pairs
+            coefficients = real(coefficients)
+    return coefficients
+
+
 def _rank_warning():
     np = _sys.modules.get("numpy")
     return np.exceptions.RankWarning if np is not None and hasattr(np, "exceptions") else _RankWarning
@@ -10495,7 +10530,7 @@ def choose(a, choices, out=None, mode="raise"):
 
 
 __all__ += ["interp", "hamming", "hanning", "blackman", "bartlett", "kaiser", "i0", "polyval", "polyder", "polyint",
-            "polyadd", "polysub", "polymul", "polydiv", "roots", "polyfit", "histogramdd", "histogram2d", "compress",
+            "polyadd", "polysub", "polymul", "polydiv", "roots", "poly", "polyfit", "histogramdd", "histogram2d", "compress",
             "extract", "choose"]
 
 pi = _math.pi
