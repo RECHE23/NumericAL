@@ -8,6 +8,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **A product of depth 1 and up to 16 columns runs by blocks of rows on the x86-64 units**: each row of `C += a bᵀ`
+  was a call of its own, which also cleared the vector registers' upper halves; now the rows run in one call, each
+  element the same fused multiply-add (the same bits: products of depth 1 hashed alike under GCC 14 and clang, on one
+  thread and four, and the QR's). One AVX2 core, 10000 rows: one column 77 → 7 µs, four 86 → 28, sixteen 108 → 91;
+  from 17 columns, as before.
+
 ## 2026.12.10 — 2026-12-17
 
 ### Added

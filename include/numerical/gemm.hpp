@@ -2434,6 +2434,61 @@ namespace numerical::detail {
   //! \brief The rows of a column \ref gemm_rows_rounded scales by a number on one thread at a time.
   inline constexpr std::size_t rank_one_block {256};
 
+  //! \brief The most columns of a product of depth 1 that \ref gemm_rows_rounded takes by blocks of rows on the x86-64
+  //!        units: past them a row's vectors (plain_row_x86) are the faster (one AVX2 core, 1000 × 64: 21 against 36 µs).
+  inline constexpr std::size_t rank_one_columns_x86 {16};
+
+#ifdef NUMERICAL_X86_COMPILED
+  /*!
+   * \brief Rows `first…end-1` of a product of depth 1, `C[i][j] = fma(A[i], B[j], C[i][j])` (from zero where \p start
+   *        says), built for AVX2 with FMA: \ref plain_row_x86's term for each element (its vectors' lanes are these
+   *        instructions), the rows in one call where each took its own and cleared the registers' upper halves.
+   */
+  template <typename T>
+  NUMERICAL_TARGET("avx2,fma") void rank_one_rows_x86(std::size_t first,
+                                                      std::size_t end,
+                                                      std::size_t n,
+                                                      const T*    a,
+                                                      std::size_t lda,
+                                                      const T*    b,
+                                                      T*          c,
+                                                      std::size_t ldc,
+                                                      c_start     start) noexcept
+  {
+    if (n == 1) { // a column: down the rows, the start chosen once
+      const T b0 {b[0]};
+      if (start == c_start::zero) {
+        for (std::size_t i {first}; i < end; ++i) {
+          c[i * ldc] = std::fma(a[i * lda], b0, T {});
+        }
+      }
+      else {
+        for (std::size_t i {first}; i < end; ++i) {
+          c[i * ldc] = std::fma(a[i * lda], b0, c[i * ldc]);
+        }
+      }
+    }
+    else {
+      for (std::size_t i {first}; i < end; ++i) {
+        const T  ai  {a[i * lda]};
+        T* const row {c + (i * ldc)};
+        if (start == c_start::zero) {
+          for (std::size_t j {0}; j < n; ++j) {
+            row[j] = std::fma(ai, b[j], T {});
+          }
+        }
+        else {
+          for (std::size_t j {0}; j < n; ++j) {
+            row[j] = std::fma(ai, b[j], row[j]);
+          }
+        }
+      }
+    }
+    _mm256_zeroupper(); // as plain_row_x86: code past the rows may be SSE alone
+  }
+
+#endif
+
   /*!
    * \brief `C += A·B` by the plain i-k-j loop, parallel over the rows of C. Past a depth of 1 (\ref
    *        narrow_least_depth), the rows run \ref narrow_group at a time by blocks (\ref narrow_rows), the last rows
@@ -2471,6 +2526,17 @@ namespace numerical::detail {
                    });
       return;
     }
+#ifdef NUMERICAL_X86_COMPILED
+    if constexpr (Mode == term_rounding::x86_fused) {
+      if (k == 1 && n <= rank_one_columns_x86) { // depth 1, by blocks of rows: each element plain_row_x86's term, where
+        // each row was a call of its own (one AVX2 core, 10000 rows: one column 77 → 7 µs, four 86 → 28, sixteen 108 → 91)
+        parallel_for((m + rank_one_block - 1) / rank_one_block, rank_one_block * n / vector_speedup, [&](std::size_t g) {
+                       rank_one_rows_x86(g * rank_one_block, std::min(m, (g + 1) * rank_one_block), n, a, lda, b, c, ldc, start);
+                     });
+        return;
+      }
+    }
+#endif
     if constexpr (Mode != term_rounding::x86_fused) {
       if (k == 1 && n == 1) { // a column times a number: each element its one term as below, by blocks of rows, where
         // the loop of unknown width took each row apart (M1 Pro, 10000 rows: 35 → 2.8 µs)

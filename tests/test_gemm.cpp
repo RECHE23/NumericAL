@@ -1325,8 +1325,8 @@ TEST(a_product_into_c_gives_the_bits_of_c_zeroed_then_added)
                        }));
 }
 
-// A column times a number (k = 1, n = 1: a reflector scaled into a vector) runs by blocks of rows: each element its one
-// term as the plain loop rounds it, into a C that holds sums (added to them) or nothing (zeroed), rows past a block, C
+// A column times a number (k = 1, n = 1: a reflector scaled into a vector), and on the x86-64 units any product of depth 1
+// and a few columns, runs by blocks of rows: each element its one term as the plain loop rounds it, into a C that holds sums (added to them) or nothing (zeroed), rows past a block, C
 // a block of a wider one, on any number of threads.
 TEST(a_column_times_a_number_gives_the_plain_loops_bits)
 {
@@ -1336,28 +1336,41 @@ TEST(a_column_times_a_number_gives_the_plain_loops_bits)
                            numerical::set_max_threads(threads);
                            for (const std::size_t m : {std::size_t {1}, std::size_t {3}, numerical::detail::rank_one_block,
                                                        numerical::detail::rank_one_block + 1, std::size_t {1000}}) {
+                             for (const std::size_t n : {std::size_t {2}, std::size_t {5}, std::size_t {16}, std::size_t {17}}) {
+                               // a few columns, by blocks of rows on the x86-64 units up to rank_one_columns_x86
+                               same = same && product_is_exact<double>(m, n, 1) && product_is_exact<float>(m, n, 1) &&
+                                      product_into_stale_c_is_zeroed_then_added<double>(m, n, 1) &&
+                                      product_into_stale_c_is_zeroed_then_added<float>(m, n, 1);
+                             }
                              same = same && product_is_exact<double>(m, 1, 1) && product_is_exact<float>(m, 1, 1) &&
                                     product_is_exact<std::complex<double>>(m, 1, 1) &&
                                     product_into_stale_c_is_zeroed_then_added<double>(m, 1, 1) &&
                                     product_into_stale_c_is_zeroed_then_added<float>(m, 1, 1) &&
                                     product_into_stale_c_is_zeroed_then_added<std::complex<double>>(m, 1, 1);
-                             const bool          fused {numerical::gemm_path_in_use() != numerical::gemm_path::portable};
-                             const std::size_t   lda   {2};
-                             const std::size_t   ldc   {3};
-                             std::vector<double> a(m * lda);
-                             std::vector<double> c(m * ldc);
-                             for (std::size_t i {0}; i < a.size(); ++i) { // many values: fill's thirteen fuse as they round
-                               a[i] = std::sin(0.37 * static_cast<double>(i));
-                             }
-                             for (std::size_t i {0}; i < c.size(); ++i) {
-                               c[i] = std::cos(0.91 * static_cast<double>(i));
-                             }
-                             const double        b     {1.0 / 3.14159};
-                             std::vector<double> sums  {c};
-                             numerical::detail::gemm(m, std::size_t {1}, std::size_t {1}, a.data(), lda, &b, std::size_t {1}, sums.data(), ldc);
-                             for (std::size_t i {0}; i < m * ldc; ++i) { // C's sums plus the term, the elements between untouched
-                               const double expected {i % ldc != 0 ? c[i] : (fused ? std::fma(a[(i / ldc) * lda], b, c[i]) : c[i] + (a[(i / ldc) * lda] * b))};
-                               same = same && same_bits(sums[i], expected);
+                             const bool fused {numerical::gemm_path_in_use() != numerical::gemm_path::portable};
+                             for (const std::size_t n : {std::size_t {1}, std::size_t {2}, std::size_t {5}, std::size_t {16}, std::size_t {17}}) {
+                               const std::size_t   lda {2};
+                               const std::size_t   ldc {n + 2};
+                               std::vector<double> a(m * lda);
+                               std::vector<double> b(n);
+                               std::vector<double> c(m * ldc);
+                               for (std::size_t i {0}; i < a.size(); ++i) { // many values: fill's thirteen fuse as they round
+                                 a[i] = std::sin(0.37 * static_cast<double>(i));
+                               }
+                               for (std::size_t j {0}; j < n; ++j) {
+                                 b[j] = 1.0 / (3.14159 + static_cast<double>(j));
+                               }
+                               for (std::size_t i {0}; i < c.size(); ++i) {
+                                 c[i] = std::cos(0.91 * static_cast<double>(i));
+                               }
+                               std::vector<double> sums {c};
+                               numerical::detail::gemm(m, n, std::size_t {1}, a.data(), lda, b.data(), n, sums.data(), ldc);
+                               for (std::size_t i {0}; i < m * ldc; ++i) { // C's sums plus the term, the elements past n untouched
+                                 const std::size_t j  {i % ldc};
+                                 const double      ai {a[(i / ldc) * lda]};
+                                 const double      expected {j >= n ? c[i] : (fused ? std::fma(ai, b[j], c[i]) : c[i] + (ai * b[j]))};
+                                 same = same && same_bits(sums[i], expected);
+                               }
                              }
                            }
                          }
