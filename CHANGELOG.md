@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.11 — 2026-12-17
+
 ### Changed
 
 - **A product of depth 1 and up to 16 columns runs by blocks of rows on the x86-64 units**: each row of `C += a bᵀ`
