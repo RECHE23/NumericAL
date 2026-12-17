@@ -42,11 +42,16 @@ Tensors
 .. autofunction:: numerical.isdtype
 .. autofunction:: numerical.result_type
 .. autofunction:: numerical.can_cast
+.. autofunction:: numerical.promote_types
+.. autofunction:: numerical.common_type
+.. autofunction:: numerical.asarray_chkfinite
+.. autofunction:: numerical.iterable
 .. autofunction:: numerical.__array_namespace_info__
 .. autoclass:: numerical.finfo
 .. autoclass:: numerical.iinfo
 .. autodata:: numerical.pi
 .. autodata:: numerical.e
+.. autodata:: numerical.euler_gamma
 .. autodata:: numerical.inf
 .. autodata:: numerical.nan
 .. autodata:: numerical.newaxis
@@ -103,6 +108,8 @@ Shapes and joins
 .. autofunction:: numerical.rollaxis
 .. autofunction:: numerical.resize
 .. autofunction:: numerical.apply_along_axis
+.. autofunction:: numerical.apply_over_axes
+.. autofunction:: numerical.piecewise
 .. autofunction:: numerical.broadcast_to
 .. autofunction:: numerical.broadcast_arrays
 .. autofunction:: numerical.broadcast_shapes
@@ -241,6 +248,8 @@ Comparisons and logic
 .. autofunction:: numerical.iscomplexobj
 .. autofunction:: numerical.isrealobj
 .. autofunction:: numerical.isscalar
+.. autofunction:: numerical.binary_repr
+.. autofunction:: numerical.base_repr
 .. autofunction:: numerical.isclose
 .. autofunction:: numerical.allclose
 .. autofunction:: numerical.array_equal
@@ -341,6 +350,11 @@ Reductions, scans and sorting
 .. autofunction:: numerical.triu_indices_from
 .. autofunction:: numerical.diag_indices
 .. autofunction:: numerical.diag_indices_from
+.. autofunction:: numerical.mask_indices
+.. autoclass:: numerical.ndindex
+.. autoclass:: numerical.ndenumerate
+.. autodata:: numerical.mgrid
+.. autodata:: numerical.ogrid
 .. autofunction:: numerical.indices
 .. autofunction:: numerical.ix_
 .. autofunction:: numerical.ravel_multi_index

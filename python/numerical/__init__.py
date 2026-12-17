@@ -29,6 +29,7 @@ import array as _array
 import builtins as _builtins
 import collections as _collections
 import functools as _functools
+import itertools as _itertools
 import math as _math
 import numbers as _numbers
 import operator as _operator
@@ -10546,8 +10547,294 @@ __all__ += ["interp", "hamming", "hanning", "blackman", "bartlett", "kaiser", "i
             "polyadd", "polysub", "polymul", "polydiv", "roots", "poly", "polyfit", "histogramdd", "histogram2d", "compress",
             "extract", "choose"]
 
+def promote_types(type1, type2):
+    """The smallest dtype both `type1` and `type2` convert to safely, as ``numpy.promote_types``: :func:`result_type`
+    of the two dtypes.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.promote_types("int64", "float32"), numerical.promote_types("float32", "complex64")
+        ('float64', 'complex64')
+    """
+    return result_type(_known_dtype(type1), _known_dtype(type2))
+
+
+def common_type(*arrays):
+    """The floating dtype of the arrays' common precision, as ``numpy.common_type``: complex where one is, float64 for
+    an int64 array, a single precision where every array is single (NumPy's float16 for none: float32 here, its least).
+    A dtype's name, as :func:`result_type`'s, where NumPy's is its scalar type.
+
+    Raises:
+        TypeError: for a bool array, as NumPy's.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.common_type(numerical.ones(2, "float32"), numerical.ones(2, "int64"))
+        'float64'
+    """
+    is_complex, single = False, True
+    for array in arrays:
+        dtype = _tensor(array).dtype
+        if dtype == "bool":
+            raise TypeError("can't get common type for non-numeric array")
+        is_complex = is_complex or dtype.startswith("complex")
+        single = single and dtype in ("float32", "complex64")
+    return ("complex64" if single else "complex128") if is_complex else ("float32" if single else "float64")
+
+
+def asarray_chkfinite(a, dtype=None, order=None):
+    """:func:`asarray` of `a`, refused where an element is infinite or NaN, as ``numpy.asarray_chkfinite``.
+
+    Raises:
+        ValueError: if an element is infinite or NaN.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.asarray_chkfinite([1.0, 2.0])
+        numerical.Tensor([1.0, 2.0], dtype=float64)
+    """
+    tensor = asarray(a, dtype, order=order)
+    if tensor.dtype not in ("bool", "int64") and not all(isfinite(tensor)):
+        raise ValueError("array must not contain infs or NaNs")
+    return tensor
+
+
+def iterable(y):
+    """Whether `y` can be iterated, as ``numpy.iterable``: ``iter(y)`` succeeds (a rank-0 Tensor's does not).
+
+    Examples:
+        >>> import numerical
+        >>> numerical.iterable([1, 2]), numerical.iterable(2), numerical.iterable(numerical.asarray(2.0))
+        (True, False, False)
+    """
+    try:
+        iter(y)
+    except TypeError:
+        return False
+    return True
+
+
+def mask_indices(n, mask_func, k=0):
+    """The indices of an ``n × n`` matrix's elements `mask_func` keeps, as ``numpy.mask_indices``: the nonzero
+    elements of ``mask_func(ones((n, n)), k)`` (:func:`triu`, :func:`tril` and the like), row and column indices.
+
+    Examples:
+        >>> import numerical
+        >>> [index.tolist() for index in numerical.mask_indices(3, numerical.triu, 1)]
+        [[0, 0, 1], [1, 2, 2]]
+    """
+    return nonzero(_tensor(mask_func(ones((n, n), "int64"), k)) != 0)
+
+
+class ndindex:
+    """The indices of an array of `shape`, as ``numpy.ndindex``: tuples in row-major order, the last axis fastest;
+    the shape given as integers or as one tuple.
+
+    Examples:
+        >>> import numerical
+        >>> list(numerical.ndindex(2, 2))
+        [(0, 0), (0, 1), (1, 0), (1, 1)]
+    """
+
+    def __init__(self, *shape):
+        if len(shape) == 1 and isinstance(shape[0], tuple):
+            shape = shape[0]
+        self._indices = _itertools.product(*(range(_operator.index(length)) for length in shape))
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._indices)
+
+
+class ndenumerate:
+    """Each index of `arr` with its element, as ``numpy.ndenumerate``: ``(index, arr[index])`` in row-major order, the
+    element a rank-0 Tensor as indexing gives it.
+
+    Examples:
+        >>> import numerical
+        >>> [(index, float(value)) for index, value in numerical.ndenumerate([[1.0, 2.0]])]
+        [((0, 0), 1.0), ((0, 1), 2.0)]
+    """
+
+    def __init__(self, arr):
+        self._tensor = _tensor(arr)
+        self._indices = ndindex(self._tensor.shape)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        index = next(self._indices)
+        return index, self._tensor[index]
+
+
+def apply_over_axes(func, a, axes):
+    """``func(a, axis)`` for each of `axes` in turn, each result kept of `a`'s rank, as ``numpy.apply_over_axes``: a
+    result of one fewer axis takes that axis back with length 1 (a reduction as with ``keepdims=True``).
+
+    Raises:
+        ValueError: if a result is of neither rank.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.apply_over_axes(numerical.sum, numerical.ones((2, 3)), [0, 1])
+        numerical.Tensor([[6.0]], dtype=float64)
+    """
+    value = _tensor(a)
+    rank = len(value.shape)
+    for axis in ((axes,) if ndim(axes) == 0 else axes):
+        axis = _operator.index(axis)
+        axis += rank if axis < 0 else 0
+        result = _tensor(func(value, axis))
+        if len(result.shape) != rank:
+            result = expand_dims(result, axis)
+            if len(result.shape) != rank:
+                raise ValueError("function is not returning an array of the correct shape")
+        value = result
+    return value
+
+
+def piecewise(x, condlist, funclist, *args, **kw):
+    """`x`'s elements through the function (or the value) of the condition each meets, as ``numpy.piecewise``: where
+    ``condlist[k]`` holds, ``funclist[k]`` called on those elements alone (with `args` and `kw`) or its value; one
+    more function than conditions takes the elements no condition holds; elements no function takes are zero. The
+    result is of `x`'s dtype; a lone condition (not a list of them) is one.
+
+    Raises:
+        ValueError: if `funclist` has neither as many entries as `condlist` nor one more.
+
+    Examples:
+        >>> import numerical
+        >>> x = numerical.asarray([-2.0, -1.0, 0.0, 1.0, 2.0])
+        >>> numerical.piecewise(x, [x < 0, x > 0], [lambda v: -v, lambda v: v * 10])
+        numerical.Tensor([2.0, 1.0, 0.0, 10.0, 20.0], dtype=float64)
+    """
+    x = _tensor(x)
+    scalar = len(x.shape) == 0
+    first = None if isscalar(condlist) else condlist[0]
+    if isscalar(condlist) or (not (isinstance(first, list) or len(getattr(first, "shape", ())) > 0) and not scalar):
+        condlist = [condlist]  # one condition, as NumPy promotes it
+    conditions = asarray(condlist, "bool")
+    if scalar:  # a rank-0 x as a vector of one, each condition too
+        x, conditions = reshape(x, (1,)), reshape(conditions, (-1, 1))
+    count = conditions.shape[0]
+    if count == len(funclist) - 1:  # the elements no condition holds for
+        conditions = concatenate([conditions, ~any(conditions, axis=0, keepdims=True)], axis=0)
+        count += 1
+    elif count != len(funclist):
+        raise ValueError(f"with {count} condition(s), either {count} or {count + 1} functions are expected")
+    y = zeros(x.shape, x.dtype)
+    for k, function in enumerate(funclist):
+        condition = conditions[k]
+        if not callable(function):
+            y = where(condition, asarray(function).astype(x.dtype), y)
+            continue
+        chosen = x[condition]
+        if chosen.shape[0] == 0:
+            continue  # NumPy calls no function on no element
+        values = broadcast_to(_tensor(function(chosen, *args, **kw)), chosen.shape).astype(x.dtype)
+        # each element's place among the chosen, in row-major order as x[condition] gathers them
+        place = clip(cumsum(reshape(condition, (-1,)).astype("int64")) - 1, 0, None)
+        y = where(condition, reshape(take(values, place), x.shape), y)
+    return reshape(y, ()) if scalar else y
+
+
+class _Grid:
+    """``numpy.mgrid`` and ``numpy.ogrid``: slices to coordinate tensors, ``start:stop:step`` as :func:`arange`,
+    ``start:stop:n j`` (a complex step) as ``n`` points from `start` to `stop` inclusive (:func:`linspace`); int64
+    where every bound and step is an integer, float64 otherwise. Several slices give the dense grid stacked (mgrid) or
+    the open one (ogrid, a tuple of tensors each along its axis); one slice its vector."""
+
+    def __init__(self, sparse):
+        self._sparse = sparse
+
+    def __getitem__(self, key):
+        keys = key if isinstance(key, tuple) else (key,)
+        if not _builtins.all(isinstance(k, slice) for k in keys):
+            raise TypeError("a grid is indexed by slices, as numpy.mgrid's and numpy.ogrid's")
+        floating = _builtins.any(isinstance(v, (float, complex)) for k in keys for v in (k.start, k.stop, k.step))
+        dtype = "float64" if floating else "int64"
+        vectors = []
+        for k in keys:
+            start = 0 if k.start is None else k.start
+            if isinstance(k.step, complex):
+                vectors.append(linspace(start, k.stop, int(_builtins.abs(k.step)), dtype=dtype))
+            else:
+                vectors.append(arange(start, k.stop, 1 if k.step is None else k.step, dtype=dtype))
+        if not isinstance(key, tuple):
+            return vectors[0]
+        if self._sparse:
+            rank = len(vectors)
+            return tuple(reshape(v, tuple(-1 if i == j else 1 for j in range(rank))) for i, v in enumerate(vectors))
+        return stack(meshgrid(*vectors, indexing="ij"))
+
+
+mgrid = _Grid(sparse=False)
+ogrid = _Grid(sparse=True)
+
+
+def binary_repr(num, width=None):
+    """The binary digits of the integer `num`, as ``numpy.binary_repr``: a negative one with a sign, or in two's
+    complement on `width` bits where given (on the fewest bits that hold it, ones before them).
+
+    Raises:
+        ValueError: if `width` is narrower than the digits.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.binary_repr(5), numerical.binary_repr(-3), numerical.binary_repr(-3, width=4)
+        ('101', '-11', '1101')
+    """
+    num = _operator.index(num)
+    if num == 0:
+        return "0" * (width or 1)
+    if num > 0:
+        binary = bin(num)[2:]
+    elif width is None:
+        return "-" + bin(-num)[2:]
+    else:  # two's complement on the fewest bits that hold num: one fewer where -num is a power of two
+        bits = (-num).bit_length() - (1 if (-num) & (-num - 1) == 0 else 0)
+        binary = bin((1 << (bits + 1)) + num)[2:]
+    if width is not None and width < len(binary):
+        raise ValueError(f"Insufficient bit width={width} provided for binwidth={len(binary)}")
+    return binary.rjust(len(binary) if width is None else width, "0" if num > 0 else "1")
+
+
+def base_repr(number, base=2, padding=0):
+    """The digits of `number` (as an int) in `base`, 2 to 36, as ``numpy.base_repr``: upper-case letters past 9,
+    `padding` zeros before them, a sign for a negative one.
+
+    Raises:
+        ValueError: for a base below 2 or above 36.
+
+    Examples:
+        >>> import numerical
+        >>> numerical.base_repr(255, 16), numerical.base_repr(-5, 2, padding=2)
+        ('FF', '-00101')
+    """
+    digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if base > len(digits):
+        raise ValueError("Bases greater than 36 not handled in base_repr.")
+    if base < 2:
+        raise ValueError("Bases less than 2 not handled in base_repr.")
+    remaining, written = _builtins.abs(int(number)), []
+    while remaining:
+        written.append(digits[remaining % base])
+        remaining //= base
+    written.append("0" * padding)
+    if number < 0:
+        written.append("-")
+    return "".join(reversed(written)) or "0"
+
+
+__all__ += ["promote_types", "common_type", "asarray_chkfinite", "iterable", "mask_indices", "ndindex", "ndenumerate",
+            "apply_over_axes", "piecewise", "mgrid", "ogrid", "binary_repr", "base_repr", "euler_gamma"]
+
 pi = _math.pi
 e = _math.e
+euler_gamma = 0.5772156649015329  # γ (Euler–Mascheroni), the nearest double
 inf = _math.inf
 nan = _math.nan
 newaxis = None

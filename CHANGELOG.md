@@ -8,6 +8,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Added
+
+- **`promote_types`, `common_type`, `asarray_chkfinite`, `iterable`, `mask_indices`, `ndindex`, `ndenumerate`,
+  `apply_over_axes`, `piecewise`, `mgrid`, `ogrid`, `binary_repr`, `base_repr` and `euler_gamma`**, as NumPy's: the
+  dtypes `numpy.promote_types` and `numpy.common_type` give (as names, as `result_type`'s), `piecewise`'s functions
+  called on the elements their condition holds for alone and its result of `x`'s dtype, the grids' complex step a
+  count of points, two's complement in `binary_repr` where a width is given. Tested against NumPy 2.5 to the bit,
+  with its errors.
+
 ### Changed
 
 - **One or two Tensors of one dtype reach the linear-algebra solvers without the operand steps**: `inv`, `det`,

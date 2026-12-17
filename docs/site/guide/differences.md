@@ -151,7 +151,7 @@ and an `IndexError`), is also a `numpy.exceptions.AxisError`; where `scipy.linal
   larger tensor alive); a reshape of a view is a view where NumPy's is (its axes join or split without a copy), a
   copy otherwise, and a NumPy array passed in is a copy.
 - **NumPy's file input and output, printing and datetimes.** No `load`, `save`, `loadtxt` or `genfromtxt`, no
-  `set_printoptions`, no datetime functions, no `poly`; and none of the functions that write into an array (`put`,
+  `set_printoptions`, no datetime functions; and none of the functions that write into an array (`put`,
   `copyto`, `fill_diagonal`, `place`…), which an immutable `Tensor` has no place for.
 - **Complex ordering.** `max`, `min`, `maximum`, `minimum` and `clip` take real dtypes only; NumPy orders complex
   numbers by real, then imaginary part (`sort` does too).
