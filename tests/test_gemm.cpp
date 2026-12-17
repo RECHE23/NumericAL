@@ -1181,6 +1181,63 @@ TEST(a_product_of_a_few_rows_gives_a_tall_products_bits)
   EXPECT(on_every_path([] { return a_few_rows_give_a_tall_products_bits<std::complex<float>>(); }));
 }
 
+namespace
+{
+  // A complex product by a B of one to nine columns gives the packed tiles' bits (gemm_large), four and nine on the
+  // tiles themselves on x86-64; A, B and C each a block of a wider matrix, C kept or zeroed first: rows of every remainder of a group (eight,
+  // four, two, one) and past one task, a depth past two panels, one thread and four. Values of sines and cosines: each
+  // product and sum rounded, a fused product apart from an unfused one.
+  template <typename C>
+  bool a_few_columns_give_the_packed_bits()
+  {
+    using R = C::value_type;
+    const std::size_t depth {2 * numerical::detail::gemm_kc};
+    bool              same  {true};
+    for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+      numerical::set_max_threads(threads);
+      for (std::size_t n {1}; n <= 9; ++n) {
+        for (const std::size_t m : {std::size_t {1}, std::size_t {2}, std::size_t {3}, std::size_t {5}, std::size_t {7}, std::size_t {8},
+                                    std::size_t {15}, std::size_t {150}}) {
+          for (const std::size_t k : {std::size_t {1}, std::size_t {6}, depth + 9}) {
+            const std::size_t lda {k + 3};
+            const std::size_t ldb {n + 2};
+            const std::size_t ldc {n + 5};
+            std::vector<C>    a(m * lda);
+            std::vector<C>    b(k * ldb);
+            std::vector<C>    start(m * ldc);
+            for (std::size_t e {0}; e < a.size(); ++e) {
+              a[e] = C {static_cast<R>(std::sin(1.0 + (0.37 * static_cast<double>(e)))), static_cast<R>(std::cos(0.3 * static_cast<double>(e)))};
+            }
+            for (std::size_t e {0}; e < b.size(); ++e) {
+              b[e] = C {static_cast<R>(std::cos(2.0 + (0.71 * static_cast<double>(e)))), static_cast<R>(std::sin(1.0 + (0.9 * static_cast<double>(e))))};
+            }
+            for (std::size_t e {0}; e < start.size(); ++e) {
+              start[e] = C {static_cast<R>(std::sin(0.5 * static_cast<double>(e))), static_cast<R>(std::cos(1.3 * static_cast<double>(e)))};
+            }
+            for (const auto begin : {numerical::detail::c_start::kept, numerical::detail::c_start::zero}) {
+              std::vector<C> got  {start};
+              numerical::detail::gemm(m, n, k, a.data(), lda, b.data(), ldb, got.data(), ldc, begin);
+              std::vector<C> want {start};
+              numerical::detail::gemm_large(m, n, k, a.data(), lda, b.data(), ldb, want.data(), ldc, begin);
+              for (std::size_t e {0}; e < got.size(); ++e) {
+                same = same && same_bits(got[e], want[e]);
+              }
+            }
+          }
+        }
+      }
+    }
+    numerical::set_max_threads(0);
+    return same;
+  }
+} // namespace
+
+TEST(a_product_by_a_few_columns_gives_the_packed_bits)
+{
+  EXPECT(on_every_path([] { return a_few_columns_give_the_packed_bits<std::complex<double>>(); }));
+  EXPECT(on_every_path([] { return a_few_columns_give_the_packed_bits<std::complex<float>>(); }));
+}
+
 TEST(a_product_cut_by_its_rows_gives_the_same_bits)
 {
   EXPECT(on_every_path([] { return rows_cut_anywhere_give_the_same_bits<double>(); }));

@@ -15,6 +15,13 @@ A change that can break code is listed under **Breaking** and held for a month's
   element the same fused multiply-add (the same bits: products of depth 1 hashed alike under GCC 14 and clang, on one
   thread and four, and the QR's). One AVX2 core, 10000 rows: one column 77 → 7 µs, four 86 → 28, sixteen 108 → 91;
   from 17 columns, as before.
+- **A complex product by a B of up to eight columns (four apart) runs in place on the x86-64 units**: the complex
+  tiles computed four columns at a time whatever B's, after packing A and B; now each element's four chains of fused
+  multiply-adds run in the lanes of one register, A and B read where they lie, three columns of C at a time (the same
+  bits: the products against the packed tiles' in a test, and complex QR, pivoted QR, SVD, `pinv`, `eigh`, `cholesky`
+  and `solve` hashed alike against 2026.12.9). One AVX2 core, `complex128`: 290 × 290 by 290 × 5 225 → 110 µs, 539 × 68
+  by 68 × 6 100 → 57, 1000 × 1000 by 1000 × 5 3.94 → 2.54 ms; from Python, `@` of 290 × 290 by 290 × 5 250 → 102 µs,
+  of 430 × 607 by 607 × 6 271 → 187, a QR of 290 × 5 53 → 43, of 1000 × 5 160 → 127, a pivoted one of 290 × 5 60 → 49.
 
 ## 2026.12.10 — 2026-12-17
 

@@ -655,6 +655,109 @@ namespace numerical::detail {
                                                        });
   }
 
+  /*!
+   * \brief `C += A·B` for \p Rows rows of complex C by \p Cols columns (one to three) over a panel of depth \p kc, A, B
+   *        and C read where they lie: each element by the four chains of \ref avx2_full_tile_c64 (`Re a · Re b`,
+   *        `Im a · Re b`, `Re a · Im b`, `Im a · Im b`, fused, from zero, in ascending order of the depth), in the four
+   *        lanes of one register, A's element read twice into it (`Re a, Im a, Re a, Im a`) times B's spread once a
+   *        step (`Re b, Re b, Im b, Im b`); their sum formed as the tile forms it (`addsub` of `Re a · b` and
+   *        `Im a · b` exchanged), then added to C's element or to zero (\p fresh). The same bits as the tile's, where
+   *        the tile ran four columns whatever B's.
+   */
+  template <std::size_t Rows,
+            std::size_t Cols>
+  NUMERICAL_TARGET("avx2,fma") inline void avx2_narrow_c64(std::size_t                 kc,
+                                                           const std::complex<double>* ap,
+                                                           std::size_t                 lda,
+                                                           const std::complex<double>* bp,
+                                                           std::size_t                 ldb,
+                                                           std::complex<double>*       cp,
+                                                           std::size_t                 ldc,
+                                                           bool                        fresh) noexcept
+  {
+    const auto* const                     a   {reinterpret_cast<const double*>(ap)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the layout guarantee of [complex.numbers]
+    const auto* const                     b   {reinterpret_cast<const double*>(bp)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+    auto* const                           c   {reinterpret_cast<double*>(cp)};       // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+    std::array<ymm_register, Rows * Cols> acc {};
+    NUMERICAL_UNROLL_DEPTH
+    for (std::size_t p {0}; p < kc; ++p) {
+      std::array<ymm_register, Cols> spread; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): each set below
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t j {0}; j < Cols; ++j) {
+        spread[j].v = _mm256_permute4x64_pd(_mm256_castpd128_pd256(_mm_loadu_pd(b + (2 * ((p * ldb) + j)))), 0b01010000);
+      }
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t i {0}; i < Rows; ++i) {
+        const __m256d twice {_mm256_broadcast_pd(reinterpret_cast<const __m128d*>(a + (2 * ((i * lda) + p))))}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an unaligned load of an element's two parts
+        NUMERICAL_UNROLL_TILE
+        for (std::size_t j {0}; j < Cols; ++j) {
+          acc[(i * Cols) + j].v = _mm256_fmadd_pd(twice, spread[j].v, acc[(i * Cols) + j].v);
+        }
+      }
+    }
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t j {0}; j < Cols; ++j) {
+        const __m128d low  {_mm256_castpd256_pd128(acc[(i * Cols) + j].v)};   // Re a · Re b, Im a · Re b
+        const __m128d high {_mm256_extractf128_pd(acc[(i * Cols) + j].v, 1)}; // Re a · Im b, Im a · Im b
+        const __m128d sum  {_mm_addsub_pd(_mm_unpacklo_pd(low, high), _mm_shuffle_pd(high, low, 0b11))};
+        double* const out  {c + (2 * ((i * ldc) + j))};
+        _mm_storeu_pd(out, _mm_add_pd(fresh ? _mm_setzero_pd() : _mm_loadu_pd(out), sum));
+      }
+    }
+    _mm256_zeroupper(); // the upper halves cleared: code past the rows may be SSE alone
+  }
+
+  /*!
+   * \brief \ref avx2_narrow_c64 for complex `float`, each element's four chains in the four lanes of a 128-bit register,
+   *        as \ref avx2_full_tile_c32 sums them.
+   */
+  template <std::size_t Rows,
+            std::size_t Cols>
+  NUMERICAL_TARGET("avx2,fma") inline void avx2_narrow_c32(std::size_t                kc,
+                                                           const std::complex<float>* ap,
+                                                           std::size_t                lda,
+                                                           const std::complex<float>* bp,
+                                                           std::size_t                ldb,
+                                                           std::complex<float>*       cp,
+                                                           std::size_t                ldc,
+                                                           bool                       fresh) noexcept
+  {
+    const auto* const                     a   {reinterpret_cast<const double*>(ap)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an element's two parts as one 64-bit lane
+    const auto* const                     b   {reinterpret_cast<const double*>(bp)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+    auto* const                           c   {reinterpret_cast<double*>(cp)};       // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+    std::array<xmm_register, Rows * Cols> acc {};
+    NUMERICAL_UNROLL_DEPTH
+    for (std::size_t p {0}; p < kc; ++p) {
+      std::array<xmm_register, Cols> spread; // NOLINT(cppcoreguidelines-pro-type-member-init,hicpp-member-init): each set below
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t j {0}; j < Cols; ++j) {
+        const __m128 parts {_mm_castpd_ps(_mm_load_sd(b + (p * ldb) + j))};
+        spread[j].v = _mm_castps_pd(_mm_shuffle_ps(parts, parts, 0b01010000));
+      }
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t i {0}; i < Rows; ++i) {
+        const __m128 twice {_mm_castpd_ps(_mm_loaddup_pd(a + (i * lda) + p))};
+        NUMERICAL_UNROLL_TILE
+        for (std::size_t j {0}; j < Cols; ++j) {
+          acc[(i * Cols) + j].v = _mm_castps_pd(_mm_fmadd_ps(twice, _mm_castpd_ps(spread[j].v), _mm_castpd_ps(acc[(i * Cols) + j].v)));
+        }
+      }
+    }
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t j {0}; j < Cols; ++j) {
+        const __m128  chains {_mm_castpd_ps(acc[(i * Cols) + j].v)}; // Re a · Re b, Im a · Re b, Re a · Im b, Im a · Im b
+        const __m128  sum    {_mm_addsub_ps(_mm_shuffle_ps(chains, chains, 0b1000), _mm_shuffle_ps(chains, chains, 0b0111))};
+        double* const out    {c + (i * ldc) + j};
+        const __m128  held   {fresh ? _mm_setzero_ps() : _mm_castpd_ps(_mm_load_sd(out))};
+        _mm_store_sd(out, _mm_castps_pd(_mm_add_ps(held, sum)));
+      }
+    }
+  }
+
   //! \brief The columns of C one AVX-512 complex `float` tile covers: two registers of eight `std::complex<float>`.
   inline constexpr std::size_t avx512_complex_nr_f32 {16};
 
