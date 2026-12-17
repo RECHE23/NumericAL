@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.10 — 2026-12-17
+
 ### Added
 
 - **`promote_types`, `common_type`, `asarray_chkfinite`, `iterable`, `mask_indices`, `ndindex`, `ndenumerate`,
