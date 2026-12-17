@@ -4093,29 +4093,30 @@ namespace numerical::detail {
                             bool        fresh) noexcept
   {
     constexpr std::size_t group {narrow_complex_group<Cols>};
-    std::size_t           i     {0};
-    const auto            run   {[&]<std::size_t Rows>() noexcept {
+    const auto            run   {[&]<std::size_t Rows>(std::size_t first) noexcept { // the Rows rows from row first
                                    if constexpr (std::is_same_v<Z, std::complex<double>>) {
-                                     avx2_narrow_c64<Rows, Cols>(kc, a + (i * lda), lda, b, ldb, c + (i * ldc), ldc, fresh);
+                                     avx2_narrow_c64<Rows, Cols>(kc, a + (first * lda), lda, b, ldb, c + (first * ldc), ldc, fresh);
                                    }
                                    else {
-                                     avx2_narrow_c32<Rows, Cols>(kc, a + (i * lda), lda, b, ldb, c + (i * ldc), ldc, fresh);
+                                     avx2_narrow_c32<Rows, Cols>(kc, a + (first * lda), lda, b, ldb, c + (first * ldc), ldc, fresh);
                                    }
-                                   i += Rows;
                                  }};
-    while (m - i >= group) {
-      run.template operator()<group>();
+    std::size_t i {0};
+    for (; m - i >= group; i += group) {
+      run.template operator()<group>(i);
     }
     if constexpr (group > 4) {
       if (m - i >= 4) {
-        run.template operator()<4>();
+        run.template operator()<4>(i);
+        i += 4;
       }
     }
     if (m - i >= 2) {
-      run.template operator()<2>();
+      run.template operator()<2>(i);
+      i += 2;
     }
     if (m - i == 1) {
-      run.template operator()<1>();
+      run.template operator()<1>(i);
     }
   }
 
