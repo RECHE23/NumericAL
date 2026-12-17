@@ -264,12 +264,16 @@ namespace numerical {
      *        `double` keeps whatever its memory held, where std::allocator zeroes it; one constructed with a value is
      *        constructed from it. A result written in full is then written once, by the threads that compute it,
      *        not zeroed first on one of them (a product of order 512 on eight arm64 threads spent a fifth of its time
-     *        in that zeroing).
+     *        in that zeroing). Not derived from std::allocator: a container allocates through the allocator's
+     *        `allocate_at_least` where it has one (C++23's std::allocator has), which would hand it std::allocator's
+     *        storage, without the header \ref deallocate reads before a kept block's data.
      */
     template <typename T>
-    struct default_init_allocator : std::allocator<T>
+    struct default_init_allocator
     {
-      using value_type = T; //!< The element type.
+      using value_type                             = T;              //!< The element type.
+      using propagate_on_container_move_assignment = std::true_type; //!< A container moved into takes the other's storage, as with std::allocator.
+      using is_always_equal                        = std::true_type; //!< Stateless: one frees what another gave.
 
       //! \brief The allocator of another element type, as std::allocator_traits rebinds it.
       template <typename U>
@@ -354,7 +358,7 @@ namespace numerical {
         if (on_middle_pages(n)) {
           return allocate_kept<kept_middle_blocks>(n);
         }
-        return std::allocator<T>::allocate(n);
+        return std::allocator<T> {}.allocate(n);
       }
 
       //! \brief Frees what \ref allocate gave for \p n elements.
@@ -375,7 +379,7 @@ namespace numerical {
           deallocate_kept<kept_middle_blocks>(at);
           return;
         }
-        std::allocator<T>::deallocate(at, n);
+        std::allocator<T> {}.deallocate(at, n);
       }
 
       //! \brief `n` elements in a block of 4 KiB pages, one \p Kept keeps if it has one that fits, else a fresh one, at
@@ -460,6 +464,15 @@ namespace numerical {
         ::new (static_cast<void*>(at)) U(std::forward<Args>(args)...);
       }
     };
+
+    //! \brief Any two of these allocators are equal: stateless, each frees what another gave.
+    template <typename T,
+              typename U>
+    [[nodiscard]] constexpr bool operator==(const default_init_allocator<T>& /*left*/,
+                                            const default_init_allocator<U>& /*right*/) noexcept
+    {
+      return true;
+    }
 
     /*!
      * \brief Element-wise equality of a \ref numerical::buffer and a std::vector, found by argument-dependent lookup

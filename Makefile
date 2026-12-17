@@ -36,7 +36,7 @@ SCIFORGE_INCLUDE ?= ../sciforge/include
 SCIFORGE_LINT ?= ../sciforge/lint
 FORMAT_FILES := $(shell find include tests blas -name '*.hpp' -o -name '*.cpp')
 
-.PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone always actionlint check-pins ci-arm-gcc python-oldest all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
+.PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone test-cxx23 always actionlint check-pins ci-arm-gcc python-oldest all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
         lint misra doc doc-no-coverage docs-venv doc-xml docs-site docs-site-gate format format-check full-local-gate test-gcc test-gcc-neon lint-gate stubtest-gate bench-diff-selftest \
         python python-test python-sanitize python-stubtest fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-numpy-push fuzz-scipy bench-diff bench-linalg bench-python bench-fuzz bench-gemm version-check install uninstall release release-bump clean help
 
@@ -50,6 +50,7 @@ help:
 	@echo "  make sanitize   Build and run the tests under ASan + UBSan"
 	@echo "  make tsan       Build and run the tests under ThreadSanitizer (a planted race reported first)"
 	@echo "  make test-gcc-neon  The tests under GCC 14 without the AMX: NEON the default path, as on the aarch64 wheels"
+	@echo "  make test-cxx23  The tests built as C++23 (a C++23 standard library calls members C++20's lacks)"
 	@echo "  make coverage   Line-coverage text summary + HTML report"
 	@echo "  make lint       clang-tidy over the test sources"
 	@echo "  make misra      MISRA C++:2023-oriented analysis"
@@ -68,7 +69,7 @@ help:
 	@echo "  make fuzz-numpy   Sorting, sets, statistics, histograms, polynomials, shapes… vs NumPy on drawn inputs (CASES=, SEED=)"
 	@echo "  make version-check  Assert pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit  Before each commit: format, the suite under coverage at 100 % (~2 min)"
-	@echo "  make check-push    Before each push: the above, g++-14, CI's arm64 g++ 13, sanitizers, MISRA, lint, doc, Python"
+	@echo "  make check-push    Before each push: the above, C++23, g++-14, CI's arm64 g++ 13, sanitizers, MISRA, lint, doc, Python"
 	@echo "  make check-release Before each release: the above, bench-diff against the last release, the fuzzers"
 	@echo "  make full-local-gate  The push tier, by its former name"
 	@echo "  make bench-python Differential validation + perf vs NumPy"
@@ -409,6 +410,12 @@ ci-arm-gcc:
 test-gcc:
 	@$(MAKE) --no-print-directory test CXX=g++-14 BUILD=$(BUILD)/gcc
 
+# The suite built as C++23: a container then allocates through its allocator's allocate_at_least where it has one.
+test-cxx23:
+	$(CMAKE) -S . -B $(BUILD)/cxx23 $(CMAKE_CXX) -DCMAKE_BUILD_TYPE=Release -DNUMERICAL_TEST_CXX_STANDARD=23
+	$(CMAKE) --build $(BUILD)/cxx23 --parallel $(JOBS)
+	$(CTEST) --test-dir $(BUILD)/cxx23 --output-on-failure
+
 # GCC 14 without the Apple AMX: NEON the default path, as on the aarch64 wheels and CI's linux-arm job, at the wheels'
 # -O2 (GCC's vectoriser fuses a complex product into ARMv8.3's FCMLA there, which this processor has, and not at -O3).
 # A test that holds on the AMX by default (and on NEON only where it asks for that path) can fail there alone.
@@ -524,7 +531,7 @@ SCIFORGE_MAKE    ?= ../sciforge/make
 # Cheapest first, so a slip in a comment or a stub fails in seconds, not after the suites: Doxygen before coverage, the
 # static checks (MISRA, the stubs, lint) before the builds and runs.
 QUALITY_COMMIT   := format-check actionlint headers-alone doc-no-coverage coverage-gate
-QUALITY_PUSH     := docs-site-gate version-check check-pins misra stubtest-gate lint-gate bench-diff-selftest python-test python-oldest fuzz-numpy-push test test-gcc test-gcc-neon \
+QUALITY_PUSH     := docs-site-gate version-check check-pins misra stubtest-gate lint-gate bench-diff-selftest python-test python-oldest fuzz-numpy-push test test-cxx23 test-gcc test-gcc-neon \
                     ci-arm-gcc sanitize tsan
 QUALITY_RELEASE  := bench-diff fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-scipy
 -include $(SCIFORGE_MAKE)/quality.mk

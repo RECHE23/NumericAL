@@ -146,7 +146,10 @@ add_executable(numerical_tests_bin ${NUMERICAL_TEST_SOURCES} blas/numerical_blas
 target_link_libraries(numerical_tests_bin PRIVATE numerical::numerical)
 # The harness include path comes from SciForge, not from a local tests/ copy.
 target_include_directories(numerical_tests_bin PRIVATE "${SCIFORGE_INCLUDE_DIR}")
-set_target_properties(numerical_tests_bin PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+# C++20, the least the library takes; a later standard (make test-cxx23) for what its users build with: a C++23 standard
+# library calls members C++20's lacks.
+set(NUMERICAL_TEST_CXX_STANDARD 20 CACHE STRING "The C++ standard the tests are built with")
+set_target_properties(numerical_tests_bin PROPERTIES CXX_STANDARD ${NUMERICAL_TEST_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 
 if(MSVC)
     target_compile_options(numerical_tests_bin PRIVATE /W4 /WX /Zc:__cplusplus /EHsc /utf-8)

@@ -8,6 +8,16 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the
+  buffers' allocator derived from `std::allocator`, whose C++23 `allocate_at_least` libc++'s `std::vector` calls where
+  an allocator has one; a buffer of 128 KiB or more then took `std::allocator`'s storage and was freed as a kept block,
+  from a header that was not there (`malloc: pointer being freed was not allocated` from an LU of order 158). The
+  allocator no longer derives from it, and `make test-cxx23`, in the push tier, runs the suite built as C++23: Apple
+  clang 16's ran aborted on the first buffer freed, and passes in full with the allocator so built. C++20 builds, the
+  Python wheels among them, were not affected.
+
 ## 2026.12.11 — 2026-12-17
 
 ### Changed
