@@ -35,6 +35,10 @@ A change that can break code is listed under **Breaking** and held for a month's
   on arm64 and x86-64 (AVX2), on one thread and several, and on the portable path. One thread, M1 Pro under clang:
   10000×1 110 → 40 µs, 100000×1 1159 → 427, 10000×4 258 → 248 (GCC 14: 10000×1 108 → 62); x86-64 AVX2 under GCC 14:
   10000×1 206 → 86, 100000×1 2350 → 1060, 10000×4 750 → 571. Orders of 64 to 512 columns unchanged.
+- **A complex QR rotates `R`'s rows and `Q`'s columns, and scales each reflector, by products in line**: under libc++
+  each `*=` of a complex number was a call to its operator, on every element of `Q`. Now its own statements in line
+  (`operator_times`, the operator's rounding), the same bits (complex `Q`, `R` and `qr_r` hashed alike under clang and
+  GCC 14). M1 Pro, one thread: complex128 1000×4 82 → 63 µs, 10000×1 151 → 143; square orders unchanged.
 
 ## 2026.12.9 — 2026-12-16
 

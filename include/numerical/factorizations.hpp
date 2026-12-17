@@ -3341,7 +3341,7 @@ namespace numerical {
       const T            scale  {T {1} / (alpha - detail::from_carried<T>(beta))}; // |α − β| ≥ ‖x‖: no cancellation
       w[0] = T {1};
       for (std::size_t r {1}; r < w.size(); ++r) {
-        w[r] *= scale;
+        w[r] = operator_times(w[r], scale); // in line: libc++'s operator is a call
       }
       return {detail::from_carried<T>(beta / factor), tau};
     }
@@ -3803,10 +3803,10 @@ namespace numerical {
       for (std::size_t k {0}; k < depth; ++k) {               // R's diagonal real and non-negative: rotate row k, column k
         const T phase {phase_of(out.r[(k * cols) + k])};
         for (std::size_t j {k}; j < cols; ++j) {
-          out.r[(k * cols) + j] *= conj_of(phase);
+          out.r[(k * cols) + j] = operator_times(out.r[(k * cols) + j], conj_of(phase));
         }
         for (std::size_t i {0}; i < rows; ++i) {
-          out.q[(i * width) + k] *= phase;
+          out.q[(i * width) + k] = operator_times(out.q[(i * width) + k], phase); // in line, as above
         }
       }
       return out;
@@ -3831,7 +3831,7 @@ namespace numerical {
       for (std::size_t k {0}; k < depth; ++k) { // as householder_qr rotates R's row k
         const T phase {phase_of(r[(k * cols) + k])};
         for (std::size_t j {k}; j < cols; ++j) {
-          r[(k * cols) + j] *= conj_of(phase);
+          r[(k * cols) + j] = operator_times(r[(k * cols) + j], conj_of(phase));
         }
       }
       return r;
