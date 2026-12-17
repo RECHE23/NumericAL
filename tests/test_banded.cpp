@@ -498,3 +498,28 @@ TEST(pivoted_qr_reveals_the_rank)
   EXPECT(std::abs(example.r()(0, 0) - 12.08304597) < 1e-8);
          EXPECT_THROWS((numerical::pivoted_qr_decomposition<double> {matrix<double> {{std::numeric_limits<double>::quiet_NaN()}}}), numerical::non_finite_error);
 }
+
+// The steps past the blocks update the columns right of the pivot by one band for each thread their work pays for: each
+// column's product with the reflector, update and norm its own, so Q, R and P are the same to the bit on one thread as
+// on all, wide (every step past the blocks), tall, and square past the blocks; a real step pays for a second thread
+// from some 130000 multiply-adds (64 × 2400).
+TEST(pivoted_qr_gives_the_same_bits_on_one_thread_as_on_all)
+{
+  const auto agree {[]<typename T>(std::size_t m, std::size_t n) {
+                      std::uint64_t  draws {(m * 31) + n};
+                      std::vector<T> entries(m * n);
+                      for (T & entry : entries) {
+                        entry = drawn_scalar<T>(draws);
+                      }
+                      const matrix<T> a                                {m, n, entries};
+                      numerical::set_max_threads(1);
+                      const numerical::pivoted_qr_decomposition<T> one {a};
+                      numerical::set_max_threads(0);
+                      const numerical::pivoted_qr_decomposition<T> all {a};
+                      return one.q() == all.q() && one.r() == all.r() && one.permutation() == all.permutation();
+                    }};
+  for (const auto& [m, n] : {std::pair<std::size_t, std::size_t> {75, 615}, {615, 75}, {300, 300}, {64, 2400}}) {
+    EXPECT(agree.operator()<C>(m, n));
+    EXPECT(agree.operator()<double>(m, n));
+  }
+}

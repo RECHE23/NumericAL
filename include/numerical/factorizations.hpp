@@ -4202,7 +4202,6 @@ namespace numerical {
         current[j]      = detail::scaled_norm(w.data() + (j * m), m);
         reference[j]    = current[j];
       }
-      const double           tolerance {std::sqrt(std::numeric_limits<double>::epsilon())};
       std::vector<buffer<T>> reflectors(k);
       std::vector<T>         taus(k);
       const std::size_t      top   {k > pivoted_qr_crossover ? k - pivoted_qr_crossover : 0};
@@ -4236,25 +4235,21 @@ namespace numerical {
           head[step] = beta;
           std::fill(head + step + 1, head + m, T {});
         }
-        // Hᴴ = I − τ̄ v vᴴ on the columns right of the pivot: their products with v first (\ref detail::reflector_dots),
-        // a column's update touching no other's product
-        detail::reflector_dots(v.data(), w.data() + ((step + 1) * m) + step, m, n - (step + 1), m - step, dots.data());
-        for (std::size_t j {step + 1}; j < n; ++j) {
-          T* const column {w.data() + (j * m)};
-          const T  dot    {dots[j - (step + 1)]};
-          detail::subtract_product(column + step, detail::conj_of(tau) * dot, v.data(), m - step);
-          if (current[j] != 0.0) { // LAPACK's downdate of the norm by the entry the reflection took into row step
-            const double ratio {std::abs(column[step]) / current[j]};
-            const double left  {std::max(0.0, (1.0 + ratio) * (1.0 - ratio))};
-            const double drift {left * (current[j] / reference[j]) * (current[j] / reference[j])};
-            if (drift <= tolerance) {
-              current[j]   = detail::scaled_norm(column + step + 1, m - step - 1);
-              reference[j] = current[j];
-            }
-            else {
-              current[j] *= std::sqrt(left);
-            }
-          }
+        // Hᴴ = I − τ̄ v vᴴ on the columns right of the pivot (\ref reflect_columns): one band of columns for each
+        // thread the work pays for, the same bits on any number of threads; on one thread, the products in one call
+        // (by bands of 16, order 100 took 3 % longer).
+        const std::size_t later   {n - (step + 1)};
+        const std::size_t per     {detail::multiply_add_weight<T> * 2 * (m - step)};
+        const std::size_t threads {detail::parallel_threads(later, per)};
+        const std::size_t width   {threads <= 1 ? later : ((later + threads - 1) / threads)};
+        if (threads <= 1) {
+          reflect_columns(w.data(), m, step, step + 1, n, v.data(), detail::conj_of(tau), dots.data(), current.data(), reference.data());
+        }
+        else {
+          detail::parallel_for((later + width - 1) / width, per * width, [&](std::size_t band) {
+                                 const std::size_t first {step + 1 + (band * width)};
+                                 reflect_columns(w.data(), m, step, first, std::min(n, first + width), v.data(), detail::conj_of(tau), dots.data(), current.data(), reference.data());
+                               });
         }
         reflectors[step] = std::move(v);
         taus[step]       = tau;
@@ -4322,6 +4317,44 @@ namespace numerical {
     static constexpr std::size_t pivoted_qr_block     {32};  //!< `geqp3`'s block of columns (`NB`).
     static constexpr std::size_t pivoted_qr_crossover {128}; //!< The columns `geqp3` leaves to the unblocked steps (`NX`).
     static constexpr std::size_t pivoted_qr_band      {16};  //!< The columns one thread takes of a block's updates.
+
+    /*!
+     * \brief Hᴴ = I − \p scale v vᴴ, \p v from row \p step, on columns \p first to \p last of the column-major \p w
+     *        (\p m rows), each column's norm downdated as `laqp2` downdates it: their products with v first
+     *        (\ref detail::reflector_dots, into \p dots from column `step + 1`), a column's update touching no other's
+     *        product, so a band of columns gives each column the bits the whole range gives it. A function, not the
+     *        caller's lambda: with the band as a lambda, one thread took 3 % longer (real 75 × 615 and 100 × 100).
+     */
+    static void reflect_columns(T* const       w,
+                                std::size_t    m,
+                                std::size_t    step,
+                                std::size_t    first,
+                                std::size_t    last,
+                                const T* const v,
+                                const T        scale,
+                                T* const       dots,
+                                double* const  current,
+                                double* const  reference)
+    {
+      const double tolerance {std::sqrt(std::numeric_limits<double>::epsilon())};
+      detail::reflector_dots(v, w + (first * m) + step, m, last - first, m - step, dots + (first - (step + 1)));
+      for (std::size_t j {first}; j < last; ++j) {
+        T* const column {w + (j * m)};
+        detail::subtract_product(column + step, scale * dots[j - (step + 1)], v, m - step);
+        if (current[j] != 0.0) { // LAPACK's downdate of the norm by the entry the reflection took into row step
+          const double ratio {std::abs(column[step]) / current[j]};
+          const double left  {std::max(0.0, (1.0 + ratio) * (1.0 - ratio))};
+          const double drift {left * (current[j] / reference[j]) * (current[j] / reference[j])};
+          if (drift <= tolerance) {
+            current[j]   = detail::scaled_norm(column + step + 1, m - step - 1);
+            reference[j] = current[j];
+          }
+          else {
+            current[j] *= std::sqrt(left);
+          }
+        }
+      }
+    }
 
     /*!
      * \brief Up to \p width steps from column \p start of the column-major `m × n` \p w, as LAPACK's `laqps`: the

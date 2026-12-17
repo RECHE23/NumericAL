@@ -20,6 +20,14 @@ A change that can break code is listed under **Breaking** and held for a month's
   `inv` 798 → 727, `qr` 1440 → 1205; pivoted QR of order 300 9.3 → 8.6 ms; Cholesky, `eigh(a, b)` and the SVD
   unchanged.
 
+- **Pivoted QR's steps past its blocks update the columns right of the pivot on the threads**: those steps (all of
+  them under 128 rows or columns, as LAPACK's `geqp3`) took each column's product with the reflector, update and norm
+  on one thread; now one band of columns for each thread the work pays for, each column's the same whatever its band
+  (the same bits on one thread as on all: a test, wide, tall and square, real and complex). Four AVX2 cores,
+  `complex128`: 75 × 615 5.32 → 3.53 ms, 615 × 75 4.06 → 3.33; from Python 5.45 → 3.64 ms and 4.31 → 3.46. Eight arm64
+  cores: 75 × 615 2.22 → 2.02 ms, 615 × 75 2.50 → 2.39. Real ones the same or faster (one thread, the products of a
+  step in one call as before).
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the
