@@ -2940,6 +2940,33 @@ TEST(blocked_qr_across_panels_any_shape)
   EXPECT(blocked_qr_holds<double>(past - 20, past + 30, past + 30));             // wide: k = rows
   EXPECT(blocked_qr_holds<double>(past, past, numerical::detail::qr_block + 5)); // a zero column, later panel
   EXPECT(blocked_qr_holds<std::complex<double>>(past + 7, past, past));
+  // one column or one row (one reflector, a vector transposed as it is), a last panel of one column
+  EXPECT(blocked_qr_holds<double>(past * 4, 1, 1));
+  EXPECT(blocked_qr_holds<std::complex<double>>(past * 4, 1, 1));
+  EXPECT(blocked_qr_holds<double>(1, past, past));
+  EXPECT(blocked_qr_holds<double>(past + 40, (2 * numerical::detail::qr_block) + 1, past + 40));
+  EXPECT(blocked_qr_holds<std::complex<double>>(past + 40, (2 * numerical::detail::qr_block) + 1, past + 40));
+}
+
+// The QR's transpose: a row, a column (copied as they are) and a matrix of tiles and a partial one, each element where
+// its transpose puts it.
+TEST(the_qr_transpose_moves_each_element_to_its_place)
+{
+  for (const auto& [rows, cols] : {std::pair<std::size_t, std::size_t> {1, 70}, {70, 1}, {1, 1}, {37, 70}}) {
+    std::vector<double> from(rows * cols);
+    for (std::size_t i {0}; i < from.size(); ++i) {
+      from[i] = static_cast<double>(i) + 0.5;
+    }
+    std::vector<double> to(rows * cols, -1.0);
+    numerical::detail::transpose_into(from.data(), rows, cols, to.data());
+    bool placed {true};
+    for (std::size_t i {0}; i < rows; ++i) {
+      for (std::size_t j {0}; j < cols; ++j) {
+        placed = placed && to[(j * rows) + i] == from[(i * cols) + j];
+      }
+    }
+    EXPECT(placed);
+  }
 }
 
 // On every path this processor runs (fused trailing products on the AVX and AMX ones) the blocked factorisations solve to

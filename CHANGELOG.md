@@ -16,6 +16,16 @@ A change that can break code is listed under **Breaking** and held for a month's
   now go straight to the solver; int64 operands, two dtypes and array-likes take the steps as before. The same
   results. M1 Pro, 3×3 operands: `inv` 1.46 → 0.96 µs, `solve` 1.67 → 0.96, `solve_triangular` 1.62 → 0.87,
   `expm` of a 1×1 Tensor 1.17 → 0.62 (SciPy's 0.71).
+- **The QR of a tall matrix of one or a few columns forms its `Q` without the per-row and per-call costs**: a column
+  times a number in the matrix product took each row through the loop of unknown width (now by blocks of rows, each
+  element its one term as before); a block of one reflector computed a Gram product its `T` never reads, and copied
+  `V` row by row through a loop of one column; the x86-64 units' reflector updates allocated their three workspaces
+  anew on each call, which glibc mapped and faulted in page by page (now buffers, whose pages are kept); a transpose
+  of a row or a column went through the tiles. The same bits: `Q`, `R`, `qr_r` and `solve` of real and complex
+  matrices of 18 shapes (1 to 4000 rows, 1 to 100 columns, reduced and complete) hashed alike under clang and GCC 14
+  on arm64 and x86-64 (AVX2), on one thread and several, and on the portable path. One thread, M1 Pro under clang:
+  10000×1 110 → 40 µs, 100000×1 1159 → 427, 10000×4 258 → 248 (GCC 14: 10000×1 108 → 62); x86-64 AVX2 under GCC 14:
+  10000×1 206 → 86, 100000×1 2350 → 1060, 10000×4 750 → 571. Orders of 64 to 512 columns unchanged.
 
 ## 2026.12.9 — 2026-12-16
 

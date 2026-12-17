@@ -3182,14 +3182,23 @@ namespace numerical {
         }
       }
       // Vᴴ V once, through the matrix product kernel: its column j above the diagonal is V(:, 0…j-1)ᴴ v_j.
-      buffer<T> v_adjoint(b * block.height, T {});
-      for (std::size_t r {0}; r < block.height; ++r) {
-        for (std::size_t j {0}; j < b; ++j) {
-          v_adjoint[(j * block.height) + r] = conj_of(block.v[(r * b) + j]);
+      buffer<T> v_adjoint(b * block.height);
+      if (b == 1) { // one reflector: Vᴴ is V conjugated, in order
+        for (std::size_t r {0}; r < block.height; ++r) {
+          v_adjoint[r] = conj_of(block.v[r]);
+        }
+      }
+      else {
+        for (std::size_t r {0}; r < block.height; ++r) {
+          for (std::size_t j {0}; j < b; ++j) {
+            v_adjoint[(j * block.height) + r] = conj_of(block.v[(r * b) + j]);
+          }
         }
       }
       buffer<T> gram(b * b, T {});
-      gemm(b, b, block.height, v_adjoint.data(), block.height, block.v.data(), b, gram.data(), b);
+      if (b > 1) { // one reflector's T reads none of it
+        gemm(b, b, block.height, v_adjoint.data(), block.height, block.v.data(), b, gram.data(), b);
+      }
       for (std::size_t j {0}; j < b; ++j) {
         if (reflectors[k0 + j].empty()) {
           continue;                           // the identity: a zero column of T
@@ -3223,10 +3232,17 @@ namespace numerical {
       const std::size_t b                  {block.width};
       const std::size_t h                  {block.height};
       const std::size_t w                  {to - from};
-      buffer<T>         v_adjoint(b * h, T {});
-      for (std::size_t r {0}; r < h; ++r) {
-        for (std::size_t j {0}; j < b; ++j) {
-          v_adjoint[(j * h) + r] = conj_of(block.v[(r * b) + j]);
+      buffer<T>         v_adjoint(b * h);
+      if (b == 1) { // one reflector: Vᴴ is V conjugated, in order
+        for (std::size_t r {0}; r < h; ++r) {
+          v_adjoint[r] = conj_of(block.v[r]);
+        }
+      }
+      else {
+        for (std::size_t r {0}; r < h; ++r) {
+          for (std::size_t j {0}; j < b; ++j) {
+            v_adjoint[(j * h) + r] = conj_of(block.v[(r * b) + j]);
+          }
         }
       }
       T*             top                 {a.data() + (block.first * cols) + from};
@@ -3267,9 +3283,9 @@ namespace numerical {
       const std::size_t b            {block.width};
       const std::size_t h            {block.height};
       const std::size_t r            {to - from};
-      const auto        v_conjugate  {std::make_unique_for_overwrite<T[]>(h * b)}; // conj(V), h × b, written whole
-      const auto        minus_v_t    {std::make_unique_for_overwrite<T[]>(b * h)}; // −Vᵀ, b × h
-      const auto        t_transposed {std::make_unique_for_overwrite<T[]>(b * b)}; // Tᵀ, or conj(T)
+      buffer<T>         v_conjugate  (h * b); // conj(V), h × b, written whole (a buffer: its pages kept between calls)
+      buffer<T>         minus_v_t    (b * h); // −Vᵀ, b × h
+      buffer<T>         t_transposed (b * b); // Tᵀ, or conj(T)
       for (std::size_t row {0}; row < h; ++row) {
         for (std::size_t j {0}; j < b; ++j) {
           v_conjugate[(row * b) + j] = conj_of(block.v[(row * b) + j]);
@@ -3283,10 +3299,10 @@ namespace numerical {
       }
       T*             left                {at.data() + (from * cols) + block.first};
       buffer<T>      projection(r * b, T {});
-      gemm(r, b, h, left, cols, v_conjugate.get(), b, projection.data(), b);
+      gemm(r, b, h, left, cols, v_conjugate.data(), b, projection.data(), b);
       buffer<T> scaled(r * b, T          {});
-      gemm(r, b, b, projection.data(), b, t_transposed.get(), b, scaled.data(), b);
-      gemm(r, h, b, scaled.data(), b, minus_v_t.get(), h, left, cols);
+      gemm(r, b, b, projection.data(), b, t_transposed.data(), b, scaled.data(), b);
+      gemm(r, h, b, scaled.data(), b, minus_v_t.data(), h, left, cols);
     }
 
     //! \brief `Σ conj(x[i]) · y[i]` for a real `T`, where the conjugate is the value: \ref dot_product.
@@ -3496,6 +3512,10 @@ namespace numerical {
                         std::size_t cols,
                         T*          to)
     {
+      if (rows == 1 || cols == 1) { // a row or a column: the same elements in the same order
+        std::copy_n(from, rows * cols, to);
+        return;
+      }
       parallel_for((rows + qr_transpose_tile - 1) / qr_transpose_tile, memory_element_weight * qr_transpose_tile * cols, [from, rows, cols, to](std::size_t band) {
                      const std::size_t i0 {band * qr_transpose_tile};
                      for (std::size_t j0 {0}; j0 < cols; j0 += qr_transpose_tile) {
@@ -3524,16 +3544,30 @@ namespace numerical {
     {
       const std::size_t height                  {rows - k0};
       const std::size_t width                   {k1 - k0};
-      buffer<T>         panel(height * width, T {});
-      for (std::size_t i {0}; i < height; ++i) {
-        for (std::size_t j {0}; j < width; ++j) {
-          panel[(j * height) + i] = a[((k0 + i) * cols) + k0 + j];
+      buffer<T>         panel(height * width); // written whole below
+      T* const          corner                  {a.data() + (k0 * cols) + k0};
+      if (width == 1) { // one column: copied down the rows alone
+        for (std::size_t i {0}; i < height; ++i) {
+          panel[i] = corner[i * cols];
+        }
+      }
+      else {
+        for (std::size_t i {0}; i < height; ++i) {
+          for (std::size_t j {0}; j < width; ++j) {
+            panel[(j * height) + i] = corner[(i * cols) + j];
+          }
         }
       }
       factor_qr_panel(panel.data(), height, k0, reflectors, taus, k0, k1);
+      if (width == 1) {
+        for (std::size_t i {0}; i < height; ++i) {
+          corner[i * cols] = panel[i];
+        }
+        return;
+      }
       for (std::size_t i {0}; i < height; ++i) {
         for (std::size_t j {0}; j < width; ++j) {
-          a[((k0 + i) * cols) + k0 + j] = panel[(j * height) + i];
+          corner[(i * cols) + j] = panel[(j * height) + i];
         }
       }
     }
