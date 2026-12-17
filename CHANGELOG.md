@@ -8,6 +8,18 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **Complex factorisations count a complex multiply-add as four real ones when they share their work among
+  threads**: LU (its inverse's and solve's slices too), Cholesky, QR and the pencil's reduction weighed a complex
+  multiply-add as one real one, and so kept to fewer threads than the work paid for; pivoted QR's per-column bands as
+  well, its updates of the trailing columns left as they were (weighed so, more threads took them than they paid
+  for). The same bits: each result hashed alike before and after, on one thread and several. `complex128`, four AVX2
+  cores, order 158: `lu` and `solve` 740 → 658 µs, `inv` 1023 → 955, `cholesky` 955 → 880, `qr` 2445 → 2255; order
+  300: `lu` 2440 → 2270, `inv` 3750 → 3480, pivoted QR 16.9 → 14.8 ms. Four arm64 cores, order 158: `lu` 558 → 485,
+  `inv` 798 → 727, `qr` 1440 → 1205; pivoted QR of order 300 9.3 → 8.6 ms; Cholesky, `eigh(a, b)` and the SVD
+  unchanged.
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the
