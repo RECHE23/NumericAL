@@ -1717,3 +1717,46 @@ TEST(complex_dot_products_on_every_path)
   EXPECT(on_every_path([] { return complex_dots_hold<std::complex<double>>(); }));
   EXPECT(on_every_path([] { return complex_dots_hold<std::complex<float>>(); }));
 }
+
+#ifdef NUMERICAL_AMX_COMPILED
+// A double product on the AMX whose columns are no multiple of eight, shallower than amx_edge_depth, leaves its last
+// n % 8 columns to the rows' product: the NEON tile's bits, from C's own elements and from zero, one thread and four,
+// one column past the AMX's tiles and seven, about the depth, and a product too narrow to split.
+TEST(an_amx_product_cut_by_its_last_columns_gives_the_neon_tiles_bits)
+{
+  bool ok {true};
+  for (const auto& [m, n, k] : {std::array<std::size_t, 3> {261, 49, 26}, std::array<std::size_t, 3> {261, 33, 26},
+                                std::array<std::size_t, 3> {70, 47, 63}, std::array<std::size_t, 3> {70, 47, 64},
+                                std::array<std::size_t, 3> {40, 13, 40}, std::array<std::size_t, 3> {300, 9, 20}}) {
+    std::vector<double> a(m * k);
+    std::vector<double> b(k * n);
+    std::vector<double> c(m * n);
+    for (std::size_t i {0}; i < a.size(); ++i) {
+      a[i] = std::sin(0.3 * static_cast<double>(i));
+    }
+    for (std::size_t i {0}; i < b.size(); ++i) {
+      b[i] = std::cos(0.7 * static_cast<double>(i));
+    }
+    for (std::size_t i {0}; i < c.size(); ++i) {
+      c[i] = std::sin(1.1 * static_cast<double>(i));
+    }
+    for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+      numerical::set_max_threads(threads);
+      std::array<std::vector<double>, 2> kept {c, c};
+      std::array<std::vector<double>, 2> zero;
+      for (std::size_t on {0}; on < 2; ++on) {
+        (void)numerical::limit_gemm_path(on == 0 ? numerical::gemm_path::neon : numerical::gemm_path::amx);
+        numerical::detail::gemm(m, n, k, a.data(), k, b.data(), n, kept.at(on).data(), n, numerical::detail::c_start::kept);
+        zero.at(on).assign(m * n, std::numeric_limits<double>::quiet_NaN()); // not read
+        numerical::detail::gemm(m, n, k, a.data(), k, b.data(), n, zero.at(on).data(), n, numerical::detail::c_start::zero);
+      }
+      for (std::size_t e {0}; e < m * n; ++e) {
+        ok = ok && same_bits(kept[0][e], kept[1][e]) && same_bits(zero[0][e], zero[1][e]);
+      }
+    }
+    numerical::set_max_threads(0);
+  }
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+  EXPECT(ok);
+}
+#endif

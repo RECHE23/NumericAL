@@ -55,6 +55,12 @@ A change that can break code is listed under **Breaking** and held for a month's
   operation needs it. M1 Pro, 310 × 260 doubles: every other row 32.8 → 13.9 µs, contiguous 32.9 → 11.6; followed by
   a sum over either axis 50 → 30 µs.
 
+- **On the AMX path, a `double` product shallower than 64 whose columns are no multiple of eight leaves its last
+  `n % 8` columns to the rows' product**: each AMX tile the last column cut went through a copy the core wrote and the
+  AMX read, a wait a shallow tile did not hide. The same bits. M1 Pro, one core: 261 × 26 by 26 × 49 23.0 → 10.0 µs,
+  × 33 21.2 → 7.4, 171 × 9 by 9 × 346 30.7 → 24.9; on two draws of 300 such products, those it moves 0.85 to 0.88
+  times as long, none longer than the timer's noise.
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the

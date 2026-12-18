@@ -593,6 +593,18 @@ namespace numerical::detail {
     through_edge<amx_mr, amx_nr>(c, ldc, rows, cols, [&](double* tile, std::size_t ld) noexcept { amx_full_tile_f64(kc, ap, bp, ldb, tile, ld); });
   }
 
+  /*!
+   * \brief The depth below which \ref gemm_double_elsewhere leaves a `double` product's last `n % 8` columns to the rows'
+   *        product (`gemm_rows`, the same bits) and gives the AMX the others: each tile the last column of C cuts
+   *        through a half row went through a copy written by the core and read by the AMX (\ref amx_tile_f64), whose
+   *        wait a shallow tile does not hide (one M1 Pro core, 261 × 26 by 26 × 48: 4.9 µs; × 49: 23.3, split 10.0).
+   *        Deeper, the rows' product of the last columns cost more than the copies it spared (92 × 109 by 109 × 14:
+   *        1.3 times as long). On two draws of 300 random products whose columns are no multiple of eight (seeds 19
+   *        and 23), one core and eight threads: those it moves 0.85 to 0.88 times as long (geometric means), none
+   *        longer than the timer's noise on a second timing.
+   */
+  inline constexpr std::size_t amx_edge_depth {64};
+
   //! \brief The fewest elements of A one packing writes past the L1 (\ref amx_pack_a): below, a block of a few
   //!        kilobytes, the round trip to beyond the L2 costs more than the dirty lines it spares (M1 Pro, a product of
   //!        64 × 16 by 16 × 64: +17 % streamed; 64 × 32 by 32 × 64: −21 %).

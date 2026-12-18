@@ -3627,6 +3627,16 @@ namespace numerical::detail {
     const gemm_path path {gemm_path_current()};
 #ifdef NUMERICAL_AMX_COMPILED
     if (path == gemm_path::amx && amx_suits(m, n, k)) { // else the NEON tile
+      if constexpr (std::is_same_v<std::pair<B, A>, std::pair<b_rows, a_rows>>) { // one condition: a && is a region of its own
+        // Shallower than amx_edge_depth, the last n % 8 columns by rows (gemm_rows, the same bits), the AMX's tiles
+        // then each cut at a multiple of eight columns, in C itself.
+        const std::size_t edge {n % 8};
+        if (edge != 0 && n > 8 && k < amx_edge_depth) {
+          gemm_packed<amx_tile_kernel, double, B, A>(m, n - edge, k, a, lda, b, ldb, c, ldc, nullptr, start);
+          gemm_rows(m, edge, k, a, lda, b + (n - edge), ldb, c + (n - edge), ldc, start);
+          return true;
+        }
+      }
       gemm_packed<amx_tile_kernel, double, B, A>(m, n, k, a, lda, b, ldb, c, ldc, nullptr, start);
       return true;
     }
