@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.12 — 2026-12-18
+
 ### Changed
 
 - **Complex factorisations count a complex multiply-add as four real ones when they share their work among
