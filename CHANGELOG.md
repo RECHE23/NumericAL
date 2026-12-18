@@ -44,6 +44,17 @@ A change that can break code is listed under **Breaking** and held for a month's
   278 → 113, 472 × 690 by 690 × 14 89 → 43; on 270 drawn products of 9 to 15 columns, those it moves 0.85 times as
   long on the AMX path, 0.75 on NEON's, none longer; one thread unchanged.
 
+- **On the AMX path, a `double` product within one AMX tile (fewer than 32 rows and 16 columns) runs on the AMX
+  where it takes the NEON tile five slivers of 4 × 12 or more, 128 deep or more**: the AMX computes its whole tile at
+  each step, the NEON tile sliver after sliver. The same bits. M1 Pro, one core: 20 × 526 by 526 × 13 18.7 → 8.7 µs,
+  20 × 526 by 526 × 10 10.4 → 8.4, 23 × 215 by 215 × 12 6.1 → 3.4; on three draws of 300 products within one tile,
+  those it moves 0.73 to 0.79 times as long, none longer than the timer's noise.
+
+- **`einsum` permuting a NumPy array's axes (`"ij->ji"`, `"ijk->kij"`) copies the elements as they lie and returns a
+  view in the output's order**, as it already did for a Tensor: the copy in the output's order is made only when an
+  operation needs it. M1 Pro, 310 × 260 doubles: every other row 32.8 → 13.9 µs, contiguous 32.9 → 11.6; followed by
+  a sum over either axis 50 → 30 µs.
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the
