@@ -1399,7 +1399,8 @@ PyObject* module_geomspace_exponents(PyObject* /*self*/, PyObject* args)
 // numerical::detail::sum_over_run, the bits of einsum's own path), or permutes them ("ij->ji": a view of a copy as
 // they lie, as a Tensor's permutation); NotImplemented for any other spec or operand, which
 // einsum then reads from a copy as before. A NumPy array was copied into a Tensor first: 344 × 961 doubles summed by
-// rows, 16 µs of the 217.
+// rows, 16 µs of the 217. A matrix of rows apart (every other row) summed over one axis is read in place too, its
+// rows' distance to sum_over_run: gathered first, 409 × 142 doubles summed down the columns took 42 µs, 11 contiguous.
 PyObject* module_borrowed_einsum(PyObject* /*self*/, PyObject* args)
 {
     const char* spec_text = nullptr;
@@ -1455,7 +1456,7 @@ PyObject* module_borrowed_einsum(PyObject* /*self*/, PyObject* args)
         }
     }
     borrowed_operand x;
-    if (!labelled || !borrow_operand(obj, x, one_axis || permutes, permutes && in.size() == 2)
+    if (!labelled || !borrow_operand(obj, x, one_axis || permutes, (permutes || one_axis) && in.size() == 2)
         || x.shape.size() != in.size()) {
         return Py_NewRef(Py_NotImplemented);
     }
@@ -1492,7 +1493,7 @@ PyObject* module_borrowed_einsum(PyObject* /*self*/, PyObject* args)
                     }
                     result.emplace(numerical::tensor<T> {x.shape, std::move(elements)}.transposed(axes));
                 }
-                else if (std::optional<numerical::tensor<T>> sums {numerical::detail::sum_over_run(labels, out, x.shape, data)}) {
+                else if (std::optional<numerical::tensor<T>> sums {numerical::detail::sum_over_run(labels, out, x.shape, data, x.shape.size() == 2 && x.ld != x.shape[1] ? x.ld : 0)}) {
                     result.emplace(*std::move(sums));
                 }
             };

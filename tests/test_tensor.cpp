@@ -15,6 +15,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <utility>
@@ -351,6 +352,38 @@ TEST(sum_over_run_takes_a_run_of_axes_and_declines_the_rest)
   EXPECT(!numerical::detail::sum_over_run<double>("ij", "ji", shape, values.data()).has_value()); // nothing summed either
   const std::vector<std::size_t> cube {1, 2, 3};
   EXPECT(!numerical::detail::sum_over_run<double>("ijk", "j", cube, values.data()).has_value());  // i and k apart
+}
+
+// sum_over_run of a matrix whose rows lie ld elements apart (a NumPy array of every other row, read in place): along
+// its rows and down its columns, each sum the bits of the contiguous copy's, past a block of a pairwise sum's rows and
+// past a run of pairwise_columns columns, one thread and four.
+TEST(sum_over_run_of_rows_apart_gives_the_contiguous_bits)
+{
+  bool same {true};
+  for (const auto& [rows, cols] : {std::array<std::size_t, 2> {5, 3}, std::array<std::size_t, 2> {409, 142},
+                                   std::array<std::size_t, 2> {130, 700}}) {
+    const std::size_t   ld {cols + 7};
+    std::vector<double> wide(rows * ld, std::numeric_limits<double>::quiet_NaN()); // the gaps never read
+    std::vector<double> packed(rows * cols);
+    for (std::size_t r {0}; r < rows; ++r) {
+      for (std::size_t c {0}; c < cols; ++c) {
+        packed[(r * cols) + c] = std::sin(0.37 * static_cast<double>((r * cols) + c));
+        wide[(r * ld) + c]     = packed[(r * cols) + c];
+      }
+    }
+    const std::vector<std::size_t> shape {rows, cols};
+    for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+      numerical::set_max_threads(threads);
+      for (const char* const output : {"i", "j"}) {
+        const auto apart {numerical::detail::sum_over_run<double>("ij", output, shape, wide.data(), ld)};
+        const auto whole {numerical::detail::sum_over_run<double>("ij", output, shape, packed.data())};
+        same = same && apart.has_value() && whole.has_value() && apart->shape() == whole->shape()
+               && std::memcmp(apart->data().data(), whole->data().data(), whole->size() * sizeof(double)) == 0;
+      }
+    }
+    numerical::set_max_threads(0);
+  }
+  EXPECT(same);
 }
 
 namespace {

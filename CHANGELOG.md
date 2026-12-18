@@ -8,6 +8,13 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **`einsum` summing a NumPy array of rows apart (every other row, `a[::2]`) along one axis (`"ij->i"`, `"ij->j"`)
+  reads it in place**, the rows' distance passed to the sum, where it was first copied (and past 65 536 elements
+  converted whole). The same bits. M1 Pro, 409 × 142 doubles, every other row: `"ij->j"` 41.9 → 13.1 µs (NumPy 20.1),
+  `"ij->i"` 48.6 → 17.2.
+
 ## 2026.12.12 — 2026-12-18
 
 ### Changed

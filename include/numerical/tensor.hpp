@@ -1208,24 +1208,31 @@ namespace numerical {
      *        column of a block summed down its rows, into \p out (`outer × inner`): one column at a time where
      *        \p inner is 1, else by rows (\ref pairwise_sum_rows), the same bits. The blocks, and their runs of
      *        \ref pairwise_columns columns, shared among the threads: each sum computed alike by whichever thread.
+     *        A block's rows lie \p row elements apart (\p inner where 0) and the blocks \p block apart (`count`
+     *        rows where 0): a matrix of rows `ld` apart summed along its rows is `ld` blocks apart of one row each,
+     *        along its columns one block of rows `ld` apart. Where \p inner is 1 a block's row is one element apart.
      */
     template <typename T>
     void pairwise_sums(const T*    data,
                        std::size_t outer,
                        std::size_t count,
                        std::size_t inner,
-                       T*          out)
+                       T*          out,
+                       std::size_t row   = 0,
+                       std::size_t block = 0)
     {
-      const std::size_t runs {(inner + pairwise_columns - 1) / pairwise_columns}; // a block's runs of columns
+      const std::size_t apart {row == 0 ? inner : row};
+      const std::size_t step  {block == 0 ? count * apart : block};
+      const std::size_t runs  {(inner + pairwise_columns - 1) / pairwise_columns}; // a block's runs of columns
       parallel_for(outer * runs, count * std::min(inner, pairwise_columns), [&](std::size_t task) {
                      const std::size_t o    {task / runs};
-                     const T* const    base {data + (o * count * inner)};
+                     const T* const    base {data + (o * step)};
                      if (inner == 1) {
                        out[o] = parallel_pairwise_sum(base, count);
                        return;
                      }
                      const std::size_t q {(task % runs) * pairwise_columns};
-                     pairwise_sum_rows(base + q, count, inner, std::min(pairwise_columns, inner - q), out + (o * inner) + q);
+                     pairwise_sum_rows(base + q, count, apart, std::min(pairwise_columns, inner - q), out + (o * inner) + q);
                    });
     }
 
@@ -1735,13 +1742,15 @@ namespace numerical {
      *        labels \p output, where those it sums are one run of its axes and \p output the others in order (ij->i,
      *        ij->, ij->j, ijk->ik): each output element the sum of evenly spaced elements, by pairwise halving as sum()
      *        adds them (\ref pairwise_sums), where einsum's general loop added them one after another. None for any
-     *        other spec (nothing summed, the summed labels apart, the output reordered).
+     *        other spec (nothing summed, the summed labels apart, the output reordered). \p ld, where not 0, is the
+     *        distance between a matrix's rows (a NumPy array of every other row) for a sum over one of its two axes.
      */
     template <typename T>
     [[nodiscard]] std::optional<tensor<T>> sum_over_run(const std::string&              in,
                                                         const std::string&              output,
                                                         const std::vector<std::size_t>& shape,
-                                                        const T*                        data)
+                                                        const T*                        data,
+                                                        std::size_t                     ld = 0)
     {
       const std::size_t first {in.find_first_not_of(output)};
       if (first == std::string::npos) {
@@ -1769,7 +1778,15 @@ namespace numerical {
       const std::size_t run   {element_count(begin + static_cast<std::ptrdiff_t>(first), begin + static_cast<std::ptrdiff_t>(past))};
       const std::size_t inner {element_count(begin + static_cast<std::ptrdiff_t>(past), shape.end())};
       buffer<T>         sums(kept); // the tensor's own storage, moved in
-      pairwise_sums(data, outer, run, inner, sums.data());
+      if (ld != 0 && first == 0) { // a matrix of rows ld apart summed down its columns: one block of rows ld apart
+        pairwise_sums(data, outer, run, inner, sums.data(), ld);
+      }
+      else if (ld != 0) {          // along its rows: blocks ld apart, of one row each
+        pairwise_sums(data, outer, run, inner, sums.data(), 0, ld);
+      }
+      else {
+        pairwise_sums(data, outer, run, inner, sums.data());
+      }
       return tensor<T> {std::move(out_shape), std::move(sums)};
     }
 
