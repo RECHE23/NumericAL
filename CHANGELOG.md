@@ -28,6 +28,16 @@ A change that can break code is listed under **Breaking** and held for a month's
   cores: 75 × 615 2.22 → 2.02 ms, 615 × 75 2.50 → 2.39. Real ones the same or faster (one thread, the products of a
   step in one call as before).
 
+- **A NumPy matrix in Fortran order (a transpose, `np.asfortranarray`) costs `cholesky`, `solve`, `det`, `slogdet`,
+  `inv`, `expm` and `qr` no more than one in C order**: it was copied into C order by a Tensor, then again into the
+  matrix the factorisation takes (past 65536 elements through the converting path); now it is read where it lies and
+  transposed into that one copy. And on arm64 the transposition goes by `4 × 4` blocks in the vector registers,
+  where a tile's column was read across its rows one element at a time (doubles, order 1000: 185 → 96 µs; order
+  2000 985 → 672; clang and GCC alike), as QR, the SVD and the banded solvers transpose too. The same bits: the
+  Tensor's answers, C order and Fortran order, small and past 65536 elements, in the tests. Four AVX2 cores, order
+  470, Fortran order against C order: `cholesky` +361 → +16 µs, `inv` +489 → +51, `det` +210 → +17; order 213
+  +53…+64 → +1…+7. M1 Pro, order 213: `cholesky` +17 → +5, `det` +23 → +6.
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the

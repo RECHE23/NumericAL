@@ -717,17 +717,22 @@ class BorrowedOperands(unittest.TestCase):
             self.assertEqual(got, want)
 
     def test_solve_det_slogdet_inverse_and_expm_give_the_tensors_answers(self):
+        # C order and Fortran order (read where it lies, transposed into the one copy the factorisation takes), small
+        # and past the elements a strided array is copied in place: the Tensor's answers to the bit.
+        native = numerical._numerical._borrowed_linalg
         for dtype in (np.float64, np.complex128, np.float32, np.complex64):
-            for n in (1, 2, 7, 64):
+            for n in (1, 2, 7, 64, 300):
                 a = self.operand((n, n), dtype)
-                with self.subTest(dtype=np.dtype(dtype).name, n=n):
-                    tensor = numerical.asarray(a)
-                    for f in (numerical.det, numerical.slogdet, numerical.inv, numerical.expm):
-                        self.same(f(a), f(tensor))
-                    for rhs in ((n,), (n, 3)):
-                        b = self.operand(rhs, dtype)
-                        self.same(numerical.solve(a, b), numerical.solve(tensor, numerical.asarray(b)))
-                        self.same(numerical.solve(a, numerical.asarray(b)), numerical.solve(tensor, numerical.asarray(b)))
+                tensor = numerical.asarray(a)
+                for view in (a, np.asfortranarray(a)):
+                    with self.subTest(dtype=np.dtype(dtype).name, n=n, fortran=not view.flags.c_contiguous):
+                        self.assertIsNot(native("determinant", view), NotImplemented)
+                        for f in (numerical.det, numerical.slogdet, numerical.inv, numerical.expm):
+                            self.same(f(view), f(tensor))
+                        for rhs in ((n,), (n, 3)):
+                            b = self.operand(rhs, dtype)
+                            self.same(numerical.solve(view, b), numerical.solve(tensor, numerical.asarray(b)))
+                            self.same(numerical.solve(view, numerical.asarray(b)), numerical.solve(tensor, numerical.asarray(b)))
 
     def test_qr_gives_the_tensors_factors_in_every_mode(self):
         modes = ({}, {"mode": "complete"}, {"mode": "r"}, {"mode": "economic"}, {"pivoting": True},
@@ -764,13 +769,21 @@ class BorrowedOperands(unittest.TestCase):
             self.assertIs(native("nonsense", np.eye(2, dtype=dtype)), NotImplemented)
 
     def test_cholesky_gives_the_tensors_factor_either_triangle(self):
+        # C order and Fortran order, small and past the elements copied in place; a complex one in Fortran order is not
+        # its conjugate's (the triangle read is the matrix's own, not the transposed memory's).
+        native = numerical._numerical._borrowed_linalg
         for dtype in (np.float64, np.complex128, np.float32, np.complex64):
-            for n in (1, 2, 7, 64):
+            for n in (1, 2, 7, 64, 300):
                 m = self.operand((n, n), dtype)
                 spd = (m @ m.conj().T + n * np.eye(n)).astype(dtype)
-                with self.subTest(dtype=np.dtype(dtype).name, n=n):
-                    for upper in (False, True):
-                        self.same(numerical.cholesky(spd, upper=upper), numerical.cholesky(numerical.asarray(spd), upper=upper))
+                spd[np.triu_indices(n, 1)] = 0  # the upper triangle unread by the lower factor's
+                tensor = numerical.asarray(spd)
+                for view in (spd, np.asfortranarray(spd)):
+                    with self.subTest(dtype=np.dtype(dtype).name, n=n, fortran=not view.flags.c_contiguous):
+                        self.assertIsNot(native("cholesky", view, False), NotImplemented)
+                        self.same(numerical.cholesky(view), numerical.cholesky(tensor))
+                        upper = np.ascontiguousarray(spd.conj().T) if view.flags.c_contiguous else np.asfortranarray(spd.conj().T)
+                        self.same(numerical.cholesky(upper, upper=True), numerical.cholesky(numerical.asarray(upper), upper=True))
         indefinite = -np.eye(3)
         def failure(x):
             try:

@@ -1323,7 +1323,7 @@ PyObject* borrowed_qr(const std::string& operation, PyObject* a, PyObject* b)
 {
     borrowed_operand matrix;
     const bool       tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
-    if (tensor || !borrow_operand(a, matrix) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] == 0
+    if (tensor || !borrow_operand(a, matrix, true) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] == 0
         || matrix.shape[1] == 0 || (operation == "qr_r") != (b == nullptr) || (operation == "qr" && PyUnicode_Check(b) == 0)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
@@ -1388,7 +1388,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
         }
         borrowed_operand matrix;
         const bool       tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
-        if (tensor || !borrow_operand(a, matrix) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] != matrix.shape[1]
+        if (tensor || !borrow_operand(a, matrix, true) || matrix.dtype > 3 || matrix.shape.size() != 2 || matrix.shape[0] != matrix.shape[1]
             || matrix.shape[0] == 0) {
             Py_RETURN_NOTIMPLEMENTED;
         }
@@ -1405,7 +1405,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             std::optional<any_tensor> l;
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(order * order)};
-                l.emplace(cholesky_copied(lower_read(matrix_of_elements(static_cast<const T*>(matrix.data), order, order), upper != 0), upper != 0));
+                l.emplace(cholesky_copied(lower_read(matrix_of_operand<T>(matrix, order, order), upper != 0), upper != 0));
             }
             return wrap(std::move(*l));
         };
@@ -1418,7 +1418,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
     }
     borrowed_operand  left;
     const bool        tensor {PyObject_TypeCheck(a, reinterpret_cast<PyTypeObject*>(sb::class_type<any_tensor>())) != 0};
-    if (tensor || !borrow_operand(a, left) || left.dtype > 3 || left.shape.size() != 2 || left.shape[0] != left.shape[1]
+    if (tensor || !borrow_operand(a, left, true) || left.dtype > 3 || left.shape.size() != 2 || left.shape[0] != left.shape[1]
         || left.shape[0] == 0 || (operation == "solve") != (b != nullptr)) {
         Py_RETURN_NOTIMPLEMENTED;
     }
@@ -1468,10 +1468,10 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
                 if constexpr (std::is_same_v<T, double>) { // the Tensor path's: mixed precision from order 2000
-                    x.emplace(solve_mixed(static_cast<const double*>(left.data), n, *rhs));
+                    x.emplace(solve_mixed_of([&left, n] { return matrix_of_operand<double>(left, n, n); }, n, *rhs));
                 }
                 else {
-                    x.emplace(solve_copied(matrix_of_elements(static_cast<const T*>(left.data), n, n), *rhs));
+                    x.emplace(solve_copied(matrix_of_operand<T>(left, n, n), *rhs));
                 }
             }
             return wrap(std::move(*x));
@@ -1480,7 +1480,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             std::optional<numerical::tensor<T>> inverse;
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
-                inverse.emplace(numerical::inverse(matrix_of_elements(static_cast<const T*>(left.data), n, n)));
+                inverse.emplace(numerical::inverse(matrix_of_operand<T>(left, n, n)));
             }
             return wrap(any_tensor {std::move(*inverse)});
         }
@@ -1488,7 +1488,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             std::optional<numerical::tensor<T>> exponential;
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
-                exponential.emplace(numerical::expm(matrix_of_elements(static_cast<const T*>(left.data), n, n)));
+                exponential.emplace(numerical::expm(matrix_of_operand<T>(left, n, n)));
             }
             return wrap(any_tensor {std::move(*exponential)});
         }
@@ -1496,7 +1496,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             std::optional<T> value;
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
-                value.emplace(numerical::determinant(matrix_of_elements(static_cast<const T*>(left.data), n, n)));
+                value.emplace(numerical::determinant(matrix_of_operand<T>(left, n, n)));
             }
             return rank0(*value);
         }
@@ -1504,7 +1504,7 @@ PyObject* module_borrowed_linalg(PyObject* /*self*/, PyObject* args)
             std::optional<std::pair<T, double>> value;
             {
                 const sb::scoped_gil_release unlocked {releases_gil_cubic(n * n)};
-                value.emplace(numerical::lu_decomposition<T> {matrix_of_elements(static_cast<const T*>(left.data), n, n)}.log_determinant());
+                value.emplace(numerical::lu_decomposition<T> {matrix_of_operand<T>(left, n, n)}.log_determinant());
             }
             PyObject* sign {rank0(value->first)}; // new ref
             if (sign == nullptr) {

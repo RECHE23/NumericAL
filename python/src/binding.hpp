@@ -1375,9 +1375,9 @@ inline constexpr std::size_t mixed_precision_least {2000};
 
 // A float64 system, A the n × n row-major \p source (read, never written), solved as do_solve_mixed says: the one path
 // whatever holds A, a Tensor or a NumPy array read where it lies.
-inline any_tensor solve_mixed(const double* source, std::size_t n, const real_tensor& b)
+template <typename Copy>
+any_tensor solve_mixed_of(const Copy& copy, std::size_t n, const real_tensor& b)
 {
-    const auto        copy = [source, n] { return matrix_of_elements(source, n, n); };
     const std::size_t k {b.shape().size() == 1 ? 1 : b.shape()[1]};
     if (n < mixed_precision_least || b.shape()[0] != n || k * 64 > n) {
         return solve_copied(copy(), b);
@@ -1392,6 +1392,12 @@ inline any_tensor solve_mixed(const double* source, std::size_t n, const real_te
         return any_tensor {real_tensor {b.shape(), std::move(*x).elements()}};
     }
     return solve_copied(copy(), b);
+}
+
+// The solve of the row-major `n × n` at `source`, as solve_mixed_of, each copy of it its elements in order.
+inline any_tensor solve_mixed(const double* source, std::size_t n, const real_tensor& b)
+{
+    return solve_mixed_of([source, n] { return matrix_of_elements(source, n, n); }, n, b);
 }
 
 inline any_tensor do_solve_mixed(const real_tensor& a, const real_tensor& b)
@@ -4087,6 +4093,8 @@ inline std::optional<PyObject*> borrowed_product(PyObject* a, PyObject* b)
 PyObject* module_borrowed_product(PyObject* /*self*/, PyObject* args); // in products.cpp
 
 // The elements of a borrowed operand of `T` (borrow_operand's dtype index 0 or 1) as an owned tensor: asarray's copy.
+// A column-major matrix (`transposed`, its columns one after the other: borrow_operand reads no other) transposed by
+// tiles on the way.
 template <typename T>
 numerical::tensor<T> owned_copy(const borrowed_operand& operand)
 {
@@ -4094,9 +4102,30 @@ numerical::tensor<T> owned_copy(const borrowed_operand& operand)
     for (const std::size_t extent : operand.shape) {
         count *= extent;
     }
-    const T* const       first {static_cast<const T*>(operand.data)};
+    const T* const first {static_cast<const T*>(operand.data)};
+    if (operand.transposed) {
+        numerical::buffer<T> values(count);
+        numerical::detail::transpose_into(first, operand.shape[1], operand.shape[0], values.data());
+        return numerical::tensor<T> {operand.shape, std::move(values)};
+    }
     numerical::buffer<T> values(first, first + count);
     return numerical::tensor<T> {operand.shape, std::move(values)};
+}
+
+// The `rows × cols` matrix of a borrowed operand of `T`, row-major, its one copy: a column-major one (`transposed`)
+// transposed by tiles on the way, where asarray's Tensor of it was a second copy before the one the factorisation takes
+// (order 470 on four AVX2 cores: cholesky 1070 µs, 854 from C order).
+template <typename T>
+numerical::matrix<T> matrix_of_operand(const borrowed_operand& operand,
+                                       std::size_t             rows,
+                                       std::size_t             cols)
+{
+    if (!operand.transposed) {
+        return matrix_of_elements(static_cast<const T*>(operand.data), rows, cols);
+    }
+    numerical::buffer<T> values(rows * cols);
+    numerical::detail::transpose_into(static_cast<const T*>(operand.data), cols, rows, values.data());
+    return numerical::matrix<T> {rows, cols, std::move(values)};
 }
 
 // _borrowed_linalg(name, a[, b]) -> the answer, or NotImplemented: qr (b its mode), qr_r and qr_pivoted (b its complete

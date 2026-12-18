@@ -3504,8 +3504,70 @@ namespace numerical {
     //!        stay in the cache, where a whole column read across rows misses on every element.
     inline constexpr std::size_t qr_transpose_tile {32};
 
+#if defined(NUMERICAL_NEON_COMPILED)
+    /*!
+     * \brief The `4 × 4` doubles at \p from (rows \p cols apart) into \p to (rows \p rows apart) as their transpose, by
+     *        `2 × 2` blocks in the vector registers: two runs of two read, two written. On arm64 a tile's column read
+     *        across its rows, one element a row, took 1.7 times as long (order 1000: 187 µs, 96 so; order 2000 1050,
+     *        685), under clang and GCC alike.
+     */
+    inline void transpose_four(const double* from,
+                               std::size_t   cols,
+                               double*       to,
+                               std::size_t   rows) noexcept
+    {
+      for (std::size_t r {0}; r < 4; r += 2) {
+        for (std::size_t c {0}; c < 4; c += 2) {
+          const float64x2_t upper {vld1q_f64(from + (r * cols) + c)};
+          const float64x2_t lower {vld1q_f64(from + ((r + 1) * cols) + c)};
+          vst1q_f64(to + (c * rows) + r, vzip1q_f64(upper, lower));
+          vst1q_f64(to + ((c + 1) * rows) + r, vzip2q_f64(upper, lower));
+        }
+      }
+    }
+
+#endif
+
+    //! \brief The rows \p i0 to \p i1 and columns \p j0 to \p j1 of a tile of \ref transpose_into, four rows at a time by
+    //!        `4 × 4` blocks of doubles on arm64 (`transpose_four`, compiled there alone). \return The first row left
+    //!        to the plain loop: \p i0 for any other type or processor.
+    template <typename T>
+    [[nodiscard]] std::size_t transpose_by_fours([[maybe_unused]] const T   * from,
+                                                 [[maybe_unused]] std::size_t rows,
+                                                 [[maybe_unused]] std::size_t cols,
+                                                 [[maybe_unused]] T*          to,
+                                                 std::size_t                  i0,
+                                                 [[maybe_unused]] std::size_t i1,
+                                                 [[maybe_unused]] std::size_t j0,
+                                                 [[maybe_unused]] std::size_t j1) noexcept
+    {
+#if defined(NUMERICAL_NEON_COMPILED)
+      if constexpr (std::is_same_v<T, double>) {
+        std::size_t i {i0};
+        for (; i + 4 <= i1; i += 4) {
+          std::size_t j {j0};
+          for (; j + 4 <= j1; j += 4) {
+            transpose_four(from + (i * cols) + j, cols, to + (j * rows) + i, rows);
+          }
+          for (; j < j1; ++j) {
+            for (std::size_t r {i}; r < i + 4; ++r) {
+              to[(j * rows) + r] = from[(r * cols) + j];
+            }
+          }
+        }
+        return i;
+      }
+      else {
+        return i0;
+      }
+#else
+      return i0;
+#endif
+    }
+
     //! \brief The row-major `rows × cols` \p from into \p to as its transpose, `cols × rows` row-major, by tiles,
-    //!        bands of them on the threads (a pass bound by the memory, its bounds captured by value).
+    //!        bands of them on the threads (a pass bound by the memory, its bounds captured by value); on arm64, doubles
+    //!        by `4 × 4` blocks within a tile (\ref transpose_by_fours).
     template <typename T>
     void transpose_into(const T*    from,
                         std::size_t rows,
@@ -3518,10 +3580,13 @@ namespace numerical {
       }
       parallel_for((rows + qr_transpose_tile - 1) / qr_transpose_tile, memory_element_weight * qr_transpose_tile * cols, [from, rows, cols, to](std::size_t band) {
                      const std::size_t i0 {band * qr_transpose_tile};
+                     const std::size_t i1 {std::min(i0 + qr_transpose_tile, rows)};
                      for (std::size_t j0 {0}; j0 < cols; j0 += qr_transpose_tile) {
-                       for (std::size_t j {j0}; j < std::min(j0 + qr_transpose_tile, cols); ++j) {
-                         for (std::size_t i {i0}; i < std::min(i0 + qr_transpose_tile, rows); ++i) {
-                           to[(j * rows) + i] = from[(i * cols) + j];
+                       const std::size_t j1 {std::min(j0 + qr_transpose_tile, cols)};
+                       const std::size_t i  {transpose_by_fours(from, rows, cols, to, i0, i1, j0, j1)};
+                       for (std::size_t j {j0}; j < j1; ++j) {
+                         for (std::size_t r {i}; r < i1; ++r) {
+                           to[(j * rows) + r] = from[(r * cols) + j];
                          }
                        }
                      }
