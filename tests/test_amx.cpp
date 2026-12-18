@@ -105,14 +105,20 @@ namespace {
 // bit, with rows and columns past a multiple of eight. Smaller, larger, rows longer than a dot chunk, or off the AMX
 // path, the NEON rows answer, within a rounding.
 // A double product runs on the AMX from 2^11 multiply-adds unless C lies within one tile (fewer than 32 rows and 16
-// columns), however deep: the vector tile's chains, the same bits, are faster there.
+// columns) and takes the vector tile fewer than five slivers of 4 × 12, or less than a depth of 128: the vector tile's
+// chains, the same bits, are faster there.
 TEST(a_double_product_runs_on_the_amx_where_its_tiles_pay)
 {
   using numerical::detail::amx_suits;
   EXPECT(!amx_suits(16, 16, 4));       // too little work
   EXPECT(amx_suits(16, 16, 8));        // 2^11 multiply-adds
-  EXPECT(!amx_suits(8, 8, 1024));      // within one tile, however deep
-  EXPECT(!amx_suits(31, 15, 4096));    // the largest C within one
+  EXPECT(!amx_suits(8, 8, 1024));      // within one tile, two slivers, however deep
+  EXPECT(!amx_suits(16, 12, 4096));    // four slivers, however deep
+  EXPECT(amx_suits(17, 12, 128));      // five slivers, deep enough
+  EXPECT(!amx_suits(17, 12, 127));     // five slivers, too shallow
+  EXPECT(amx_suits(20, 13, 526));      // ten slivers
+  EXPECT(amx_suits(31, 15, 4096));     // the largest C within one tile, sixteen slivers
+  EXPECT(!amx_suits(31, 15, 127));     // too shallow
   EXPECT(amx_suits(32, 15, 1024));     // a tile's rows
   EXPECT(amx_suits(64, 2, 2048));      // tall, enough work
   EXPECT(amx_suits(4, 16, 512));       // a tile's columns, enough work
