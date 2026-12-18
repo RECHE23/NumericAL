@@ -38,6 +38,12 @@ A change that can break code is listed under **Breaking** and held for a month's
   470, Fortran order against C order: `cholesky` +361 → +16 µs, `inv` +489 → +51, `det` +210 → +17; order 213
   +53…+64 → +1…+7. M1 Pro, order 213: `cholesky` +17 → +5, `det` +23 → +6.
 
+- **On arm64 under Clang, a real product of 9 to 15 columns runs by rows on the threads where they pay for three or
+  more**: narrower than the AMX's tile, the packed product shared out little of its work. The same bits (both round
+  each term as the tile does). M1 Pro, eight threads: 200 × 526 by 526 × 10 35 → 15 µs, 776 × 1148 by 1148 × 10
+  278 → 113, 472 × 690 by 690 × 14 89 → 43; on 270 drawn products of 9 to 15 columns, those it moves 0.85 times as
+  long on the AMX path, 0.75 on NEON's, none longer; one thread unchanged.
+
 ### Fixed
 
 - **Built as C++23 or later with libc++ (Apple clang among them), the containers no longer corrupt the heap**: the
