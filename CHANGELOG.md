@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.13 — 2026-12-19
+
 ### Changed
 
 - **`einsum` summing a NumPy array of rows apart (every other row, `a[::2]`) along one axis (`"ij->i"`, `"ij->j"`)
