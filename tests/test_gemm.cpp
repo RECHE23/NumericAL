@@ -714,6 +714,35 @@ namespace {
   }
 } // namespace
 
+// The plain loop's row-major copy of an operand given transposed: its rows together (by tiles, on the threads) and
+// apart (by pieces), a row, a column, partial tiles, one thread and four, each element where the transpose puts it.
+TEST(an_operand_given_transposed_is_copied_row_major)
+{
+  bool placed {true};
+  for (const auto& [rows, cols] : {std::array<std::size_t, 2> {1, 70}, {70, 1}, {37, 70}, {145, 668}}) {
+    for (const std::size_t ld : {rows, rows + 3}) {
+      std::vector<double> x(cols * ld, -1.0); // the transpose, cols × rows, its rows ld apart
+      for (std::size_t j {0}; j < cols; ++j) {
+        for (std::size_t i {0}; i < rows; ++i) {
+          x[(j * ld) + i] = static_cast<double>((i * cols) + j) + 0.5;
+        }
+      }
+      for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+        numerical::set_max_threads(threads);
+        numerical::buffer<double> scratch;
+        std::size_t               ld_out {};
+        const double* const       copy   {numerical::detail::rows_from_transpose(x.data(), ld, rows, cols, scratch, ld_out)};
+        placed = placed && ld_out == cols;
+        for (std::size_t e {0}; e < rows * cols; ++e) {
+          placed = placed && copy[e] == static_cast<double>(e) + 0.5;
+        }
+      }
+      numerical::set_max_threads(0);
+    }
+  }
+  EXPECT(placed);
+}
+
 // Either operand given transposed: the plain loop's small products, the tiles' (partial slivers of A and B, several
 // panels of depth and blocks of columns), and for complex numbers gemm_split's copies of the parts on either side
 // of its choice, on every path this machine runs, in each of the four types; an empty product leaves C as it is.

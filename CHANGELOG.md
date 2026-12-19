@@ -20,6 +20,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   where it gathered and scattered one line at a time. The same bits. M1 Pro, one core: 148 lines of one point 4.7 →
   1.9 µs, 490 of two 16.8 → 5.7, 330 of three 13.3 → 6.1, 512 of 128 352 → 188; long lines unchanged.
 
+- **A product by an operand given transposed (a Fortran-order NumPy array, `A @ B.T`) that runs by rows copies it
+  row-major by tiles, on the threads**, where it was copied by pieces on one thread. The same bits. x86-64 (AVX2,
+  eight threads): 30 × 145 by 145 × 668 with B transposed 231 → 70 µs, 100 × 300 by 300 × 50 45 → 28, 8 × 3 by
+  3 × 546 3.5 → 1.7; the products the tiles run unchanged.
+
 ## 2026.12.12 — 2026-12-18
 
 ### Changed
