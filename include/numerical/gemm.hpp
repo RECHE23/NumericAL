@@ -6049,7 +6049,7 @@ namespace numerical::detail {
     parallel_for((rows + column_rows - 1) / column_rows, column_rows * cols * matrix_vector_weight, [&](std::size_t block) {
                    const std::size_t first  {block * column_rows};
                    const std::size_t height {std::min(column_rows, rows - first)};
-                   buffer<T>         sums(partials * height, T {});
+                   buffer<T>         sums(partials * height); // written whole
                    const T* const    part {a + first};
                    avx2_column_partials<partials>(part, lda, height, done, x, sums.data());
                    columns_finish(part, lda, height, done, cols, x, sums.data(), y + first);

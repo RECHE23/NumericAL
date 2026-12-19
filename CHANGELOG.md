@@ -16,6 +16,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   core, every other row of doubles: 509 × 435 116 → 63 µs (NumPy 51), 200 × 300 40.5 → 18.5, 1000 × 64 47.5 → 27.5;
   eight threads 509 × 435 59 → 26 (NumPy 45).
 
+- **On x86-64 (AVX2 and AVX-512) a real column-major matrix times a vector (a Fortran-order NumPy array, `a.T @ x`)
+  keeps each partial sum in a register over its columns**, sixteen rows (thirty-two of `float`) at a time, where a
+  column at a time loaded and stored every row's partial sums at each. The same bits. One AVX2 core, from Python:
+  `double` 200 × 274 16.5 → 11.4 µs (NumPy 8.3), 500 × 500 78 → 56 (NumPy 34), 131 × 67 4.2 → 2.8 (NumPy 2.1).
+
 ## 2026.12.13 — 2026-12-19
 
 ### Changed

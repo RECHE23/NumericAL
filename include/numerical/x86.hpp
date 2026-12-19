@@ -1822,12 +1822,71 @@ namespace numerical::detail {
     return total;
   }
 
+  //! \brief The rows \ref avx2_column_partials takes together, in `double`: four registers, four chains of fused
+  //!        multiply-adds apart, each partial sum kept in its register over its columns and stored once.
+  inline constexpr std::size_t column_strip {16};
+
+  /*!
+   * \brief \ref avx2_column_partials over the \p Vectors registers of rows from \p a (column `j` at `a + j · lda`), their
+   *        partial sums into \p sums (partial `p` at `p · rows` on): each partial's columns `p`, `p + Partials`, …
+   *        multiplied and added in ascending order in its registers, from +0, then stored.
+   */
+  template <std::size_t Partials, std::size_t Vectors>
+  NUMERICAL_TARGET("avx2,fma") inline void avx2_column_strip(const double* a,
+                                                             std::size_t   lda,
+                                                             std::size_t   rows,
+                                                             std::size_t   done,
+                                                             const double* x,
+                                                             double*       sums) noexcept
+  {
+    for (std::size_t p {0}; p < Partials; ++p) {
+      std::array<ymm_register, Vectors> acc {};
+      for (std::size_t j {p}; j < done; j += Partials) {
+        const __m256d       xv  {_mm256_set1_pd(x[j])};
+        const double* const col {a + (j * lda)};
+        for (std::size_t k {0}; k < Vectors; ++k) {
+          acc[k].v = _mm256_fmadd_pd(_mm256_loadu_pd(col + (4 * k)), xv, acc[k].v);
+        }
+      }
+      for (std::size_t k {0}; k < Vectors; ++k) {
+        _mm256_storeu_pd(sums + (p * rows) + (4 * k), acc[k].v);
+      }
+    }
+  }
+
+  //! \brief \ref avx2_column_strip of `float`: eight rows a register.
+  template <std::size_t Partials, std::size_t Vectors>
+  NUMERICAL_TARGET("avx2,fma") inline void avx2_column_strip(const float* a,
+                                                             std::size_t  lda,
+                                                             std::size_t  rows,
+                                                             std::size_t  done,
+                                                             const float* x,
+                                                             float*       sums) noexcept
+  {
+    for (std::size_t p {0}; p < Partials; ++p) {
+      std::array<ymm_register_f32, Vectors> acc {};
+      for (std::size_t j {p}; j < done; j += Partials) {
+        const __m256       xv  {_mm256_set1_ps(x[j])};
+        const float* const col {a + (j * lda)};
+        for (std::size_t k {0}; k < Vectors; ++k) {
+          acc[k].v = _mm256_fmadd_ps(_mm256_loadu_ps(col + (8 * k)), xv, acc[k].v);
+        }
+      }
+      for (std::size_t k {0}; k < Vectors; ++k) {
+        _mm256_storeu_ps(sums + (p * rows) + (8 * k), acc[k].v);
+      }
+    }
+  }
+
   /*!
    * \brief The partial sums \ref avx2_dot_blocks and \ref avx512_dot_blocks (\p Partials 32) keep for each of
    *        \p rows rows of the column-major \p a (column `j` at `a + j · lda`) times \p x, over its first \p done
    *        columns (a multiple of \p Partials): element `j` of a row into its partial `j mod Partials` by one fused
-   *        multiply-add, in ascending order, as the kernels' lanes take it; \p sums (`Partials × rows`, partial `p` of row
-   *        `r` at `p · rows + r`) zero before. A column's rows lie together, so four rows a vector.
+   *        multiply-add, in ascending order, from +0, as the kernels' lanes take it; \p sums (`Partials × rows`, partial
+   *        `p` of row `r` at `p · rows + r`) written whole. A column's rows lie together, so four rows a vector, and
+   *        \ref column_strip rows at a time (\ref avx2_column_strip): each partial sum stored once, where a column at a
+   *        time loaded and stored them all at each (one AVX2 core, `double`: 200 × 274 15.5 µs against 11.3, 500 × 500
+   *        74.6 against 53.0, the bits the same).
    */
   template <std::size_t Partials>
   NUMERICAL_TARGET("avx2,fma") inline void avx2_column_partials(const double* a,
@@ -1837,16 +1896,20 @@ namespace numerical::detail {
                                                                 const double* x,
                                                                 double*       sums) noexcept
   {
-    for (std::size_t j {0}; j < done; ++j) {
-      double* const       s   {sums + ((j % Partials) * rows)};
-      const double* const col {a + (j * lda)};
-      const __m256d       xv  {_mm256_set1_pd(x[j])};
-      std::size_t         r   {0};
-      for (; r + 4 <= rows; r += 4) {
-        _mm256_storeu_pd(s + r, _mm256_fmadd_pd(_mm256_loadu_pd(col + r), xv, _mm256_loadu_pd(s + r)));
-      }
-      for (; r < rows; ++r) {
-        s[r] = std::fma(col[r], x[j], s[r]);
+    std::size_t r {0};
+    for (; r + column_strip <= rows; r += column_strip) {
+      avx2_column_strip<Partials, column_strip / 4>(a + r, lda, rows, done, x, sums + r);
+    }
+    for (; r + 4 <= rows; r += 4) {
+      avx2_column_strip<Partials, 1>(a + r, lda, rows, done, x, sums + r);
+    }
+    for (; r < rows; ++r) {
+      for (std::size_t p {0}; p < Partials; ++p) {
+        double sum {0.0};
+        for (std::size_t j {p}; j < done; j += Partials) {
+          sum = std::fma(a[(j * lda) + r], x[j], sum);
+        }
+        sums[(p * rows) + r] = sum;
       }
     }
     _mm256_zeroupper(); // the upper halves cleared: code past the kernel may be SSE alone
@@ -1899,16 +1962,20 @@ namespace numerical::detail {
                                                                 const float* x,
                                                                 float*       sums) noexcept
   {
-    for (std::size_t j {0}; j < done; ++j) {
-      float* const       s   {sums + ((j % Partials) * rows)};
-      const float* const col {a + (j * lda)};
-      const __m256       xv  {_mm256_set1_ps(x[j])};
-      std::size_t        r   {0};
-      for (; r + 8 <= rows; r += 8) {
-        _mm256_storeu_ps(s + r, _mm256_fmadd_ps(_mm256_loadu_ps(col + r), xv, _mm256_loadu_ps(s + r)));
-      }
-      for (; r < rows; ++r) {
-        s[r] = std::fma(col[r], x[j], s[r]);
+    std::size_t r {0};
+    for (; r + (2 * column_strip) <= rows; r += 2 * column_strip) {
+      avx2_column_strip<Partials, column_strip / 4>(a + r, lda, rows, done, x, sums + r);
+    }
+    for (; r + 8 <= rows; r += 8) {
+      avx2_column_strip<Partials, 1>(a + r, lda, rows, done, x, sums + r);
+    }
+    for (; r < rows; ++r) {
+      for (std::size_t p {0}; p < Partials; ++p) {
+        float sum {0.0F};
+        for (std::size_t j {p}; j < done; j += Partials) {
+          sum = std::fma(a[(j * lda) + r], x[j], sum);
+        }
+        sums[(p * rows) + r] = sum;
       }
     }
     _mm256_zeroupper(); // the upper halves cleared: code past the kernel may be SSE alone
