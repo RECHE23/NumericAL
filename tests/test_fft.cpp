@@ -273,6 +273,93 @@ TEST(a_line_has_the_same_bits_alone_among_others_and_on_any_threads)
   EXPECT(padded.shape() == (std::vector<std::size_t> {3, 2}) && padded.data()[5] == std::complex<double>(0.0, 0.0));
 }
 
+// Short real lines apart (along a first axis of many columns), taken by blocks of neighbours: each column's fft, rfft
+// and irfft that column's alone to the bit, on one thread and on four (where the blocks narrow to share the columns),
+// a last block of fewer columns, lines of one to five points.
+TEST(short_lines_apart_have_their_bits_alone_on_any_threads)
+{
+  bool same {true};
+  for (const std::size_t points : {std::size_t {1}, std::size_t {2}, std::size_t {3}, std::size_t {5}}) {
+    for (const std::size_t cols : {std::size_t {7}, std::size_t {333}, std::size_t {20000}}) {
+      std::vector<double> values(points * cols);
+      for (std::size_t i {0}; i < values.size(); ++i) {
+        values[i] = std::sin(0.37 * static_cast<double>(i)) + 0.25;
+      }
+      const tensor<double> x {{points, cols}, values};
+      for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+        numerical::set_max_threads(threads);
+        const tensor<std::complex<double>> full    {numerical::fft(x, std::nullopt, 0)};
+        const tensor<std::complex<double>> half    {numerical::rfft(x, std::nullopt, 0)};
+        const tensor<double>               back    {numerical::irfft(half, points, 0)};
+        const std::size_t                  kept    {(points / 2) + 1};
+        std::vector<std::size_t>           sampled; // every 97th column, and the last block's last
+        for (std::size_t c {0}; c < cols; c += 97) {
+          sampled.push_back(c);
+        }
+        sampled.push_back(cols - 1);
+        for (const std::size_t c : sampled) {
+          std::vector<double> column(points);
+          for (std::size_t r {0}; r < points; ++r) {
+            column[r] = values[(r * cols) + c];
+          }
+          const tensor<double>               line       {{points}, column};
+          const tensor<std::complex<double>> line_full  {numerical::fft(line)};
+          const tensor<std::complex<double>> line_half  {numerical::rfft(line)};
+          const tensor<double>               line_back  {numerical::irfft(line_half, points)};
+          for (std::size_t r {0}; r < points; ++r) {
+            same = same && full.data()[(r * cols) + c] == line_full.data()[r] && back.data()[(r * cols) + c] == line_back.data()[r];
+          }
+          for (std::size_t r {0}; r < kept; ++r) {
+            same = same && half.data()[(r * cols) + c] == line_half.data()[r];
+          }
+        }
+      }
+      numerical::set_max_threads(0);
+    }
+  }
+  // An irfft of short lines apart into long ones (151 frequencies to 300 points): a line at a time, each its own alone.
+  {
+    const std::size_t                 points {300};
+    const std::size_t                 freqs  {(points / 2) + 1};
+    const std::size_t                 width  {5};
+    std::vector<std::complex<double>> spectra(freqs * width);
+    for (std::size_t i {0}; i < spectra.size(); ++i) {
+      spectra[i] = {std::sin(0.21 * static_cast<double>(i)), std::cos(0.13 * static_cast<double>(i))};
+    }
+    const tensor<double> lines {numerical::irfft(tensor<std::complex<double>> {{freqs, width}, spectra}, points, 0)};
+    for (std::size_t c {0}; c < width; ++c) {
+      std::vector<std::complex<double>> column(freqs);
+      for (std::size_t r {0}; r < freqs; ++r) {
+        column[r] = spectra[(r * width) + c];
+      }
+      const tensor<double> alone {numerical::irfft(tensor<std::complex<double>> {{freqs}, column}, points)};
+      for (std::size_t r {0}; r < points; ++r) {
+        same = same && lines.data()[(r * width) + c] == alone.data()[r];
+      }
+    }
+  }
+  // Long lines apart, padded (n past the axis): a line at a time, each column's transform its own padded alone.
+  const std::size_t   extent {300};
+  const std::size_t   cols   {9};
+  const std::size_t   n      {700};
+  std::vector<double> values(extent * cols);
+  for (std::size_t i {0}; i < values.size(); ++i) {
+    values[i] = std::cos(0.11 * static_cast<double>(i));
+  }
+  const tensor<std::complex<double>> padded {numerical::fft(tensor<double> {{extent, cols}, values}, n, 0)};
+  for (std::size_t c {0}; c < cols; ++c) {
+    std::vector<double> column(extent);
+    for (std::size_t r {0}; r < extent; ++r) {
+      column[r] = values[(r * cols) + c];
+    }
+    const tensor<std::complex<double>> alone {numerical::fft(tensor<double> {{extent}, column}, n)};
+    for (std::size_t r {0}; r < n; ++r) {
+      same = same && padded.data()[(r * cols) + c] == alone.data()[r];
+    }
+  }
+  EXPECT(same);
+}
+
 // Many lengths in turn: the least recently used plan dropped past the store's size, the one in use kept; a plan held
 // outlives its eviction.
 namespace {

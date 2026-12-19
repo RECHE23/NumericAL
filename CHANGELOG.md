@@ -15,6 +15,11 @@ A change that can break code is listed under **Breaking** and held for a month's
   converted whole). The same bits. M1 Pro, 409 × 142 doubles, every other row: `"ij->j"` 41.9 → 13.1 µs (NumPy 20.1),
   `"ij->i"` 48.6 → 17.2.
 
+- **A transform of short lines along an axis whose lines lie apart (`fft`, `rfft`, `irfft` along a first axis of many
+  columns) takes the lines by blocks of neighbours**, each row of a block read and written as its neighbours lie,
+  where it gathered and scattered one line at a time. The same bits. M1 Pro, one core: 148 lines of one point 4.7 →
+  1.9 µs, 490 of two 16.8 → 5.7, 330 of three 13.3 → 6.1, 512 of 128 352 → 188; long lines unchanged.
+
 ## 2026.12.12 — 2026-12-18
 
 ### Changed

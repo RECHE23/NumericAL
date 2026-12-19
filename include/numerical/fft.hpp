@@ -2762,6 +2762,65 @@ namespace numerical {
 #endif
     }
 
+    //! \brief The elements, in and out, of the block of neighbouring short lines \ref lines_along transforms at once along
+    //!        an axis whose lines lie apart: 16 KiB of complex `double`, in the L1 cache with a line's working space.
+    inline constexpr std::size_t fft_lines_block_elements {1024};
+
+    /*!
+     * \brief \ref lines_along's lines apart, short enough that \p width of them fill a block of elements
+     *        (\ref fft_lines_block_elements), a block of neighbours at a time: each row of the block read and written as
+     *        its neighbours lie, the working spaces taken once a block, each line passed to \p line as alone. A line at a
+     *        time, short lines took three times as long as lines together (148 lines of one point apart: 4.7 µs, 1.8
+     *        together). Narrower where the threads would get fewer than four blocks each.
+     */
+    template <typename In,
+              typename Out,
+              typename C,
+              typename Line>
+    [[nodiscard]] tensor<Out> lines_apart_by_blocks(const fft_source<In>& a,
+                                                    std::size_t           index,
+                                                    std::size_t           in_points,
+                                                    fft_output<Out>&&     result,
+                                                    std::size_t           work,
+                                                    Line&                 line,
+                                                    std::size_t           width,
+                                                    std::size_t           line_work)
+    {
+      const std::size_t extent     {a.shape[index]};
+      const std::size_t out_points {result.shape[index]};
+      const axis_walk   walk       {walk_along(result.shape, index)};
+      buffer<Out>&      out        {result.out};
+      const std::size_t kept       {std::min(in_points, extent)};
+      const In* const   from       {a.data};
+      const std::size_t threads    {parallel_threads(walk.outer * walk.inner, line_work)};
+      const std::size_t lines_most {std::max<std::size_t>(1, threads <= 1 ? width : std::min(width, (walk.outer * walk.inner) / (4 * threads)))};
+      const std::size_t blocks     {(walk.inner + lines_most - 1) / lines_most};
+      parallel_for(walk.outer * blocks, line_work * lines_most, [&](std::size_t number) {
+                     const std::size_t   outer {number / blocks};
+                     const std::size_t   first {(number % blocks) * lines_most};
+                     const std::size_t   lines {std::min(lines_most, walk.inner - first)};
+                     const In* const     in    {from + (outer * extent * walk.inner) + first};
+                     Out* const          to    {out.data() + (outer * out_points * walk.inner) + first};
+                     fft_scratch<C, 0>   space {work};
+                     fft_scratch<In, 1>  gathered {lines * in_points};
+                     fft_scratch<Out, 2> line_out {lines * out_points};
+                     for (std::size_t k {0}; k < in_points; ++k) {
+                       for (std::size_t b {0}; b < lines; ++b) {
+                         gathered.data()[(b * in_points) + k] = k < kept ? in[(k * walk.inner) + b] : In {};
+                       }
+                     }
+                     for (std::size_t b {0}; b < lines; ++b) {
+                       line(gathered.data() + (b * in_points), line_out.data() + (b * out_points), space.data());
+                     }
+                     for (std::size_t k {0}; k < out_points; ++k) {
+                       for (std::size_t b {0}; b < lines; ++b) {
+                         to[(k * walk.inner) + b] = line_out.data()[(b * out_points) + k];
+                       }
+                     }
+                   });
+      return std::move(result).take();
+    }
+
     /*!
      * \brief A transform of each line of \p a along axis \p index into the lines of \p result: each line gathered (its
      *        first \p in_points elements, padded with zeros), passed with its output line, both together, and the
@@ -2794,7 +2853,13 @@ namespace numerical {
                      });
         return std::move(result).take();
       }
-      parallel_for(walk.outer * walk.inner, 5 * (in_points + out_points) * static_cast<std::size_t>(std::bit_width(in_points + out_points)),
+      const std::size_t line_work {5 * (in_points + out_points) * static_cast<std::size_t>(std::bit_width(in_points + out_points))};
+      // Lines short enough for two of them to a block, in and out: their sum then neither wraps nor is 0.
+      if (std::max(in_points, out_points) <= fft_lines_block_elements / 4) { // one condition: a && is a branch of its own
+        const std::size_t width {fft_lines_block_elements / std::max<std::size_t>(1, in_points + out_points)};
+        return lines_apart_by_blocks<In, Out, C>(a, index, in_points, std::move(result), work, line, std::min(width, walk.inner), line_work);
+      }
+      parallel_for(walk.outer * walk.inner, line_work,
                    [&](std::size_t number) {
                      const std::size_t      outer {number / walk.inner};
                      const std::size_t      inner {number % walk.inner};
