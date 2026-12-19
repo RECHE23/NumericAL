@@ -25,6 +25,10 @@ A change that can break code is listed under **Breaking** and held for a month's
   eight threads): 30 × 145 by 145 × 668 with B transposed 231 → 70 µs, 100 × 300 by 300 × 50 45 → 28, 8 × 3 by
   3 × 546 3.5 → 1.7; the products the tiles run unchanged.
 
+- **On the x86-64 AVX paths, a complex column-major matrix of fewer than eight columns times a vector (a
+  Fortran-order NumPy array `a.T @ x`) runs on its copy's rows**, where it read each row's few elements a column
+  apart. The same bits. One AVX2 core, from Python: complex128 243 × 5 5.6 → 3.7 µs, 831 × 6 14.9 → 10.9.
+
 ## 2026.12.12 — 2026-12-18
 
 ### Changed

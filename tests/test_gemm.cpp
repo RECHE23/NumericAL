@@ -1625,7 +1625,7 @@ namespace {
   bool column_major_gives_copys_bits()
   {
     bool same {true};
-    for (const std::size_t cols : {std::size_t {1}, std::size_t {15}, std::size_t {16}, std::size_t {17}, std::size_t {31},
+    for (const std::size_t cols : {std::size_t {1}, std::size_t {7}, std::size_t {8}, std::size_t {15}, std::size_t {16}, std::size_t {17}, std::size_t {31},
                                    std::size_t {32}, std::size_t {33}, std::size_t {63}, std::size_t {64}, std::size_t {65},
                                    std::size_t {129}, std::size_t {275}}) {
       for (const std::size_t rows : {std::size_t {1}, std::size_t {3}, std::size_t {4}, std::size_t {9}, std::size_t {37},

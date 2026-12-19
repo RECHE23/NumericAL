@@ -5976,6 +5976,15 @@ namespace numerical::detail {
   //!        cores, 500 × 500 by a vector: 33 µs in two blocks of 256 rows, 19.6 in four of 128).
   inline constexpr std::size_t column_rows {128};
 
+#ifdef NUMERICAL_X86_COMPILED
+  //! \brief The fewest columns the complex \ref columns_times_vector reads in place on the x86-64 AVX paths: fewer,
+  //!        each row's few elements a stride apart cost more than a copy of the transpose by tiles and its rows'
+  //!        product, the same bits (one AVX2 core, complex128 243 × 5: 3.95 µs in place, 2.19 copied; 831 × 6 12.5,
+  //!        8.1; from Python 5.6 → 3.7 and 14.9 → 10.9). From eight the columns in place were faster (complex128
+  //!        500 × 16: 10.8, 11.5). Real matrices gained nothing from Python (`double` 243 × 5: 2.0 µs, 2.3 copied).
+  inline constexpr std::size_t columns_least {8};
+#endif
+
   /*!
    * \brief `amx_dot_rows_f64`'s sums of the \p rows rows of the column-major \p a (column `j` at `a + j · lda`)
    *        without the AMX: lane `j mod 8` of each row its fused multiply-adds in ascending order of `j`, a column at a
@@ -6100,6 +6109,12 @@ namespace numerical::detail {
     const std::size_t     height {std::clamp<std::size_t>((((rows / (2 * max_threads())) + 15) / 16) * 16, 16, column_rows)};
 #  ifdef NUMERICAL_X86_COMPILED
     if (gemm_path_current() != gemm_path::portable) { // avx2_complex_dot's slots, on the AVX-512 path too
+      if (cols < columns_least) { // few columns: their copy's rows, the same bits
+        buffer<C> copy(rows * cols);
+        transpose_into(a, cols, rows, copy.data());
+        matrix_times_vector(copy.data(), cols, rows, cols, x, y);
+        return true;
+      }
       using R = typename C::value_type;
       constexpr std::size_t slots {std::is_same_v<R, double> ? 8 : 16};
       const std::size_t     done  {cols - (cols % slots)};
