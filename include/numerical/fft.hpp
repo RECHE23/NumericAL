@@ -2581,6 +2581,34 @@ namespace numerical {
     }
 
     /*!
+     * \brief An even `n = 2h`'s `n/2 + 1` frequencies \p X from the transform \p z of its `h` pairs (\ref real_forward_body):
+     *        `X_k = E_k + w^k·O_k`, `w^k·O_k` as \p Fused, \p registers `(h, z, roots, X)` computing the first of them and
+     *        returning the next `k`. Inlined into each caller.
+     */
+    template <bool Fused,
+              std::floating_point R,
+              typename Registers>
+    NUMERICAL_ALWAYS_INLINE void real_forward_recombine(const real_fft_plan<R>& plan,
+                                                        const std::complex<R>*  z,
+                                                        std::complex<R>*        X,
+                                                        Registers               registers)
+    {
+      using C = std::complex<R>;
+      const std::size_t h {plan.length / 2};
+      X[0] = C {z[0].real() + z[0].imag(), R(0)};
+      X[h] = C {z[0].real() - z[0].imag(), R(0)};
+      for (std::size_t k {registers(h, z, plan.roots.data(), X)}; k < h; ++k) {
+        const C a          {z[k]};
+        const C b          {std::conj(z[h - k])};
+        const C sum        {a + b};
+        const C difference {a - b};
+        const C even       {sum.real() * R(0.5), sum.imag() * R(0.5)};
+        const C odd        {difference.imag() * R(0.5), -difference.real() * R(0.5)}; // −i·d/2
+        X[k] = even + twiddled<Fused>(plan.roots[k], odd);
+      }
+    }
+
+    /*!
      * \brief The transform of \p n real points \p x (together) into \p X (`n/2 + 1` complex numbers), \p work holding
      *        `n/2 + 1` complex numbers beside the plan's work. An even `n = 2h`: the `h` complex numbers
      *        `x_{2j} + i·x_{2j+1}` transformed, then `X_k = E_k + w^k·O_k`, `E_k = (Z_k + conj Z_{h−k})/2`,
@@ -2619,16 +2647,49 @@ namespace numerical {
       }
       std::copy(x, x + n, reinterpret_cast<R*>(start)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the pairs (x[2j], x[2j+1]) as complex numbers, a complex number being its two parts ([complex.numbers])
       forward_fft(*plan.complex, z, work + h, Fused, ahead);
-      X[0] = C {z[0].real() + z[0].imag(), R(0)};
-      X[h] = C {z[0].real() - z[0].imag(), R(0)};
-      for (std::size_t k {registers(h, z, plan.roots.data(), X)}; k < h; ++k) {
-        const C a          {z[k]};
-        const C b          {std::conj(z[h - k])};
+      real_forward_recombine<Fused>(plan, z, X, registers);
+    }
+
+    //! \brief Whether the `h + 1` frequencies \p X of an even `n = 2h` that \ref real_inverse_body reads are finite: the
+    //!        imaginary parts of `X_0` and `X_h` are not.
+    template <std::floating_point R>
+    [[nodiscard]] bool real_spectrum_finite(const std::complex<R>* X,
+                                            std::size_t            h) noexcept
+    {
+      bool finite {std::isfinite(X[0].real()) && std::isfinite(X[h].real())};
+      for (std::size_t k {1}; k < h; ++k) {
+        finite = finite && std::isfinite(X[k].real()) && std::isfinite(X[k].imag());
+      }
+      return finite;
+    }
+
+    /*!
+     * \brief The `h` complex numbers `conj Z_k` of an even `n = 2h` from its `h + 1` frequencies \p X into \p start
+     *        (\ref real_inverse_body): `Z_k = E_k + i·O_k`, `O_k = conj(w^k)·(X_k − conj X_{h−k})/2` as \p Fused,
+     *        \p registers `(h, X, roots, conj Z)` computing the first and returning the next `k`. Inlined into each caller.
+     */
+    template <bool Fused,
+              std::floating_point R,
+              typename Registers>
+    NUMERICAL_ALWAYS_INLINE void real_inverse_separate(const real_fft_plan<R>& plan,
+                                                       const std::complex<R>*  X,
+                                                       std::complex<R>*        start,
+                                                       Registers               registers)
+    {
+      using C = std::complex<R>;
+      const std::size_t h     {plan.length / 2};
+      const C           first {X[0].real(), R(0)};
+      const C           last  {X[h].real(), R(0)};
+      start[0] = std::conj(C {(first.real() + last.real()) * R(0.5), (first.real() - last.real()) * R(0.5)});
+      for (std::size_t k {registers(h, X, plan.roots.data(), start)}; k < h; ++k) {
+        const C a          {X[k]};
+        const C b          {std::conj(X[h - k])};
         const C sum        {a + b};
         const C difference {a - b};
         const C even       {sum.real() * R(0.5), sum.imag() * R(0.5)};
-        const C odd        {difference.imag() * R(0.5), -difference.real() * R(0.5)}; // −i·d/2
-        X[k] = even + twiddled<Fused>(plan.roots[k], odd);
+        const C odd        {twiddled<Fused>(std::conj(plan.roots[k]), C {difference.real() * R(0.5), difference.imag() * R(0.5)})};
+        const C value      {even.real() - odd.imag(), even.imag() + odd.real()}; // E + i·O
+        start[k] = std::conj(value);
       }
     }
 
@@ -2669,29 +2730,13 @@ namespace numerical {
         }
         return;
       }
-      bool finite {std::isfinite(X[0].real()) && std::isfinite(X[h].real())};
-      for (std::size_t k {1}; k < h; ++k) {
-        finite = finite && std::isfinite(X[k].real()) && std::isfinite(X[k].imag());
-      }
-      if (!finite) {
+      if (!real_spectrum_finite(X, h)) {
         real_inverse_whole(n, X, x, scale * R(0.5), Fused); // scale holds the half sums' 2, exact
         return;
       }
       C* const z     {work};
       C* const start {ahead ? work + h : z};
-      const C  first {X[0].real(), R(0)};
-      const C  last  {X[h].real(), R(0)};
-      start[0] = std::conj(C {(first.real() + last.real()) * R(0.5), (first.real() - last.real()) * R(0.5)});
-      for (std::size_t k {registers(h, X, plan.roots.data(), start)}; k < h; ++k) {
-        const C a          {X[k]};
-        const C b          {std::conj(X[h - k])};
-        const C sum        {a + b};
-        const C difference {a - b};
-        const C even       {sum.real() * R(0.5), sum.imag() * R(0.5)};
-        const C odd        {twiddled<Fused>(std::conj(plan.roots[k]), C {difference.real() * R(0.5), difference.imag() * R(0.5)})};
-        const C value      {even.real() - odd.imag(), even.imag() + odd.real()}; // E + i·O
-        start[k] = std::conj(value);
-      }
+      real_inverse_separate<Fused>(plan, X, start, registers);
       forward_fft(*plan.complex, z, work + h, Fused, ahead);
       for (std::size_t j {0}; j < h; ++j) {
         x[2 * j]       = z[j].real() * scale;
@@ -2719,6 +2764,24 @@ namespace numerical {
                                                        R                       scale)
     {
       real_inverse_body<true>(plan, X, x, work, scale, avx2_real_inverse_registers<R>);
+    }
+
+    //! \brief \ref real_forward_recombine fused, built for AVX2 with FMA.
+    template <std::floating_point R>
+    NUMERICAL_TARGET("avx2,fma") void real_forward_recombine_x86(const real_fft_plan<R>& plan,
+                                                                 const std::complex<R>*  z,
+                                                                 std::complex<R>*        X)
+    {
+      real_forward_recombine<true>(plan, z, X, avx2_real_forward_registers<R>);
+    }
+
+    //! \brief \ref real_inverse_separate fused, built for AVX2 with FMA.
+    template <std::floating_point R>
+    NUMERICAL_TARGET("avx2,fma") void real_inverse_separate_x86(const real_fft_plan<R>& plan,
+                                                                const std::complex<R>*  X,
+                                                                std::complex<R>*        start)
+    {
+      real_inverse_separate<true>(plan, X, start, avx2_real_inverse_registers<R>);
     }
 
 #endif
@@ -2761,6 +2824,127 @@ namespace numerical {
       real_inverse_body<true>(plan, X, x, work, scale, no_registers<R>);
 #endif
     }
+
+#ifdef NUMERICAL_X86_COMPILED
+    /*!
+     * \brief \ref real_forward of the \ref fft_lines_width lines of \p n real points from \p x, each \p stride apart, into
+     *        rows of \p X `n/2 + 1` apart: their complex transforms a register of lines at a time
+     *        (\ref fft_lines_together), each line's points placed and its frequencies recombined as real_forward places and
+     *        recombines them, so each line's bits. An even `n`'s lines holding an infinity or a NaN a line at a time, in
+     *        \p work (real_forward's).
+     */
+    template <std::floating_point R>
+    void real_forward_lines(const real_fft_plan<R>& plan,
+                            const R*                x,
+                            std::size_t             stride,
+                            std::complex<R>*        X,
+                            std::complex<R>*        work,
+                            bool                    fused)
+    {
+      using C = std::complex<R>;
+      constexpr std::size_t width  {fft_lines_width<R>};
+      const std::size_t     n      {plan.length};
+      const std::size_t     h      {n / 2};
+      const std::size_t     points {plan.complex->length};
+      bool                  finite {true};
+      for (std::size_t b {0}; b < width; ++b) {
+        finite = finite && all_finite(x + (b * stride), n);
+      }
+      if (!finite) {
+        for (std::size_t b {0}; b < width; ++b) {
+          real_forward(plan, x + (b * stride), X + (b * (h + 1)), work, fused);
+        }
+        return;
+      }
+      fft_scratch<C, 1> lines   {width * points};
+      fft_scratch<C, 2> spectra {width * points};
+      if (n % 2 == 1) {
+        for (std::size_t b {0}; b < width; ++b) {
+          for (std::size_t j {0}; j < n; ++j) {
+            lines.data()[(b * n) + j] = C {x[(b * stride) + j], R(0)};
+          }
+        }
+        fft_lines_together(*plan.complex, lines.data(), n, 1, n, spectra.data(), n, 1, false, R(1));
+        for (std::size_t b {0}; b < width; ++b) {
+          std::copy_n(spectra.data() + (b * n), h + 1, X + (b * (h + 1)));
+        }
+        return;
+      }
+      for (std::size_t b {0}; b < width; ++b) {
+        std::copy_n(x + (b * stride), n, reinterpret_cast<R*>(lines.data() + (b * h))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the pairs as complex numbers, as real_forward_body places them
+      }
+      fft_lines_together(*plan.complex, lines.data(), h, 1, h, spectra.data(), h, 1, false, R(1));
+      for (std::size_t b {0}; b < width; ++b) {
+        real_forward_recombine_x86(plan, spectra.data() + (b * h), X + (b * (h + 1)));
+      }
+    }
+
+    /*!
+     * \brief \ref real_inverse of the \ref fft_lines_width lines of `n/2 + 1` frequencies from \p X, each \p stride apart,
+     *        into rows of \p x `n` apart, times \p scale: their complex transforms a register of lines at a time
+     *        (\ref fft_lines_together), each line's spectrum placed and its points taken as real_inverse places and takes
+     *        them, so each line's bits. An even `n`'s lines holding an infinity or a NaN a line at a time, in \p work
+     *        (real_inverse's).
+     */
+    template <std::floating_point R>
+    void real_inverse_lines(const real_fft_plan<R>& plan,
+                            const std::complex<R>*  X,
+                            std::size_t             stride,
+                            R*                      x,
+                            std::complex<R>*        work,
+                            R                       scale,
+                            bool                    fused)
+    {
+      using C = std::complex<R>;
+      constexpr std::size_t width  {fft_lines_width<R>};
+      const std::size_t     n      {plan.length};
+      const std::size_t     h      {n / 2};
+      const std::size_t     points {plan.complex->length};
+      bool                  finite {true};
+      for (std::size_t b {0}; b < width; ++b) {
+        const C* const from {X + (b * stride)};
+        finite = finite && (n % 2 == 0 ? real_spectrum_finite(from, h) : std::isfinite(from[0].real()) && all_finite(reinterpret_cast<const R*>(from + 1), 2 * h)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number's two parts ([complex.numbers])
+      }
+      if (!finite) {
+        for (std::size_t b {0}; b < width; ++b) {
+          real_inverse(plan, X + (b * stride), x + (b * n), work, scale, fused);
+        }
+        return;
+      }
+      fft_scratch<C, 1> lines   {width * points};
+      fft_scratch<C, 2> spectra {width * points};
+      if (n % 2 == 1) {
+        for (std::size_t b {0}; b < width; ++b) {
+          const C* const from {X + (b * stride)};
+          C* const       line {lines.data() + (b * n)};
+          line[0] = C {from[0].real(), R(0)};
+          for (std::size_t k {1}; k <= h; ++k) {
+            line[k]     = std::conj(from[k]); // conjugated for conj(fft(conj ·))
+            line[n - k] = from[k];
+          }
+        }
+        fft_lines_together(*plan.complex, lines.data(), n, 1, n, spectra.data(), n, 1, false, R(1));
+        for (std::size_t b {0}; b < width; ++b) {
+          for (std::size_t j {0}; j < n; ++j) {
+            x[(b * n) + j] = spectra.data()[(b * n) + j].real() * scale;
+          }
+        }
+        return;
+      }
+      for (std::size_t b {0}; b < width; ++b) {
+        real_inverse_separate_x86(plan, X + (b * stride), lines.data() + (b * h));
+      }
+      fft_lines_together(*plan.complex, lines.data(), h, 1, h, spectra.data(), h, 1, false, R(1));
+      for (std::size_t b {0}; b < width; ++b) {
+        const C* const z {spectra.data() + (b * h)};
+        for (std::size_t j {0}; j < h; ++j) {
+          x[(b * n) + (2 * j)]     = z[j].real() * scale;
+          x[(b * n) + (2 * j) + 1] = -z[j].imag() * scale;
+        }
+      }
+    }
+
+#endif
 
     //! \brief The elements, in and out, of the block of neighbouring short lines \ref lines_along transforms at once along
     //!        an axis whose lines lie apart: 16 KiB of complex `double`, in the L1 cache with a line's working space.
@@ -2979,12 +3163,39 @@ namespace numerical {
       const T                                                scale {fft_scale<T>(norm, false, points)};
       const std::size_t                                      half  {points / 2};
       const std::size_t                                      work  {(points % 2 == 0 ? half : points) + plan->complex->work};
-      return lines_along<T, C, C>(a, index, points, std::move(result), work, [&](const T* x, C* spectrum, C* space) {
-                                    real_forward(*plan, x, spectrum, space, fused);
-                                    if (scale != T(1)) {
-                                      std::transform(spectrum, spectrum + half + 1, spectrum, [scale](const C& v) { return C {v.real() * scale, v.imag() * scale}; });
-                                    }
-                                  });
+      const auto                                             line  {[&](const T* x, C* spectrum, C* space) {
+                                                                      real_forward(*plan, x, spectrum, space, fused);
+                                                                      if (scale != T(1)) {
+                                                                        std::transform(spectrum, spectrum + half + 1, spectrum, [scale](const C& v) { return C {v.real() * scale, v.imag() * scale}; });
+                                                                      }
+                                                                    }};
+#ifdef NUMERICAL_X86_COMPILED
+      // Lines together: a register of them at a time (real_forward_lines), the rest one at a time. Not on arm64, where
+      // a line alone was faster (M1 Pro, one core, 512 lines of 8 points: 18 ns a line alone, 31 by registers).
+      const axis_walk   walk   {walk_along(result.shape, index)};
+      const std::size_t groups {walk.inner == 1 && points <= a.shape[index] ? fft_lane_groups(*plan->complex, fused, walk.outer, true) : 0};
+      if (groups != 0) {
+        constexpr std::size_t width  {fft_lines_width<T>};
+        const std::size_t     extent {a.shape[index]};
+        const std::size_t     first  {groups * width};
+        C* const              out    {result.out.data()};
+        parallel_for(groups + walk.outer - first, 5 * width * points * static_cast<std::size_t>(std::bit_width(points)), [&](std::size_t task) {
+                       fft_scratch<C, 0> space {work};
+                       if (task >= groups) {
+                         const std::size_t number {first + task - groups};
+                         line(a.data + (number * extent), out + (number * (half + 1)), space.data());
+                         return;
+                       }
+                       C* const spectra {out + (task * width * (half + 1))};
+                       real_forward_lines(*plan, a.data + (task * width * extent), extent, spectra, space.data(), fused);
+                       if (scale != T(1)) {
+                         std::transform(spectra, spectra + (width * (half + 1)), spectra, [scale](const C& v) { return C {v.real() * scale, v.imag() * scale}; });
+                       }
+                     });
+        return std::move(result).take();
+      }
+#endif
+      return lines_along<T, C, C>(a, index, points, std::move(result), work, line);
     }
 
     //! \brief `irfft`'s computation, of complex elements a caller lends.
@@ -3011,6 +3222,26 @@ namespace numerical {
       const T                                                scale  {points % 2 == 0 ? factor * T(2) : factor}; // an even n's half sums
       const std::size_t                                      half   {points / 2};
       const std::size_t                                      work   {(points % 2 == 0 ? half : points) + plan->complex->work};
+#ifdef NUMERICAL_X86_COMPILED
+      // Lines together: a register of them at a time (real_inverse_lines), the rest one at a time; not on arm64 (rfft_of).
+      const axis_walk   walk   {walk_along(result.shape, index)};
+      const std::size_t groups {walk.inner == 1 && half + 1 <= extent ? fft_lane_groups(*plan->complex, fused, walk.outer, true) : 0};
+      if (groups != 0) {
+        constexpr std::size_t width {fft_lines_width<T>};
+        const std::size_t     first {groups * width};
+        T* const              out   {result.out.data()};
+        parallel_for(groups + walk.outer - first, 5 * width * points * static_cast<std::size_t>(std::bit_width(points)), [&](std::size_t task) {
+                       fft_scratch<C, 0> space {work};
+                       if (task >= groups) {
+                         const std::size_t number {first + task - groups};
+                         real_inverse(*plan, a.data + (number * extent), out + (number * points), space.data(), scale, fused);
+                         return;
+                       }
+                       real_inverse_lines(*plan, a.data + (task * width * extent), extent, out + (task * width * points), space.data(), scale, fused);
+                     });
+        return std::move(result).take();
+      }
+#endif
       return lines_along<C, T, C>(a, index, half + 1, std::move(result), work, [&](const C* spectrum, T* x, C* space) {
                                     real_inverse(*plan, spectrum, x, space, scale, fused);
                                   });

@@ -468,6 +468,83 @@ TEST(every_line_of_a_batch_has_its_bits_alone_on_every_path)
 }
 
 namespace {
+  // Each of `lines` real lines of n points, rfft to `points` (cut where fewer), then each spectrum irfft to `points`
+  // again and to `points` less one (its last frequency left unread), has the bits of its transform alone; line 2 holds
+  // an infinity and line 10 a NaN where there are such lines (a register of lines holding them: each line alone).
+  template <std::floating_point R>
+  bool real_lines_are_alone(std::size_t n,
+                            std::size_t lines,
+                            std::size_t points,
+                            fft_norm    norm)
+  {
+    using C = std::complex<R>;
+    // NOLINTNEXTLINE(cert-msc51-cpp,cert-msc32-c,bugprone-random-generator-seed): a fixed draw, the same on every run
+    std::mt19937_64 draws {(n * 977) + lines};
+    std::vector<R>  values(lines * n);
+    for (R& v : values) {
+      v = drawn_value<R>(draws);
+    }
+    if (lines > 2) {
+      values[2 * n] = std::numeric_limits<R>::infinity();
+    }
+    if (lines > 10) {
+      values[(10 * n) + (n - 1)] = std::numeric_limits<R>::quiet_NaN();
+    }
+    const tensor<R>   batch    {{lines, n}, values};
+    const tensor<C>   spectra  {numerical::rfft(batch, points, -1, norm)};
+    const std::size_t half     {(points / 2) + 1};
+    const tensor<R>   back     {numerical::irfft(spectra, points, -1, norm)};
+    const std::size_t shorter  {std::max<std::size_t>(1, points - 1)};
+    const tensor<R>   narrower {numerical::irfft(spectra, shorter, -1, norm)};
+    bool              good     {true};
+    for (std::size_t l {0}; l < lines; ++l) {
+      const tensor<R> line          {{n}, std::vector<R>(values.begin() + static_cast<std::ptrdiff_t>(l * n), values.begin() + static_cast<std::ptrdiff_t>((l + 1) * n))};
+      const tensor<C> spectrum      {numerical::rfft(line, points, -1, norm)};
+      const tensor<C> own           {{half}, std::vector<C>(spectra.data().begin() + static_cast<std::ptrdiff_t>(l * half), spectra.data().begin() + static_cast<std::ptrdiff_t>((l + 1) * half))};
+      const tensor<R> inverse       {numerical::irfft(own, points, -1, norm)};
+      const tensor<R> inverse_short {numerical::irfft(own, shorter, -1, norm)};
+      good = good && same_bits(spectrum.data(), own.data());
+      good = good && same_bits(inverse.data(), std::vector<R>(back.data().begin() + static_cast<std::ptrdiff_t>(l * points), back.data().begin() + static_cast<std::ptrdiff_t>((l + 1) * points)));
+      good = good && same_bits(inverse_short.data(), std::vector<R>(narrower.data().begin() + static_cast<std::ptrdiff_t>(l * shorter), narrower.data().begin() + static_cast<std::ptrdiff_t>((l + 1) * shorter)));
+    }
+    return good;
+  }
+
+  // real_lines_are_alone over short lengths of both parities, a prime past the radices, cut lines, each scaling.
+  template <std::floating_point R>
+  bool every_real_line_is_alone()
+  {
+    bool good {true};
+    for (std::size_t n {1}; n <= 40; ++n) {
+      for (const std::size_t lines : {1UL, 9UL, 17UL}) {
+        good = good && real_lines_are_alone<R>(n, lines, n, fft_norm::backward);
+        good = good && real_lines_are_alone<R>(n, lines, std::max<std::size_t>(1, n - 1), fft_norm::ortho);
+      }
+    }
+    for (const std::size_t n : {64UL, 67UL, 100UL}) {
+      good = good && real_lines_are_alone<R>(n, 17, n, fft_norm::forward);
+    }
+    return good;
+  }
+} // namespace
+
+// On every path this processor runs: each real line of a batch along the last axis, rfft and irfft, has the bits of
+// its transform alone, whether a register of lines or a line alone transformed it (x86-64's real lines by registers:
+// both parities, cut lines and spectra, scaled, lines past a whole register, a register holding an infinity or a NaN).
+TEST(every_real_line_of_a_batch_has_its_bits_alone_on_every_path)
+{
+  for (const numerical::gemm_path path : {numerical::gemm_path::portable, numerical::gemm_path::neon, numerical::gemm_path::avx2,
+                                          numerical::gemm_path::avx512, numerical::gemm_path::amx}) {
+    if (numerical::limit_gemm_path(path) != path) {
+      continue; // a path this processor does not run
+    }
+    EXPECT(every_real_line_is_alone<double>());
+    EXPECT(every_real_line_is_alone<float>());
+  }
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+}
+
+namespace {
   // One pass of radix r (3 or 5) over `current` points at stride `stride`, by the generic pass of an odd radix and by
   // the radix's own butterflies, as Fused: the same bits.
   template <bool Fused,

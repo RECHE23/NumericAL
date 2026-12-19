@@ -10,6 +10,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **On x86-64 (AVX2 and AVX-512) `rfft` and `irfft` of lines along the last axis transform a register of lines at
+  a time**, as `fft` does, each line's points placed and its frequencies recombined as alone, where each line took its
+  own complex transform. The same bits (a register holding an infinity or a NaN: each line alone). Not on arm64, where a
+  line alone was faster. One AVX2 core, from Python, 512 lines, ns a line against NumPy's: `rfft` of 7 points 91 → 49
+  (56), 8 49 → 37 (50), 16 74 → 45 (55), 30 120 → 71 (101), 64 141 → 111 (151); `irfft` alike (7: 91 → 51, NumPy 61).
+
 - **`einsum` summing a NumPy array of rows apart (every other row, `a[::2]`) whole (`"ij->"`) reads it in place**,
   where it was first copied (and past 65 536 elements converted whole): the sum's tree taken over the rows in turn,
   each block of it within a row read where it lies, one reaching a row's end gathered first. The same bits. One AVX2
