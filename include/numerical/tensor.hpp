@@ -1061,6 +1061,52 @@ namespace numerical {
       return pairwise_sum(first, half, stride) + pairwise_sum(first + (half * stride), count - half, stride);
     }
 
+    //! \brief Where \ref pairwise_sum_apart reads next: a row of a matrix whose rows lie apart, and a column of it.
+    template <typename T>
+    struct rows_apart_cursor {
+      const T*    row;    //!< The row's first value.
+      std::size_t column; //!< The next value's column in it, short of the row's length.
+    };
+
+    /*!
+     * \brief \ref pairwise_sum of the next \p count values at \p at (moved past them) of a matrix whose rows of \p cols
+     *        values lie \p ld apart, taken in row-major order: the same tree, its halves summed left to right, each
+     *        block of it within one row read where it lies, one that reaches a row's end gathered first, the same
+     *        additions of the same values: the bits of pairwise_sum over the rows copied together.
+     */
+    template <typename T>
+    [[nodiscard]] T pairwise_sum_apart(rows_apart_cursor<T>& at,
+                                       std::size_t           count,
+                                       std::size_t           cols,
+                                       std::size_t           ld)
+    {
+      using tree = pairwise_tree<T>;
+      if (count > tree::block) {
+        const std::size_t half  {tree::half(count)};
+        const T           left  {pairwise_sum_apart(at, half, cols, ld)};
+        const T           right {pairwise_sum_apart(at, count - half, cols, ld)};
+        return left + right;
+      }
+      if (at.column + count < cols) {
+        const T sum {pairwise_sum(at.row + at.column, count, 1)};
+        at.column += count;
+        return sum;
+      }
+      std::array<T, tree::block> values; // NOLINT(cppcoreguidelines-pro-type-member-init): the first count written below
+      std::size_t                taken {0};
+      while (taken < count) { // this row's rest, then whole rows, then the start of one
+        const std::size_t part {std::min(cols - at.column, count - taken)};
+        std::copy_n(at.row + at.column, part, values.begin() + static_cast<std::ptrdiff_t>(taken));
+        taken     += part;
+        at.column += part;
+        if (at.column == cols) {
+          at.row   += ld;
+          at.column = 0;
+        }
+      }
+      return pairwise_sum(values.data(), count, 1);
+    }
+
     //! \brief The longest subtree of \ref pairwise_sum's tree \ref parallel_pairwise_sum sums on one thread: 256 KiB
     //!        of `double`.
     inline constexpr std::size_t pairwise_leaf {std::size_t {1} << 15U};
@@ -1099,21 +1145,31 @@ namespace numerical {
      * \brief \ref pairwise_sum of \p count contiguous values on the threads, to the bit: the tree's subtrees of at most
      *        \ref pairwise_leaf values summed in parallel, each as pairwise_sum sums it, then added in the tree's order.
      *        The subtrees follow from the count alone. Four subtrees or fewer: on the caller (2¹⁶ doubles, ten AVX-512
-     *        cores: 11.7 µs alone, 14.5 shared; 2²⁰ 247 → 44 µs, 2²⁴ 12.5 → 2.2 ms).
+     *        cores: 11.7 µs alone, 14.5 shared; 2²⁰ 247 → 44 µs, 2²⁴ 12.5 → 2.2 ms). Where \p ld is not 0 the values
+     *        are a matrix's rows of \p cols values \p ld apart, in row-major order (\ref pairwise_sum_apart).
      */
     template <typename T>
     [[nodiscard]] T parallel_pairwise_sum(const T*    first,
-                                          std::size_t count)
+                                          std::size_t count,
+                                          std::size_t cols = 0,
+                                          std::size_t ld   = 0)
     {
+      const auto run = [&](std::size_t start, std::size_t length) {
+                         if (ld == 0) {
+                           return pairwise_sum(first + start, length, 1);
+                         }
+                         rows_apart_cursor<T> at {first + ((start / cols) * ld), start % cols};
+                         return pairwise_sum_apart(at, length, cols, ld);
+                       };
       if (count <= 4 * pairwise_leaf) {
-        return pairwise_sum(first, count, 1);
+        return run(0, count);
       }
       std::vector<std::size_t> lengths;
       pairwise_leaves<T>(count, lengths);
       std::vector<std::size_t> starts(lengths.size());
       std::exclusive_scan(lengths.begin(), lengths.end(), starts.begin(), std::size_t {0});
       buffer<T> sums(lengths.size());
-      parallel_for(lengths.size(), pairwise_leaf, [&](std::size_t leaf) { sums[leaf] = pairwise_sum(first + starts[leaf], lengths[leaf], 1); });
+      parallel_for(lengths.size(), pairwise_leaf, [&](std::size_t leaf) { sums[leaf] = run(starts[leaf], lengths[leaf]); });
       const T* next {sums.data()};
       return pairwise_combine(count, next);
     }
@@ -1743,7 +1799,8 @@ namespace numerical {
      *        ij->, ij->j, ijk->ik): each output element the sum of evenly spaced elements, by pairwise halving as sum()
      *        adds them (\ref pairwise_sums), where einsum's general loop added them one after another. None for any
      *        other spec (nothing summed, the summed labels apart, the output reordered). \p ld, where not 0, is the
-     *        distance between a matrix's rows (a NumPy array of every other row) for a sum over one of its two axes.
+     *        distance between a matrix's rows (a NumPy array of every other row) for a sum over one of its two axes or
+     *        both.
      */
     template <typename T>
     [[nodiscard]] std::optional<tensor<T>> sum_over_run(const std::string&              in,
@@ -1778,10 +1835,13 @@ namespace numerical {
       const std::size_t run   {element_count(begin + static_cast<std::ptrdiff_t>(first), begin + static_cast<std::ptrdiff_t>(past))};
       const std::size_t inner {element_count(begin + static_cast<std::ptrdiff_t>(past), shape.end())};
       buffer<T>         sums(kept); // the tensor's own storage, moved in
-      if (ld != 0 && first == 0) { // a matrix of rows ld apart summed down its columns: one block of rows ld apart
+      if (ld != 0 && out_shape.empty()) { // a matrix of rows ld apart summed whole: its rows taken in turn
+        sums[0] = parallel_pairwise_sum(data, run, std::max<std::size_t>(1, shape[1]), ld);
+      }
+      else if (ld != 0 && first == 0) {   // summed down its columns: one block of rows ld apart
         pairwise_sums(data, outer, run, inner, sums.data(), ld);
       }
-      else if (ld != 0) {          // along its rows: blocks ld apart, of one row each
+      else if (ld != 0) {                 // along its rows: blocks ld apart, of one row each
         pairwise_sums(data, outer, run, inner, sums.data(), 0, ld);
       }
       else {

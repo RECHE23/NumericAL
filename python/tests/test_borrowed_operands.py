@@ -528,15 +528,16 @@ class BorrowedOperands(unittest.TestCase):
                         self.assertTrue(np.array_equal(np.asarray(got), np.einsum(spec, x)))
                         self.assertIsNot(numerical._numerical._borrowed_einsum(spec, x), NotImplemented)
 
-    def test_a_sum_over_one_axis_of_a_matrix_of_rows_apart_reads_it_where_it_lies(self):
-        # Every other row of a wider array, small and past what a strided operand is gathered for: summed along its
-        # rows and down its columns, the bits of its contiguous copy's einsum, read in place.
-        for shape in ((40, 30), (310, 260), (1, 5)):
+    def test_a_sum_of_a_matrix_of_rows_apart_reads_it_where_it_lies(self):
+        # Every other row of a wider array, small, past what a strided operand is gathered for, and past the subtrees
+        # a whole sum shares among the threads: summed along its rows, down its columns and whole, the bits of its
+        # contiguous copy's einsum, read in place.
+        for shape in ((40, 30), (310, 260), (1, 5), (600, 230)):
             for dtype in (np.float64, np.complex128, np.float32, np.complex64):
                 wide = np.zeros((2 * shape[0], shape[1] + 3), dtype=dtype)
                 wide[::2, : shape[1]] = self.operand(shape, dtype)
                 x = wide[::2, : shape[1]]
-                for spec in ("ij->i", "ij->j"):
+                for spec in ("ij->i", "ij->j", "ij->"):
                     with self.subTest(shape=shape, spec=spec, dtype=np.dtype(dtype).name):
                         got = numerical.einsum(spec, x)
                         want = numerical.einsum(spec, numerical.asarray(np.ascontiguousarray(x)))

@@ -355,35 +355,51 @@ TEST(sum_over_run_takes_a_run_of_axes_and_declines_the_rest)
 }
 
 // sum_over_run of a matrix whose rows lie ld elements apart (a NumPy array of every other row, read in place): along
-// its rows and down its columns, each sum the bits of the contiguous copy's, past a block of a pairwise sum's rows and
-// past a run of pairwise_columns columns, one thread and four.
+// its rows, down its columns and whole, each sum the bits of the contiguous copy's, past a block of a pairwise sum's
+// rows, past a run of pairwise_columns columns and past the subtrees the threads share, blocks of the whole sum within
+// one row and across several, one thread and four, real and complex (their trees differ).
+namespace {
+  template <typename T>
+  bool rows_apart_sum_as_contiguous()
+  {
+    bool same {true};
+    for (const auto& [rows, cols] : {std::array<std::size_t, 2> {5, 3}, std::array<std::size_t, 2> {409, 142},
+                                     std::array<std::size_t, 2> {130, 700}, std::array<std::size_t, 2> {600, 230}}) {
+      const std::size_t ld                {cols + 7};
+      std::vector<T>    wide(rows * ld, T {std::numeric_limits<double>::quiet_NaN()}); // the gaps never read
+      std::vector<T>    packed(rows * cols);
+      for (std::size_t r {0}; r < rows; ++r) {
+        for (std::size_t c {0}; c < cols; ++c) {
+          const double x {0.37 * static_cast<double>((r * cols) + c)};
+          if constexpr (std::is_same_v<T, double>) {
+            packed[(r * cols) + c] = std::sin(x);
+          }
+          else {
+            packed[(r * cols) + c] = T {std::sin(x), std::cos(1.3 * x)};
+          }
+          wide[(r * ld) + c] = packed[(r * cols) + c];
+        }
+      }
+      const std::vector<std::size_t> shape {rows, cols};
+      for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
+        numerical::set_max_threads(threads);
+        for (const char* const output : {"i", "j", ""}) {
+          const auto apart {numerical::detail::sum_over_run<T>("ij", output, shape, wide.data(), ld)};
+          const auto whole {numerical::detail::sum_over_run<T>("ij", output, shape, packed.data())};
+          same = same && apart.has_value() && whole.has_value() && apart->shape() == whole->shape()
+                 && std::memcmp(apart->data().data(), whole->data().data(), whole->size() * sizeof(T)) == 0;
+        }
+      }
+      numerical::set_max_threads(0);
+    }
+    return same;
+  }
+} // namespace
+
 TEST(sum_over_run_of_rows_apart_gives_the_contiguous_bits)
 {
-  bool same {true};
-  for (const auto& [rows, cols] : {std::array<std::size_t, 2> {5, 3}, std::array<std::size_t, 2> {409, 142},
-                                   std::array<std::size_t, 2> {130, 700}}) {
-    const std::size_t   ld {cols + 7};
-    std::vector<double> wide(rows * ld, std::numeric_limits<double>::quiet_NaN()); // the gaps never read
-    std::vector<double> packed(rows * cols);
-    for (std::size_t r {0}; r < rows; ++r) {
-      for (std::size_t c {0}; c < cols; ++c) {
-        packed[(r * cols) + c] = std::sin(0.37 * static_cast<double>((r * cols) + c));
-        wide[(r * ld) + c]     = packed[(r * cols) + c];
-      }
-    }
-    const std::vector<std::size_t> shape {rows, cols};
-    for (const std::size_t threads : {std::size_t {1}, std::size_t {4}}) {
-      numerical::set_max_threads(threads);
-      for (const char* const output : {"i", "j"}) {
-        const auto apart {numerical::detail::sum_over_run<double>("ij", output, shape, wide.data(), ld)};
-        const auto whole {numerical::detail::sum_over_run<double>("ij", output, shape, packed.data())};
-        same = same && apart.has_value() && whole.has_value() && apart->shape() == whole->shape()
-               && std::memcmp(apart->data().data(), whole->data().data(), whole->size() * sizeof(double)) == 0;
-      }
-    }
-    numerical::set_max_threads(0);
-  }
-  EXPECT(same);
+  EXPECT(rows_apart_sum_as_contiguous<double>());
+  EXPECT(rows_apart_sum_as_contiguous<std::complex<double>>());
 }
 
 namespace {

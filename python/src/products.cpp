@@ -1430,7 +1430,8 @@ PyObject* module_borrowed_einsum(PyObject* /*self*/, PyObject* args)
     };
     // A matrix summed over one of its axes may lie column-major: it is then its transpose row-major, read with its
     // labels and extents reversed, each output element the same pairwise sum of the same elements (a column summed
-    // down a block by rows is the pairwise sum of that column alone). A whole sum would take them in another order.
+    // down a block by rows is the pairwise sum of that column alone). A whole sum would take them in another order;
+    // its rows may lie apart (every other row), taken in turn in the order of the rows together.
     // A permutation of an array's axes (each label kept) likewise: a copy as the elements lie, a column-major one's
     // labels reversed first, and a view of it in the output's order, as a Tensor's, whose elements are copied in that
     // order only when an operation needs them so (310 × 260 doubles, every other row, ij->ji: 33 µs in the output's
@@ -1456,7 +1457,7 @@ PyObject* module_borrowed_einsum(PyObject* /*self*/, PyObject* args)
         }
     }
     borrowed_operand x;
-    if (!labelled || !borrow_operand(obj, x, one_axis || permutes, (permutes || one_axis) && in.size() == 2)
+    if (!labelled || !borrow_operand(obj, x, one_axis || permutes, in.size() == 2)
         || x.shape.size() != in.size()) {
         return Py_NewRef(Py_NotImplemented);
     }

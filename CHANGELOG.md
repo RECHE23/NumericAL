@@ -8,6 +8,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Changed
+
+- **`einsum` summing a NumPy array of rows apart (every other row, `a[::2]`) whole (`"ij->"`) reads it in place**,
+  where it was first copied (and past 65 536 elements converted whole): the sum's tree taken over the rows in turn,
+  each block of it within a row read where it lies, one reaching a row's end gathered first. The same bits. One AVX2
+  core, every other row of doubles: 509 × 435 116 → 63 µs (NumPy 51), 200 × 300 40.5 → 18.5, 1000 × 64 47.5 → 27.5;
+  eight threads 509 × 435 59 → 26 (NumPy 45).
+
 ## 2026.12.13 — 2026-12-19
 
 ### Changed
