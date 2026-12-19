@@ -10,6 +10,11 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Changed
 
+- **On the AMX a product into a C that holds nothing yet (`matmul`, `a @ b`) starts its accumulators from zero**,
+  each from a row of zeros of its own, where C was zeroed first and then read into them. The same bits. One M1 Pro
+  core, from Python against NumPy (Accelerate): `float32` 73 × 20 by 20 × 446 10.9 → 8.3 µs (6.9), 182 × 22 by 22 × 195
+  14.3 → 11.3 (8.8); `double` 55 × 67 by 67 × 846 41.8 → 30.7 (25.4), 10 × 155 by 155 × 282 9.9 → 8.8 (5.6).
+
 - **On x86-64 (AVX2 and AVX-512) `rfft` and `irfft` of lines along the last axis transform a register of lines at
   a time**, as `fft` does, each line's points placed and its frequencies recombined as alone, where each line took its
   own complex transform. The same bits (a register holding an infinity or a NaN: each line alone). Not on arm64, where a

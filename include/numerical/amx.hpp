@@ -270,6 +270,19 @@ namespace numerical::detail {
     }
   }
 
+  //! \brief Zeros for each of the 64 Z rows: the accumulators of a tile that C does not hold yet (`fresh`) loaded from
+  //!        them, where C zeroed first was written once and read once more. Each row its own 64 bytes: loaded from one
+  //!        row, the loads waited on each other (one M1 Pro core, floats: 73 × 20 by 20 × 446 12.2 µs zeroed, 11.8 from
+  //!        one row, 8.9 from each its own; order 256 33.6, 42.5, 31.8; order 64 1.42, 1.92, 1.21).
+  inline constexpr std::size_t amx_zero_count                                   {512}; //!< \ref amx_zero_rows' doubles: 64 Z rows of eight.
+  alignas(64) inline constexpr std::array<double, amx_zero_count> amx_zero_rows {};
+
+  //! \brief The zeros \ref amx_zero_rows holds for Z row \p z.
+  [[nodiscard]] inline const double* amx_zeros(std::uint64_t z) noexcept
+  {
+    return amx_zero_rows.data() + (8 * z);
+  }
+
   /*!
    * \brief `C += Aₚ·Bₚ` for one whole tile of C (\ref amx_mr × \ref amx_nr) over a panel of depth \p kc,
    *        on the AMX of the calling thread (inside an \ref amx_session).
@@ -289,12 +302,14 @@ namespace numerical::detail {
                                 const double* bp,
                                 std::size_t   ldb,
                                 double*       tile,
-                                std::size_t   ld) noexcept
+                                std::size_t   ld,
+                                bool          fresh = false) noexcept
   {
     for (std::uint64_t ya {0}; ya < 4; ++ya) {
       for (std::uint64_t xb {0}; xb < 2; ++xb) {
         for (std::uint64_t j {0}; j < 8; ++j) {
-          amx<amx_op::ldz>(amx_address(tile + (((ya * 8) + j) * ld) + (xb * 8), (j * 8) + (ya * 2) + xb));
+          const double* const from {fresh ? amx_zeros((j * 8) + (ya * 2) + xb) : tile + (((ya * 8) + j) * ld) + (xb * 8)};
+          amx<amx_op::ldz>(amx_address(from, (j * 8) + (ya * 2) + xb));
         }
       }
     }
@@ -459,6 +474,7 @@ namespace numerical::detail {
    * \param[in]     ldc  The distance between C's rows.
    * \param[in]     rows The tile's rows inside C.
    * \param[in]     cols The tile's columns inside C.
+   * \param[in]     fresh C holds nothing yet: the accumulators from zero, C neither read nor zeroed first.
    */
   template <typename T>
   void amx_partial_tile(std::size_t kc,
@@ -468,7 +484,8 @@ namespace numerical::detail {
                         T*          c,
                         std::size_t ldc,
                         std::size_t rows,
-                        std::size_t cols) noexcept
+                        std::size_t cols,
+                        bool        fresh = false) noexcept
   {
     static_assert(amx_f32_side == amx_mr, "both tiles have amx_mr rows");
     constexpr std::size_t           lanes {64 / sizeof(T)};                // a half row: one Z row
@@ -495,12 +512,12 @@ namespace numerical::detail {
                                                     }
                                                   }
                                                 };
-    if (cut_width != 0) { // each row's elements by copies of fixed sizes (copy_few), where a loop was a call to memmove
+    if (cut_width != 0 && !fresh) { // each row's elements by copies of fixed sizes (copy_few), where a loop was a call to memmove
       for (std::size_t row {0}; row < rows; ++row) {
         copy_few(c + (row * ldc) + (whole_halves * lanes), cut_width, cut.data() + (row * lanes));
       }
     }
-    each_half([](T* half, std::uint64_t z) { amx<amx_op::ldz>(amx_address(half, z)); });
+    each_half([fresh](T* half, std::uint64_t z) { amx<amx_op::ldz>(amx_address(fresh ? static_cast<const void*>(amx_zeros(z)) : half, z)); });
     const std::uint64_t used_bands  {(rows + lanes - 1) / lanes};                          // the accumulators C's rows fill
     const std::uint64_t used_halves {std::min<std::uint64_t>(2, (cols + lanes - 1) / lanes)};
     if (used_bands == bands && used_halves == 2) {
@@ -524,12 +541,14 @@ namespace numerical::detail {
                                 const float* bp,
                                 std::size_t  ldb,
                                 float*       tile,
-                                std::size_t  ld) noexcept
+                                std::size_t  ld,
+                                bool         fresh = false) noexcept
   {
     for (std::uint64_t ya {0}; ya < 2; ++ya) {
       for (std::uint64_t xb {0}; xb < 2; ++xb) {
         for (std::uint64_t j {0}; j < 16; ++j) {
-          amx<amx_op::ldz>(amx_address(tile + (((ya * 16) + j) * ld) + (xb * 16), (j * 4) + (ya * 2) + xb));
+          const void* const from {fresh ? static_cast<const void*>(amx_zeros((j * 4) + (ya * 2) + xb)) : tile + (((ya * 16) + j) * ld) + (xb * 16)};
+          amx<amx_op::ldz>(amx_address(from, (j * 4) + (ya * 2) + xb));
         }
       }
     }
@@ -556,13 +575,14 @@ namespace numerical::detail {
                            float*       c,
                            std::size_t  ldc,
                            std::size_t  rows,
-                           std::size_t  cols) noexcept
+                           std::size_t  cols,
+                           bool         fresh = false) noexcept
   {
     if (rows == amx_f32_side && cols == amx_f32_side) {
-      amx_full_tile_f32(kc, ap, bp, ldb, c, ldc);
+      amx_full_tile_f32(kc, ap, bp, ldb, c, ldc, fresh);
       return;
     }
-    amx_partial_tile(kc, ap, bp, ldb, c, ldc, rows, cols);
+    amx_partial_tile(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
   }
 
   /*!
@@ -584,13 +604,14 @@ namespace numerical::detail {
                            double*       c,
                            std::size_t   ldc,
                            std::size_t   rows,
-                           std::size_t   cols) noexcept
+                           std::size_t   cols,
+                           bool          fresh = false) noexcept
   {
     if ((rows < amx_mr || cols < amx_nr) && (cols < 8 || cols % 8 == 0)) {
-      amx_partial_tile(kc, ap, bp, ldb, c, ldc, rows, cols);
+      amx_partial_tile(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
       return;
     }
-    through_edge<amx_mr, amx_nr>(c, ldc, rows, cols, [&](double* tile, std::size_t ld) noexcept { amx_full_tile_f64(kc, ap, bp, ldb, tile, ld); });
+    through_edge<amx_mr, amx_nr>(c, ldc, rows, cols, [&](double* tile, std::size_t ld) noexcept { amx_full_tile_f64(kc, ap, bp, ldb, tile, ld, fresh); });
   }
 
   /*!

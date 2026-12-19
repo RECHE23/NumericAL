@@ -1885,6 +1885,20 @@ namespace numerical::detail {
     {
       amx_tile_f64(kc, ap, bp, ldb, c, ldc, rows, cols);
     }
+
+    //! \brief \ref tile where C holds nothing yet (\p fresh): the accumulators from zero (\ref writes_fresh).
+    static void tile(std::size_t   kc,
+                     const double* ap,
+                     const double* bp,
+                     std::size_t   ldb,
+                     double*       c,
+                     std::size_t   ldc,
+                     std::size_t   rows,
+                     std::size_t   cols,
+                     bool          fresh) noexcept
+    {
+      amx_tile_f64(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
+    }
   };
 
   //! \brief \ref amx_tile_kernel for `float`: 32 × 32 tiles of four 16 × 16 accumulators.
@@ -1926,6 +1940,20 @@ namespace numerical::detail {
                      std::size_t  cols) noexcept
     {
       amx_tile_f32(kc, ap, bp, ldb, c, ldc, rows, cols);
+    }
+
+    //! \brief \ref tile where C holds nothing yet (\p fresh): the accumulators from zero (\ref writes_fresh).
+    static void tile(std::size_t  kc,
+                     const float* ap,
+                     const float* bp,
+                     std::size_t  ldb,
+                     float*       c,
+                     std::size_t  ldc,
+                     std::size_t  rows,
+                     std::size_t  cols,
+                     bool         fresh) noexcept
+    {
+      amx_tile_f32(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
     }
   };
 #endif
@@ -2934,22 +2962,127 @@ namespace numerical::detail {
     return a_packed == nullptr && n > Kernel::nr;
   }
 
-  //! \brief Whether \ref gemm_packed zeroes a C that holds nothing (\p empty) for \p Kernel's tiles to add to.
+  //! \brief Whether \p Kernel's tiles of a panel write C fresh: where they write it so (\ref writes_fresh), when C holds
+  //!        nothing yet (\p empty).
   template <typename Kernel,
             typename T>
-  requires (!writes_fresh<Kernel, T>)
-  [[nodiscard]] constexpr bool zeroes_c(bool empty) noexcept
+  requires writes_fresh<Kernel, T>
+  [[nodiscard]] constexpr bool fresh_c(bool empty) noexcept
   {
     return empty;
   }
 
-  //! \brief \ref zeroes_c for tiles that write C fresh: never.
+  //! \brief \ref fresh_c for tiles that add to C: never.
+  template <typename Kernel,
+            typename T>
+  requires (!writes_fresh<Kernel, T>)
+  [[nodiscard]] constexpr bool fresh_c(bool /*empty*/) noexcept
+  {
+    return false;
+  }
+
+  /*!
+   * \brief C zeroed for \p Kernel's tiles to add to where it holds nothing (\p empty), columns \p jc to `jc + nc` of its
+   *        \p m rows: here, at once, unless the tasks on threads zero it (\p parallel), each its block.
+   *        \return Whether the tasks zero it.
+   */
+  template <typename Kernel,
+            typename T>
+  requires (!writes_fresh<Kernel, T>)
+  bool zero_c_first(T*          c,
+                    std::size_t ldc,
+                    std::size_t m,
+                    std::size_t jc,
+                    std::size_t nc,
+                    bool        empty,
+                    bool        parallel)
+  {
+    const bool tasks {empty && parallel};
+    if (empty && !tasks) {
+      zero_block(c, ldc, 0, m, jc, jc + nc);
+    }
+    return tasks;
+  }
+
+  //! \brief \ref zero_c_first for tiles that write C fresh: nothing zeroed.
   template <typename Kernel,
             typename T>
   requires writes_fresh<Kernel, T>
-  [[nodiscard]] constexpr bool zeroes_c(bool /*empty*/) noexcept
+  constexpr bool zero_c_first(T* /*c*/,
+                              std::size_t /*ldc*/,
+                              std::size_t /*m*/,
+                              std::size_t /*jc*/,
+                              std::size_t /*nc*/,
+                              bool /*empty*/,
+                              bool /*parallel*/) noexcept
   {
     return false;
+  }
+
+  //! \brief A task's block of C, rows \p first to \p last and columns \p from to \p to, zeroed where the tasks zero C
+  //!        (\p tasks, \ref zero_c_first).
+  template <typename Kernel,
+            typename T>
+  requires (!writes_fresh<Kernel, T>)
+  void zero_task_block(bool        tasks,
+                       T*          c,
+                       std::size_t ldc,
+                       std::size_t first,
+                       std::size_t last,
+                       std::size_t from,
+                       std::size_t to)
+  {
+    if (tasks) {
+      zero_block(c, ldc, first, last, from, to);
+    }
+  }
+
+  //! \brief \ref zero_task_block for tiles that write C fresh: nothing zeroed.
+  template <typename Kernel,
+            typename T>
+  requires writes_fresh<Kernel, T>
+  constexpr void zero_task_block(bool /*tasks*/,
+                                 T* /*c*/,
+                                 std::size_t /*ldc*/,
+                                 std::size_t /*first*/,
+                                 std::size_t /*last*/,
+                                 std::size_t /*from*/,
+                                 std::size_t /*to*/) noexcept
+  {
+  }
+
+  //! \brief \p Kernel's tile in \ref gemm_packed, told whether C holds nothing yet (\p fresh) where it writes C fresh.
+  template <typename Kernel,
+            typename T>
+  requires writes_fresh<Kernel, T>
+  void packed_tile(std::size_t kc,
+                   const T*    ap,
+                   const T*    bp,
+                   std::size_t ldb,
+                   T*          c,
+                   std::size_t ldc,
+                   std::size_t rows,
+                   std::size_t cols,
+                   bool        fresh)
+  {
+    Kernel::tile(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
+  }
+
+  //! \brief \ref packed_tile for tiles that add to C, zeroed for them where it held nothing (\ref zero_c_first).
+  template <typename Kernel,
+            typename T>
+  requires (!writes_fresh<Kernel, T>)
+  void packed_tile(std::size_t kc,
+                   const T*    ap,
+                   const T*    bp,
+                   std::size_t ldb,
+                   T*          c,
+                   std::size_t ldc,
+                   std::size_t rows,
+                   std::size_t cols,
+                   bool /*fresh*/)
+  {
+    Kernel::tile(kc, ap, bp, ldb, c, ldc, rows, cols);
   }
 
   //! \brief The most rows of a task of \p Kernel over a panel of depth \p kc: its block of rows.
@@ -3036,14 +3169,8 @@ namespace numerical::detail {
         // once and before the packing, which its lines would then evict (one AVX-512 thread, order 256: 434 → 428 µs).
         // A tile written fresh by the first panel needs C zeroed by no one: one pass over C fewer, and none read.
         const bool        empty      {start == c_start::zero && pc == 0}; // C holds nothing before this panel's tiles
-        const bool        zeroing    {zeroes_c<Kernel, T>(empty)};        // C to zero before they add to it
-#ifdef NUMERICAL_X86_COMPILED                                             // the x86-64 tiles, the only ones that write C fresh
-        const bool        fresh      {empty && !zeroing};
-#endif
-        const bool        zero_tasks {zeroing && parallel_threads(task_count * groups, task_work) > 1};
-        if (zeroing && !zero_tasks) {
-          zero_block(c, ldc, 0, m, jc, jc + nc);
-        }
+        const bool        fresh      {fresh_c<Kernel, T>(empty)};         // the tiles that write C fresh (x86-64's, the AMX's)
+        const bool        zero_tasks {zero_c_first<Kernel>(c, ldc, m, jc, nc, empty, parallel_threads(task_count * groups, task_work) > 1)};
         // One pass packs both: B's groups of slivers first, then A's row blocks.
         // The packing weighed as the tile's work is (\p Kernel's speedup): a small product then packs in parallel too
         // (eight AVX2 cores: order 128 40 → 30 µs, 192 92 → 62).
@@ -3069,9 +3196,7 @@ namespace numerical::detail {
                        const std::size_t                   first  {(task % groups) * gemm_slivers_per_task};
                        const std::size_t                   last   {std::min(first + gemm_slivers_per_task, slivers)};
                        const std::size_t                   ic_end {std::min(ic + task_rows, m)};
-                       if (zero_tasks) {
-                         zero_block(c, ldc, ic, ic_end, jc + (first * nr), jc + std::min(last * nr, nc));
-                       }
+                       zero_task_block<Kernel>(zero_tasks, c, ldc, ic, ic_end, jc + (first * nr), jc + std::min(last * nr, nc));
                        [[maybe_unused]] const typename Kernel::session on {};
                        // A sliver (the operand each step broadcasts) stays in the L1 cache across the task's B slivers,
                        // which stream from the L2, as BLIS orders its loops: B sliver outer, its 32 KiB filled the L1
@@ -3087,8 +3212,8 @@ namespace numerical::detail {
                              if (partial_in_place && !direct) { // B's last row, if in this panel, after the others
                                const std::size_t ahead {pc + kc == k ? kc - 1 : kc};
                                T* const          tile  {c + (ir * ldc) + jc + jr};
-                               Kernel::tile(ahead, a_tiles + (ir * kc), b + (pc * ldb) + jc + jr, ldb, tile, ldc, std::min(mr, m - ir),
-                                            nc - jr);
+                               packed_tile<Kernel>(ahead, a_tiles + (ir * kc), b + (pc * ldb) + jc + jr, ldb, tile, ldc, std::min(mr, m - ir),
+                                                   nc - jr, fresh);
                                if (ahead < kc) { // its accumulators stored and loaded again: each sum goes on from its value
                                  Kernel::tile(1, a_tiles + (ir * kc) + (ahead * mr), packed.b() + (jr * kc), nr, tile, ldc,
                                               std::min(mr, m - ir), nc - jr);
@@ -3106,14 +3231,9 @@ namespace numerical::detail {
                                continue;
                              }
                            }
-                           if constexpr (writes_fresh<Kernel, T>) {
-                             Kernel::tile(kc, a_tiles + (ir * kc), b_tile, b_ld, c + (ir * ldc) + jc + jr, ldc, std::min(mr, m - ir),
-                                          std::min(nr, nc - jr), fresh);
-                             continue;
-                           }
 #endif
-                           Kernel::tile(kc, a_tiles + (ir * kc), b_tile, b_ld, c + (ir * ldc) + jc + jr, ldc, std::min(mr, m - ir),
-                                        std::min(nr, nc - jr));
+                           packed_tile<Kernel>(kc, a_tiles + (ir * kc), b_tile, b_ld, c + (ir * ldc) + jc + jr, ldc, std::min(mr, m - ir),
+                                               std::min(nr, nc - jr), fresh);
                          }
                        }
                      });
