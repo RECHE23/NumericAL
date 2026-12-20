@@ -223,11 +223,25 @@ class BorrowedOperands(unittest.TestCase):
                             f = getattr(numerical, name)
                             got, want = f(view), f(tensor)
                             self.assertEqual((got.dtype, got.shape), (want.dtype, want.shape))
-                            self.assertEqual(np.asarray(got).tobytes(), np.asarray(want).tobytes())
+                            self.assert_bytes_located(got, want, view, tensor)
         self.assertIs(numerical._numerical._borrowed_unary("conj", np.ones(3)), NotImplemented)
         self.assertIs(numerical._numerical._borrowed_unary("absolute", np.ones(3)), NotImplemented)
         self.assertIs(numerical._numerical._borrowed_unary("abs", np.ones(3, np.complex128)), NotImplemented)
         self.assertIs(numerical._numerical._borrowed_unary("exp", [1.0]), NotImplemented)
+
+    def assert_bytes_located(self, got, want, operand, tensor):
+        # The same bytes; where not, the first element that differs, both answers, its operand there and whether the
+        # Tensor operand still holds it (an answer that a NaN once replaced on one CI run, never reproduced).
+        got, want = np.asarray(got), np.asarray(want)
+        if got.tobytes() == want.tobytes():
+            return
+        flat_got, flat_want = got.reshape(-1), want.reshape(-1)
+        bits = (lambda x: x.view(np.uint8).reshape(x.size, -1))
+        index = int(np.flatnonzero((bits(flat_got) != bits(flat_want)).any(axis=1))[0])
+        source = np.ascontiguousarray(operand).reshape(-1)
+        held = np.asarray(tensor).reshape(-1)
+        self.fail(f"element {index} of {flat_got.size}: borrowed {flat_got[index]!r}, Tensor {flat_want[index]!r}, operand "
+                  f"{source[index]!r}, Tensor operand {held[index]!r} ({int((bits(flat_got) != bits(flat_want)).any(axis=1).sum())} elements differ)")
 
     def special(self, shape, dtype):
         # An operand whose first elements are infinities, NaNs, signed zeros and the largest magnitudes, where
