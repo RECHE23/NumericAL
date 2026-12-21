@@ -106,5 +106,42 @@ class AgainstNumPy(unittest.TestCase):
             numerical.sum(t, axis=2)
 
 
+class ShapeMessages(unittest.TestCase):
+    """The shapes that do not broadcast, named as NumPy's messages name them: ``(2,3)``, no space, each followed by
+    one; a rank past the requested shape's NumPy's own refusal; squeeze's refusal NumPy's words alone."""
+
+    cases = (
+        (lambda m: m.zeros((2, 3)) + m.zeros((4,)), ValueError,
+         "operands could not be broadcast together with shapes (2,3) (4,) "),
+        (lambda m: m.add(m.zeros((2, 1, 3)), m.zeros((4, 5))), ValueError,
+         "operands could not be broadcast together with shapes (2,1,3) (4,5) "),
+        (lambda m: m.zeros((3, 3))[m.asarray([0, 1]), m.asarray([0, 1, 2])], IndexError,
+         "shape mismatch: indexing arrays could not be broadcast together with shapes (2,) (3,) "),
+        (lambda m: m.broadcast_to(m.zeros((2, 3)), (4, 3)), ValueError,
+         "operands could not be broadcast together with remapped shapes [original->remapped]: (2,3)  and requested "
+         "shape (4,3)"),
+        (lambda m: m.broadcast_to(m.zeros((2, 3)), (3,)), ValueError,
+         "input operand has more dimensions than allowed by the axis remapping"),
+        (lambda m: m.pad(m.zeros((2, 2)), m.zeros((3, 2), dtype="int64")), ValueError,
+         "operands could not be broadcast together with remapped shapes [original->remapped]: (3,2)  and requested "
+         "shape (2,2)"),
+        (lambda m: m.squeeze(m.zeros((2, 3)), axis=0), ValueError,
+         "cannot select an axis to squeeze out which has size not equal to one"),
+    )
+
+    def test_messages(self):
+        for call, kind, message in self.cases:
+            with self.assertRaises(kind) as caught:
+                call(numerical)
+            self.assertEqual(str(caught.exception), message)
+
+    @unittest.skipIf(np is None, "NumPy is not installed")
+    def test_numpys(self):
+        for call, kind, message in self.cases:
+            with self.assertRaises(kind) as caught:
+                call(np)
+            self.assertEqual(str(caught.exception), message)
+
+
 if __name__ == "__main__":
     unittest.main()

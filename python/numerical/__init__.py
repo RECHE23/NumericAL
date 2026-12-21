@@ -482,7 +482,7 @@ def _broadcast_shape(shapes):
         wide = {extent for extent in extents if extent != 1}
         if len(wide) > 1:
             raise IndexError("shape mismatch: indexing arrays could not be broadcast together with shapes "
-                             + " ".join(str(tuple(shape)) for shape in shapes))
+                             + "".join(_numpy_shape(shape) + " " for shape in shapes))
         out.append(wide.pop() if wide else 1)
     return tuple(out)
 
@@ -2989,6 +2989,11 @@ def qr(a, mode="reduced", *, pivoting=False, overwrite_a=False, lwork=None, chec
     return _QRResult(*_borrowed("qr", _qr, a, mode))
 
 
+def _numpy_shape(shape):
+    """`shape` as NumPy's messages print one: ``(2,3)``, ``(3,)``, ``()``, no space."""
+    return "(" + ",".join(str(extent) for extent in shape) + ("," if len(shape) == 1 else "") + ")"
+
+
 def _tensor(x):
     """`x` as a Tensor for a function that moves elements: :func:`asarray`'s, a bool array-like kept bool, as NumPy's."""
     return x if isinstance(x, Tensor) else asarray(x)
@@ -4964,7 +4969,7 @@ def squeeze(a, axis=None):
     else:
         drop = set(_resolved_axes(a, axis, "squeeze"))
         if _builtins.any(shape[k] != 1 for k in drop):
-            raise ValueError("squeeze: cannot select an axis to squeeze out which has size not equal to one")
+            raise ValueError("cannot select an axis to squeeze out which has size not equal to one")
     return reshape(a, tuple(extent for k, extent in enumerate(shape) if k not in drop)) if drop else a
 
 
@@ -7309,10 +7314,11 @@ def broadcast_to(array, shape):
     shape = _shape(shape)
     if _builtins.any(extent < 0 for extent in shape):
         raise ValueError("all elements of broadcast shape must be non-negative")
-    if len(a.shape) > len(shape) or _builtins.any(
-            have not in (1, want) for have, want in zip(reversed(a.shape), reversed(shape))):
+    if len(a.shape) > len(shape):
+        raise ValueError("input operand has more dimensions than allowed by the axis remapping")
+    if _builtins.any(have not in (1, want) for have, want in zip(reversed(a.shape), reversed(shape))):
         raise ValueError("operands could not be broadcast together with remapped shapes [original->remapped]: "
-                         f"{a.shape} and requested shape {shape}")
+                         f"{_numpy_shape(a.shape)}  and requested shape {_numpy_shape(shape)}")
     if a.shape == shape:
         return a
     return _numerical._broadcast_to(a, shape)
@@ -8500,7 +8506,7 @@ def _pad_pairs(x, rank, as_index=False):
     shape = (1,) * (2 - len(shape)) + tuple(shape)
     if len(shape) > 2 or shape[0] not in (1, rank) or shape[1] not in (1, 2):
         raise ValueError("operands could not be broadcast together with remapped shapes [original->remapped]: "
-                         f"{tuple(shape)} and requested shape ({rank},2)")
+                         f"{_numpy_shape(shape)}  and requested shape ({rank},2)")
     return [tuple(values[(i if shape[0] != 1 else 0) * shape[1] + (j if shape[1] != 1 else 0)] for j in range(2))
             for i in range(rank)]
 

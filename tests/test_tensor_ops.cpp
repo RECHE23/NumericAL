@@ -872,7 +872,7 @@ TEST(broadcast_shape_aligns_trailing_axes)
     (void)numerical::broadcast_shape({2, 3}, {4});
   }
   catch (const numerical::dimension_error& e) {
-    EXPECT(std::string {e.what()} == "operands could not be broadcast together with shapes (2, 3) (4,)");
+    EXPECT(std::string {e.what()} == "operands could not be broadcast together with shapes (2,3) (4,) ");
   }
 }
 

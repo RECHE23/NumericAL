@@ -655,6 +655,16 @@ namespace numerical {
       return out + (shape.size() == 1 ? ",)" : ")");
     }
 
+    //! \brief A shape as NumPy's own messages print it, `(2,3)`, without spaces.
+    [[nodiscard]] inline std::string numpy_shape_text(const std::vector<std::size_t>& shape)
+    {
+      std::string out {"("};
+      for (std::size_t i {0}; i < shape.size(); ++i) {
+        out += (i == 0 ? "" : ",") + std::to_string(shape[i]);
+      }
+      return out + (shape.size() == 1 ? ",)" : ")");
+    }
+
     //! \brief The row-major strides of \p shape, with a stride of 0 on each axis of extent 1 (it broadcasts),
     //!        aligned on the last axis of a result of rank \p rank (missing leading axes stride 0 too).
     [[nodiscard]] inline std::vector<std::size_t> broadcast_strides(const std::vector<std::size_t>& shape,
@@ -683,8 +693,8 @@ namespace numerical {
       const std::size_t x {i < rank - a.size() ? 1 : a[i - (rank - a.size())]};
       const std::size_t y {i < rank - b.size() ? 1 : b[i - (rank - b.size())]};
       if (x != y && x != 1 && y != 1) {
-        throw dimension_error("operands could not be broadcast together with shapes " + detail::shape_text(a) + " "
-                              + detail::shape_text(b));
+        throw dimension_error("operands could not be broadcast together with shapes " + detail::numpy_shape_text(a) + " "
+                              + detail::numpy_shape_text(b) + " ");
       }
       out[i] = x == 1 ? y : x;
     }

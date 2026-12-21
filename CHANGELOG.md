@@ -8,6 +8,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **The messages of shapes that do not broadcast name them as NumPy's**: `(2,3) (4,) `, no space within a shape and
+  one after each, for the operators (`numerical::dimension_error`'s text in C++ too) and advanced indexing;
+  `broadcast_to` and `pad`'s requested shapes as NumPy's `[original->remapped]` message, and a shape of higher rank
+  than the requested one refused with NumPy's `input operand has more dimensions than allowed by the axis remapping`;
+  `squeeze` of an axis of another extent without its `squeeze: ` prefix.
+
 ## 2026.12.14 — 2026-12-21
 
 ### Fixed
