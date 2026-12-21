@@ -4434,10 +4434,12 @@ TEST(complex_quotients_are_lapacks_under_every_standard_library)
   using numerical::detail::quotient_of;
   EXPECT(same(quotient_of(C {1.0, 2.0}, C {3.0, 4.0}), C {0x1.c28f5c28f5c29p-2, 0x1.47ae147ae147bp-4}));
   EXPECT(same(quotient_of(C {-1.5, 0.25}, C {2.5, -0.5}), C {-0x1.313b13b13b13bp-1, -0x1.3b13b13b13b18p-6}));
-  EXPECT(same(quotient_of(C {0.3, -0.7}, C {0.75, 0.0}), C {0x1.9999999999999p-2, -0x1.dddddddddddddp-1}));
+  // the divisors with a zero part read from memory: a zero the compiler sees is MSVC's C4723 (potential divide by 0)
+  const std::vector<C> zero_parts {C {0.75, 0.0}, C {}};
+  EXPECT(same(quotient_of(C {0.3, -0.7}, zero_parts[0]), C {0x1.9999999999999p-2, -0x1.dddddddddddddp-1}));
   EXPECT(same(quotient_of(C {1e-3, 5.0}, C {-2.0, 1e-3}), C {0x1.8937455563939p-11, -0x1.3ffffcdab19fp+1}));
   EXPECT(same(quotient_of(C {0.3, -0.7}, 0.75), C {0x1.9999999999999p-2, -0x1.dddddddddddddp-1}));
-  EXPECT(std::isnan(quotient_of(C {1.0, 1.0}, C {}).real()));
+  EXPECT(std::isnan(quotient_of(C {1.0, 1.0}, zero_parts[1]).real()));
   const matrix<C> a {{C {0.5, 1.0}, C {2.0, -1.0}, C {-1.0, 0.25}}, {C {1.5, 0.5}, C {-0.5, -2.0}, C {0.75, 1.0}}, {C {-2.0, 0.5}, C {1.0, 1.0}, C {0.25, -0.75}}};
   const matrix<C> x {numerical::solve(a, matrix<C> {3, 1, std::vector<C> {C {1.0, -1.0}, C {0.5, 2.0}, C {-1.5, 0.0}}})};
   EXPECT(same(x(0, 0), C {0x1.125a63d2697b4p+1, 0x1.72fde0b79c054p-1}));
