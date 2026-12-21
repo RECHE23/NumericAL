@@ -444,7 +444,7 @@ namespace numerical::blas {
           std::swap(a[j + (c * lda)], a[pivot + (c * lda)]);
         }
         for (std::size_t i {j + 1}; i < m; ++i) {
-          column[i] = column[i] / column[j];
+          column[i] = numerical::detail::quotient_of(column[i], column[j]);
         }
         for (std::size_t c {j + 1}; c < n; ++c) {
           T* const target {a + (c * lda)};
@@ -1091,7 +1091,7 @@ namespace numerical::blas {
             }
           }
           for (std::size_t j {size}; j-- > 0;) { // U, by columns
-            x[j] /= at(j, j);
+            x[j] = numerical::detail::quotient_of(x[j], at(j, j));
             for (std::size_t i {0}; i < j; ++i) {
               x[i] -= at(i, j) * x[j];
             }
@@ -1103,7 +1103,7 @@ namespace numerical::blas {
           for (std::size_t k {0}; k < i; ++k) {
             sum -= across(k, i) * x[k];
           }
-          x[i] = sum / across(i, i);
+          x[i] = numerical::detail::quotient_of(sum, across(i, i));
         }
         for (std::size_t i {size}; i-- > 0;) { // Lᵀ (Lᴴ)
           T sum {x[i]};
@@ -1477,14 +1477,14 @@ namespace numerical::blas {
           for (std::size_t k {0}; k < i; ++k) {
             sum -= l(i, k) * x[k];
           }
-          x[i] = sum / l(i, i);
+          x[i] = numerical::detail::quotient_of(sum, l(i, i));
         }
         for (std::size_t i {size}; i-- > 0;) { // Lᴴ x = y
           T sum {x[i]};
           for (std::size_t k {i + 1}; k < size; ++k) {
             sum -= numerical::detail::conj_of(l(k, i)) * x[k];
           }
-          x[i] = sum / numerical::detail::conj_of(l(i, i));
+          x[i] = numerical::detail::quotient_of(sum, numerical::detail::conj_of(l(i, i)));
         }
       }
     }

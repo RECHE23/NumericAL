@@ -450,9 +450,9 @@ namespace numerical {
     {
       if (std::abs(x) < 1e-4) {
         const T square {x * x};
-        return T {1.0} + (square / T {6.0}) * (T {1.0} + (square / T {20.0}));
+        return T {1.0} + detail::over_real(square, 6.0) * (T {1.0} + detail::over_real(square, 20.0));
       }
-      return std::sinh(x) / x;
+      return detail::quotient_of(std::sinh(x), x);
     }
 
     //! \brief The half gap past which \ref exact_triangular_bands divides the difference of the exponentials by the gap:
@@ -478,15 +478,15 @@ namespace numerical {
         x[(i * n) + i] = std::exp(lambda);
         if (i + 1 < n) {
           const T next     {T {scale} *t[((i + 1) * n) + i + 1]};
-          const T half_sum {(lambda + next) / T {2.0}};
-          const T half_gap {(lambda - next) / T {2.0}};
+          const T half_sum {detail::over_real(lambda + next, 2.0)};
+          const T half_gap {detail::over_real(lambda - next, 2.0)};
           if (std::abs(half_gap) > divided_exponentials_past) {
             const T gap      {lambda - next};
-            T       quotient {(std::exp(lambda) - std::exp(next)) / gap};
+            T       quotient {detail::quotient_of(std::exp(lambda) - std::exp(next), gap)};
             if (!is_finite_entry(quotient)) { // each exponential divided by the gap's modulus first, then by its phase
               const double length {static_cast<double>(std::abs(gap))};
               const T      log_of {std::log(length)};
-              quotient = (std::exp(lambda - log_of) - std::exp(next - log_of)) / (gap / T {length});
+              quotient = detail::quotient_of(std::exp(lambda - log_of) - std::exp(next - log_of), detail::over_real(gap, length));
             }
             x[(i * n) + i + 1] = T {scale} *t[(i * n) + i + 1] * quotient;
           }
@@ -848,7 +848,7 @@ namespace numerical {
     for (std::size_t i {0}; i < n; ++i) {
       trace += shifted[(i * n) + i];
     }
-    const T mu {n == 0 ? T {} : trace / T {static_cast<double>(n)}};
+    const T mu {n == 0 ? T {} : detail::over_real(trace, static_cast<double>(n))};
     for (std::size_t i {0}; i < n; ++i) {
       shifted[(i * n) + i] -= mu;
     }
@@ -877,7 +877,7 @@ namespace numerical {
     buffer<T>        f(b.begin(), b.end());
     buffer<T>        term(b.begin(), b.end());
     buffer<T>        next(n * k);
-    const T          eta {std::exp(T {t} *mu / T {static_cast<double>(plan.steps)})};
+    const T          eta {std::exp(detail::over_real(T {t} *mu, static_cast<double>(plan.steps)))};
     for (std::size_t step {0}; step < plan.steps; ++step) {
       double c1 {detail::row_sum_norm(term, n, k)};
       for (std::size_t j {0}; j < plan.terms; ++j) {
@@ -994,7 +994,7 @@ namespace numerical {
           k[step][step] = T {smin};
         }
         for (std::size_t i {step + 1}; i < size; ++i) {
-          const T factor {k[i][step] / k[step][step]};
+          const T factor {detail::quotient_of(k[i][step], k[step][step])};
           for (std::size_t j {step}; j < size; ++j) {
             k[i][j] -= factor * k[step][j];
           }
@@ -1008,7 +1008,7 @@ namespace numerical {
         for (std::size_t j {i + 1}; j < size; ++j) {
           value -= k[i][j] * y[j];
         }
-        y[i] = value / k[i][i];
+        y[i] = detail::quotient_of(value, k[i][i]);
       }
       for (std::size_t e {0}; e < size; ++e) {
         const std::size_t unknown {order[e]};
@@ -1471,7 +1471,7 @@ namespace numerical {
           }
           if (ni == 1 && nj == 1) {
             const T sum {r[(i0 * n) + i0] + r[(j0 * n) + j0]};
-            c[0] = sum == T {} && c[0] == T {} ? T {} : c[0] / sum;
+            c[0] = sum == T {} && c[0] == T {} ? T {} : detail::quotient_of(c[0], sum);
           }
           else {
             small_sylvester_block(r.data() + (i0 * n) + i0, n, r.data() + (j0 * n) + j0, n, ni, nj, c.data(), nj, 0.0);
@@ -2093,7 +2093,7 @@ namespace numerical {
           sum += left - right;
           const C gap {t(j, j) - t(i, i)};
           if (gap != C {}) {
-            sum /= gap;
+            sum = detail::quotient_of(sum, gap);
           }
           f[(i * n) + j]  = sum;
           fc[(j * n) + i] = sum;
@@ -3000,7 +3000,7 @@ namespace numerical {
         a        = complex_sqrt(a);
         product *= C {1.0} + a;
       }
-      return z0 / product;
+      return detail::quotient_of(z0, product);
     }
 
     //! \brief The superdiagonal entry of `T^p` for the 2 × 2 upper triangular `[[l1, t12], [0, l2]]`, as SciPy's
@@ -3015,15 +3015,15 @@ namespace numerical {
         return t12 * p * complex_exp((p - 1.0) * complex_log(l1));
       }
       if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
-        return t12 * (complex_exp(p * complex_log(l2)) - complex_exp(p * complex_log(l1))) / (l2 - l1);
+        return detail::quotient_of(t12 * (complex_exp(p * complex_log(l2)) - complex_exp(p * complex_log(l1))), l2 - l1);
       }
-      const C      z {(l2 - l1) / (l2 + l1)};
+      const C      z {detail::quotient_of(l2 - l1, l2 + l1)};
       const C      log1 {complex_log(l1)};
       const C      log2 {complex_log(l2)};
       const C      scaled {t12 * complex_exp((p / 2.0) * (log2 + log1))};
       const double u {unwinding(log2 - log1)};
       const C      b {p * (complex_atanh(z) + (std::numbers::pi * C {0.0, 1.0} *u))};
-      return scaled * (C {2.0} *complex_sinh(b) / (l2 - l1));
+      return scaled * detail::quotient_of(C {2.0} *complex_sinh(b), l2 - l1);
     }
 
     //! \brief The superdiagonal entry of `log T` for the 2 × 2 upper triangular `[[l1, t12], [0, l2]]`, as SciPy's
@@ -3034,14 +3034,14 @@ namespace numerical {
     {
       using C = std::complex<double>;
       if (l1 == l2) {
-        return t12 / l1;
+        return detail::quotient_of(t12, l1);
       }
       if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
-        return t12 * (complex_log(l2) - complex_log(l1)) / (l2 - l1);
+        return detail::quotient_of(t12 * (complex_log(l2) - complex_log(l1)), l2 - l1);
       }
-      const C      z {(l2 - l1) / (l2 + l1)};
+      const C      z {detail::quotient_of(l2 - l1, l2 + l1)};
       const double u {unwinding(complex_log(l2) - complex_log(l1))};
-      return t12 * C {2.0} *(complex_atanh(z) + (std::numbers::pi * C {0.0, 1.0} *u)) / (l2 - l1);
+      return detail::quotient_of(t12 * C {2.0} *(complex_atanh(z) + (std::numbers::pi * C {0.0, 1.0} *u)), l2 - l1);
     }
 
     //! \brief \ref briggs of a real \p a above 0: `(a − 1) / Π (1 + a^(1/2^j))`, for `k = 1` too (where `√a − 1`
@@ -3059,7 +3059,7 @@ namespace numerical {
         a        = std::sqrt(a);
         product *= 1.0 + a;
       }
-      return z0 / product;
+      return detail::quotient_of(z0, product);
     }
 
     //! \brief \ref fractional_power_superdiagonal of real \p l1 and \p l2 above 0 (the unwinding number 0).
@@ -3084,7 +3084,7 @@ namespace numerical {
                                                   double t12)
     {
       if (l1 == l2) {
-        return t12 / l1;
+        return detail::quotient_of(t12, l1);
       }
       if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
         return t12 * (std::log(l2) - std::log(l1)) / (l2 - l1);

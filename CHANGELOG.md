@@ -8,6 +8,17 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Fixed
+
+- **A complex division takes the same bits under every C++ standard library**: LAPACK's (Smith's method, as gfortran
+  compiles it), or each part over a real divisor, where `std::complex`'s division was each library's own (libc++
+  scales the divisor by a power of two and rounds `(a·c + b·d) / (c² + d²)`: seven quotients in ten differed in their
+  last bits from libstdc++'s). Complex solves, inverses and determinants (`solve`, `inv`, `lu`) and band, tridiagonal
+  and Toeplitz systems (`solve_banded`, `solve_toeplitz`) took other bits under Clang on macOS than under GCC on
+  Linux, and under GCC on arm64 others again; they now take the same, a complex tridiagonal system LAPACK's `zgtsv`
+  bits. The triangular solves, `ldl` and the eigenvalue, Schur, QZ, SVD and matrix-function routines divide alike.
+  Linux on x86-64 keeps its bits (libstdc++ divided by Smith's method there, short of the extremes).
+
 ### Changed
 
 - **On the AMX a product into a C that holds nothing yet (`matmul`, `a @ b`) starts its accumulators from zero**,

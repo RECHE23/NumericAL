@@ -331,11 +331,11 @@ namespace numerical {
         ++iiter;
         C shift {};
         if (iiter % 10 != 0) { // the eigenvalue of the trailing 2 × 2 of S T⁻¹ nearer its corner
-          const C u12   {(bscale * f.b(ilast - 1, ilast)) / (bscale * f.b(ilast, ilast))};
-          const C ad11  {(ascale * f.h(ilast - 1, ilast - 1)) / (bscale * f.b(ilast - 1, ilast - 1))};
-          const C ad21  {(ascale * f.h(ilast, ilast - 1)) / (bscale * f.b(ilast - 1, ilast - 1))};
-          const C ad12  {(ascale * f.h(ilast - 1, ilast)) / (bscale * f.b(ilast, ilast))};
-          const C ad22  {(ascale * f.h(ilast, ilast)) / (bscale * f.b(ilast, ilast))};
+          const C u12   {detail::quotient_of(bscale * f.b(ilast - 1, ilast), bscale * f.b(ilast, ilast))};
+          const C ad11  {detail::quotient_of(ascale * f.h(ilast - 1, ilast - 1), bscale * f.b(ilast - 1, ilast - 1))};
+          const C ad21  {detail::quotient_of(ascale * f.h(ilast, ilast - 1), bscale * f.b(ilast - 1, ilast - 1))};
+          const C ad12  {detail::quotient_of(ascale * f.h(ilast - 1, ilast), bscale * f.b(ilast, ilast))};
+          const C ad22  {detail::quotient_of(ascale * f.h(ilast, ilast), bscale * f.b(ilast, ilast))};
           const C abi22 {ad22 - (u12 * ad21)};
           const C abi12 {ad12 - (u12 * ad11)};
           shift = abi22;
@@ -349,17 +349,17 @@ namespace numerical {
             if (temp2 > 0.0 && ((x / temp2).real() * y.real()) + ((x / temp2).imag() * y.imag()) < 0.0) {
               y = -y;
             }
-            shift -= ctemp * (ctemp / (x + y));
+            shift -= ctemp * detail::quotient_of(ctemp, x + y);
           }
         }
         else { // exceptional
           // zhgeqz also asks bscale |T(ilast, ilast)| > safmin here: |T(ilast, ilast)| > btol was found this iteration,
           // so it is above ulp
           if (iiter % 20 == 0) {
-            eshift += (ascale * f.h(ilast, ilast)) / (bscale * f.b(ilast, ilast));
+            eshift += detail::quotient_of(ascale * f.h(ilast, ilast), bscale * f.b(ilast, ilast));
           }
           else {
-            eshift += (ascale * f.h(ilast, ilast - 1)) / (bscale * f.b(ilast - 1, ilast - 1));
+            eshift += detail::quotient_of(ascale * f.h(ilast, ilast - 1), bscale * f.b(ilast - 1, ilast - 1));
           }
           shift = eshift;
         }
@@ -2395,7 +2395,7 @@ namespace numerical {
                          for (std::size_t j {i + 1}; j <= k; ++j) {
                            sum += entry(i, j) * x[j * n];
                          }
-                         x[i * n] = -sum / pivot(i);
+                         x[i * n] = detail::quotient_of(-sum, pivot(i));
                          contained(i, i, k);
                        }
                      }
@@ -2405,7 +2405,7 @@ namespace numerical {
                          for (std::size_t j {k}; j < i; ++j) {
                            sum += std::conj(entry(j, i)) * x[j * n];
                          }
-                         x[i * n] = -sum / std::conj(pivot(i));
+                         x[i * n] = detail::quotient_of(-sum, std::conj(pivot(i)));
                          contained(i, k, i);
                        }
                      }

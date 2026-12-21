@@ -3,6 +3,7 @@
 // columns at once), real and complex, vectors and matrices of right-hand sides, pivoting and not; a singular band, a
 // band not positive definite, the shapes refused.
 
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -522,4 +523,83 @@ TEST(pivoted_qr_gives_the_same_bits_on_one_thread_as_on_all)
     EXPECT(agree.operator()<C>(m, n));
     EXPECT(agree.operator()<double>(m, n));
   }
+}
+
+namespace {
+
+  //! \brief FNV-1a of the bytes of \p x's elements, row-major, continuing \p hash.
+  std::uint64_t bits_hash(const matrix<C>& x,
+                          std::uint64_t    hash = 1469598103934665603ULL)
+  {
+    for (const C& v : x) {
+      for (const double part : {v.real(), v.imag()}) {
+        const auto bits {std::bit_cast<std::uint64_t>(part)};
+        for (unsigned byte {0}; byte < 8; ++byte) {
+          hash ^= (bits >> (8U * byte)) & 0xFFU;
+          hash *= 1099511628211ULL;
+        }
+      }
+    }
+    return hash;
+  }
+} // namespace
+
+// Complex divisions are LAPACK's (Smith's method, as gfortran compiles it), under every standard library: a complex
+// tridiagonal system of order 40 holds the bits of LAPACK's zgtsv (scipy.linalg.lapack.zgtsv, SciPy 1.18 on x86-64),
+// pivoting both ways; complex Toeplitz systems those of its Levinson recursion under libstdc++, whose division is
+// Smith's. libc++ divides otherwise (a power-of-two scaling and (a·c + b·d) / (c² + d²)): both differed
+// under Clang on macOS.
+TEST(complex_band_and_toeplitz_solves_take_lapacks_divisions_under_every_standard_library)
+{
+  constexpr std::size_t n     {40};
+  std::uint64_t         state {2026};
+  const auto            entry {[&state] {
+                                 const double re {drawn(state)};
+                                 return C {re, drawn(state)};
+                               }};
+  std::vector<C> dl(n - 1);
+  std::vector<C> d(n);
+  std::vector<C> du(n - 1);
+  for (auto* diagonal : {&dl, &d, &du}) {
+    for (C& v : *diagonal) {
+      v = entry();
+    }
+  }
+  std::vector<C> rhs(2 * n);
+  for (C& v : rhs) {
+    v = entry();
+  }
+  std::vector<C> ab(3 * n);
+  for (std::size_t j {0}; j < n; ++j) {
+    ab[n + j] = d[j];
+    if (j + 1 < n) {
+      ab[j + 1]           = du[j];
+      ab[(2 * n) + j]     = dl[j];
+    }
+  }
+  EXPECT_EQ(bits_hash(numerical::solve_banded(1, 1, matrix<C> {3, n, ab}, matrix<C> {n, 2, rhs})), std::uint64_t {0x214162408a5f3b0eULL});
+  // Toeplitz of orders 1 and 4 on the portable path: dot products too short for its vectors, so the same sums
+  // whatever their width; each of the recursion's divisions one libc++ rounds otherwise (seed 16)
+  (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
+  state = 16;
+  std::uint64_t hash {1469598103934665603ULL};
+  for (const std::size_t order : {std::size_t {1}, std::size_t {4}}) {
+    std::vector<C> c(order);
+    std::vector<C> r(order);
+    std::vector<C> b(2 * order);
+    c[0] = C {2.5, 1.25} + entry();
+    r[0] = c[0];
+    for (std::size_t i {1}; i < order; ++i) {
+      c[i] = entry();
+    }
+    for (std::size_t i {1}; i < order; ++i) {
+      r[i] = entry();
+    }
+    for (C& v : b) {
+      v = entry();
+    }
+    hash = bits_hash(numerical::solve_toeplitz(numerical::vector<C> {c}, numerical::vector<C> {r}, matrix<C> {order, 2, b}), hash);
+  }
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+  EXPECT_EQ(hash, std::uint64_t {0x3474b91d2ecf3751ULL});
 }

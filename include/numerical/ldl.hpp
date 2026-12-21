@@ -90,7 +90,7 @@ namespace numerical {
                             std::size_t k,
                             buffer<T>&  w)
     {
-      const T r {T {1.0} / a[(k * n) + k]};
+      const T r {quotient_of(T {1.0}, a[(k * n) + k])};
       for (std::size_t j {k + 1}; j < n; ++j) {
         w[j] = operator_times(-r, a[(j * n) + k]);
       }
@@ -140,12 +140,12 @@ namespace numerical {
                             buffer<T>&  w)
     {
       const T d21 {a[((k + 1) * n) + k]};
-      const T d11 {a[((k + 1) * n) + k + 1] / d21};
-      const T d22 {a[(k * n) + k] / d21};
-      const T t   {T {1.0} / ((d11 * d22) - T {1.0})};
+      const T d11 {quotient_of(a[((k + 1) * n) + k + 1], d21)};
+      const T d22 {quotient_of(a[(k * n) + k], d21)};
+      const T t   {quotient_of(T {1.0}, (d11 * d22) - T {1.0})};
       for (std::size_t j {k + 2}; j < n; ++j) {
-        w[2 * j]       = operator_times(t, ((operator_times(d11, a[(j * n) + k]) - a[(j * n) + k + 1]) / d21));
-        w[(2 * j) + 1] = operator_times(t, ((operator_times(d22, a[(j * n) + k + 1]) - a[(j * n) + k]) / d21));
+        w[2 * j]       = operator_times(t, quotient_of(operator_times(d11, a[(j * n) + k]) - a[(j * n) + k + 1], d21));
+        w[(2 * j) + 1] = operator_times(t, quotient_of(operator_times(d22, a[(j * n) + k + 1]) - a[(j * n) + k], d21));
       }
       for (std::size_t i {k + 2}; i < n; ++i) {
         T* const row {a.data() + (i * n)};
@@ -442,17 +442,17 @@ namespace numerical {
             for (std::size_t i {k}; i < n; ++i) {
               at(i, k) = wt(i, kw);
             }
-            const T r {T {1.0} / at(k, k)};
+            const T r {quotient_of(T {1.0}, at(k, k))};
             for (std::size_t i {k + 1}; i < n; ++i) {
               at(i, k) = operator_times(at(i, k), r);
             }
           }
           else { // L's two columns: W D⁻¹, D21 scaled out
             const T d21 {wt(k + 1, kw)};
-            const T d11 {wt(k + 1, kw + 1) / d21};
-            const T d22 {wt(k, kw) / conjugated_if(d21, hermitian)};
-            const T t   {T {1.0} / ((hermitian ? T {real_part(d11 * d22)} : d11 * d22) - T {1.0})}; // real for a Hermitian D
-            const T s   {t / d21};
+            const T d11 {quotient_of(wt(k + 1, kw + 1), d21)};
+            const T d22 {quotient_of(wt(k, kw), conjugated_if(d21, hermitian))};
+            const T t   {quotient_of(T {1.0}, (hermitian ? T {real_part(d11 * d22)} : d11 * d22) - T {1.0})}; // real for a Hermitian D
+            const T s   {quotient_of(t, d21)};
             for (std::size_t j {k + 2}; j < n; ++j) {
               at(j, k)     = operator_times(conjugated_if(s, hermitian), (operator_times(d11, wt(j, kw)) - wt(j, kw + 1)));
               at(j, k + 1) = operator_times(s, (operator_times(d22, wt(j, kw + 1)) - wt(j, kw)));

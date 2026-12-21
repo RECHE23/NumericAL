@@ -247,11 +247,11 @@ namespace numerical {
           continue;
         }
         (void)rescale_tiny(v); // the same reflector at any scale
-        const double norm {scaled_norm(v)};
+        const double norm         {scaled_norm(v)};
         v[0] += phase_of(v[0]) * from_carried<T>(norm);
-        const T length    {from_carried<T>(scaled_norm(v))};
+        const carried_t<T> length {scaled_norm(v)};
         for (T& element : v) {
-          element /= length;
+          element = over_real(element, length);
         }
         buffer<T> w(n - k, T {}); // the rows times (I − 2 v vᴴ) from the left: w = vᴴ A over columns k …
         for (std::size_t i {0}; i < v.size(); ++i) {
@@ -366,8 +366,8 @@ namespace numerical {
         rest = scaled_norm(x, count);
       }
       const double beta  {-std::copysign(std::hypot(static_cast<double>(std::abs(alpha)), rest), real_part(alpha))};
-      const T      tau   {(from_carried<T>(beta) - alpha) / from_carried<T>(beta)};
-      const T      scale {T {1} / (alpha - from_carried<T>(beta))};
+      const T      tau   {over_real(from_carried<T>(beta) - alpha, beta)};
+      const T      scale {quotient_of(T {1}, alpha - from_carried<T>(beta))};
       for (std::size_t i {0}; i < count; ++i) {
         x[i] *= scale;
       }
@@ -686,7 +686,7 @@ namespace numerical {
       v[1] *= factor;
       const double               beta {-std::copysign(std::hypot(std::abs(v[0]), std::abs(v[1])), v[0].real())};
       const std::complex<double> tau  {(beta - v[0].real()) / beta, -v[0].imag() / beta};
-      v[1] = v[1] / (v[0] - beta);
+      v[1] = quotient_of(v[1], v[0] - beta);
       v[0] = beta / factor;
       return tau;
     }
@@ -1199,7 +1199,7 @@ namespace numerical {
               if (sx > 0.0 && ((x / sx).real() * y.real()) + ((x / sx).imag() * y.imag()) < 0.0) {
                 y = -y;
               }
-              shift -= u * (u / (x + y));
+              shift -= u * quotient_of(u, x + y);
             }
           }
           std::size_t m    {i - 1};
@@ -2703,7 +2703,7 @@ namespace numerical {
       const std::size_t pr  {p / 2};
       const std::size_t pc  {p % 2};
       const S           u11 {modulus_1(m[p]) < floor ? S {floor} : m[p]};
-      const S           l21 {m[((1 - pr) * 2) + pc] / u11};
+      const S           l21 {quotient_of(m[((1 - pr) * 2) + pc], u11)};
       const S           u12 {m[(pr * 2) + 1 - pc]};
       S                 u22 {m[((1 - pr) * 2) + 1 - pc] - (l21 * u12)};
       if (modulus_1(u22) < floor) {
@@ -2719,8 +2719,8 @@ namespace numerical {
       }
       const S rp {r[pr]};
       const S ro {r[1 - pr] - (l21 * rp)};
-      r[1 - pc] = ro / u22;
-      r[pc]     = (rp - (u12 * r[1 - pc])) / u11;
+      r[1 - pc] = quotient_of(ro, u22);
+      r[pc]     = quotient_of(rp - (u12 * r[1 - pc]), u11);
       return factor;
     }
 
@@ -2747,7 +2747,7 @@ namespace numerical {
         factor  = back_substitution_limit * size / (2.0 * modulus_1(r));
         r      *= factor;
       }
-      return {r / divisor, factor};
+      return {quotient_of(r, divisor), factor};
     }
 
     //! \brief A real eigenvector during its back-substitution, the sums of rows against it by \ref dot_product.
@@ -3166,7 +3166,7 @@ namespace numerical {
       const double   scale        {largest == 0.0 ? 1.0 : std::ldexp(1.0, std::ilogb(largest))};
       buffer<T>      a            {std::move(input).elements()};
       for (T& entry : a) {
-        entry /= detail::from_carried<T>(scale);
+        entry = detail::over_real(entry, scale);
       }
       const detail::balancing       balanced {detail::balance(a, n_)};
       const bool                    basis {vectors || left}; // Z, and the whole Schur form, for either side's vectors
@@ -3535,7 +3535,7 @@ namespace numerical {
       const double scale {largest == 0.0 ? 1.0 : std::ldexp(1.0, std::ilogb(largest))};
       buffer<T>    a     {std::move(input).elements()};
       for (T& entry : a) {
-        entry /= detail::from_carried<T>(scale);
+        entry = detail::over_real(entry, scale);
       }
       const detail::balancing       isolated {detail::isolate(a, n)}; // A' = Pᵀ A P
       buffer<T>                     zt {detail::hessenberg(a, n, isolated.low, isolated.high, true)};

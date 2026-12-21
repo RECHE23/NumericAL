@@ -176,7 +176,7 @@ namespace numerical {
         for (std::size_t i {first}; i < j; ++i) {
           x[j - 1] -= conj_of(ab(kd + i - j, j)) * x[i - 1];
         }
-        x[j - 1] /= conj_of(ab(kd, j));
+        x[j - 1] = quotient_of(x[j - 1], conj_of(ab(kd, j)));
       }
       for (std::size_t j {n}; j-- > 1;) {
         const std::size_t lm {std::min(kl, n - j)};
@@ -292,7 +292,7 @@ namespace numerical {
           if (d[i] == T {}) {
             throw singular_matrix_error("singular matrix");
           }
-          const T fact {dl[i] / d[i]};
+          const T fact {quotient_of(dl[i], d[i])};
           d[i + 1] = d[i + 1] - (fact * du[i]);
           for (std::size_t c {0}; c < k; ++c) {
             next[c] = next[c] - (fact * here[c]);
@@ -300,7 +300,7 @@ namespace numerical {
           dl[i] = T {};
         }
         else {
-          const T fact     {d[i] / dl[i]};
+          const T fact     {quotient_of(d[i], dl[i])};
           d[i]                 = dl[i];
           const T diagonal {d[i + 1]};
           d[i + 1] = du[i] - (fact * diagonal);
@@ -320,16 +320,16 @@ namespace numerical {
         throw singular_matrix_error("singular matrix");
       }
       for (std::size_t c {0}; c < k; ++c) {
-        b[((n - 1) * k) + c] = b[((n - 1) * k) + c] / d[n - 1];
+        b[((n - 1) * k) + c] = quotient_of(b[((n - 1) * k) + c], d[n - 1]);
       }
       if (n > 1) {
         for (std::size_t c {0}; c < k; ++c) {
-          b[((n - 2) * k) + c] = (b[((n - 2) * k) + c] - (du[n - 2] * b[((n - 1) * k) + c])) / d[n - 2];
+          b[((n - 2) * k) + c] = quotient_of(b[((n - 2) * k) + c] - (du[n - 2] * b[((n - 1) * k) + c]), d[n - 2]);
         }
       }
       for (std::size_t i {n - std::min<std::size_t>(n, 2)}; i-- > 0;) {
         for (std::size_t c {0}; c < k; ++c) {
-          b[(i * k) + c] = (b[(i * k) + c] - (du[i] * b[((i + 1) * k) + c]) - (dl[i] * b[((i + 2) * k) + c])) / d[i];
+          b[(i * k) + c] = quotient_of(b[(i * k) + c] - (du[i] * b[((i + 1) * k) + c]) - (dl[i] * b[((i + 2) * k) + c]), d[i]);
         }
       }
     }
@@ -365,7 +365,7 @@ namespace numerical {
                                            std::size_t           k)
     {
       for (std::size_t c {0}; c < k; ++c) {
-        b[((n - 1) * k) + c] = b[((n - 1) * k) + c] / d[n - 1];
+        b[((n - 1) * k) + c] = quotient_of(b[((n - 1) * k) + c], d[n - 1]);
       }
       for (std::size_t i {n - 1}; i-- > 0;) {
         for (std::size_t c {0}; c < k; ++c) {
@@ -723,13 +723,13 @@ namespace numerical {
     if (n == 1) {
       buffer<T> x(k);
       for (std::size_t col {0}; col < k; ++col) {
-        x[col] = b(0, col) / diagonal;
+        x[col] = detail::quotient_of(b(0, col), diagonal);
       }
       return matrix<T> {1, k, std::move(x)};
     }
     buffer<T> x(n * k, T {}); // by columns, each right-hand side's solution contiguous: its sums and updates go down it
     for (std::size_t col {0}; col < k; ++col) {
-      x[col * n] = b(0, col) / diagonal;
+      x[col * n] = detail::quotient_of(b(0, col), diagonal);
     }
     // c and r reversed, and g and h kept reversed beside them, so that each sum of a step is a dot product of
     // contiguous vectors (\ref detail::dot_product, vectorised): c[m − j] for j from 0 is crev[n − 1 − m + j], g[m − 1
@@ -744,8 +744,8 @@ namespace numerical {
     buffer<T> h(n, T    {});
     buffer<T> grev(n, T {});
     buffer<T> hrev(n, T {});
-    g[0]        = r[1] / diagonal;
-    h[0]        = c[1] / diagonal;
+    g[0]        = detail::quotient_of(r[1], diagonal);
+    h[0]        = detail::quotient_of(c[1], diagonal);
     grev[n - 1] = g[0];
     hrev[n - 1] = h[0];
     for (std::size_t m {1}; m < n; ++m) {                     // the system of order m + 1 from that of order m
@@ -760,7 +760,7 @@ namespace numerical {
       }
       for (std::size_t col {0}; col < k; ++col) {
         T* const solution {x.data() + (col * n)};
-        const T  last     {(-b(m, col) + detail::dot_product(cm, solution, m)) / denominator};
+        const T  last     {detail::quotient_of(-b(m, col) + detail::dot_product(cm, solution, m), denominator)};
         solution[m] = last;
         for (std::size_t j {0}; j < m; ++j) {
           solution[j] -= detail::operator_times(last, gm[j]);
@@ -773,8 +773,8 @@ namespace numerical {
       if (g_denominator == T {}) {
         throw singular();
       }
-      g[m] = (-r[m + 1] + detail::dot_product(rm, g.data(), m)) / g_denominator;
-      h[m] = (-c[m + 1] + detail::dot_product(cm, h.data(), m)) / denominator;
+      g[m] = detail::quotient_of(-r[m + 1] + detail::dot_product(rm, g.data(), m), g_denominator);
+      h[m] = detail::quotient_of(-c[m + 1] + detail::dot_product(cm, h.data(), m), denominator);
       const T forward  {g[m]};
       const T backward {h[m]};
       for (std::size_t j {0}; j < m; ++j) { // from the reversed copies, still the previous step's
@@ -846,7 +846,7 @@ namespace numerical {
     for (std::size_t i {0}; i < n; ++i) {
       const C value {eigenvalues.data()[i]};
       for (std::size_t col {0}; col < k; ++col) {
-        quotients[(i * k) + col] = std::abs(value) <= threshold ? C {} : transformed.data()[(i * k) + col] / value;
+        quotients[(i * k) + col] = std::abs(value) <= threshold ? C {} : detail::quotient_of(transformed.data()[(i * k) + col], value);
       }
     }
     const tensor<C> x {ifft(tensor<C> {{n, k}, std::move(quotients)}, std::nullopt, 0)};

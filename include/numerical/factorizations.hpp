@@ -55,9 +55,48 @@ namespace numerical {
 
   namespace detail {
     /*!
+     * \brief `a / b` of two complex numbers as gfortran compiles LAPACK's divisions, Smith's method (libgcc's
+     *        `__divdc3` takes it too, short of the extremes): the ratio of the smaller part of \p b to the larger, the
+     *        denominator the larger plus the smaller times it, each part of the quotient rounded in that order and
+     *        divided by it. `std::complex`'s division is each standard library's own: libc++ scales \p b by a power of
+     *        two and rounds `(a·c + b·d) / (c² + d²)`, and seven quotients in ten differed in their last bits from
+     *        libstdc++'s, so that every complex factorisation, solve and eigenvalue took other bits under Clang on macOS
+     *        than under GCC on Linux. A zero \p b gives NaN, as LAPACK's.
+     */
+    template <typename R>
+    [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,
+                                              const std::complex<R>& b)
+    {
+      if (std::abs(b.real()) < std::abs(b.imag())) {
+        const R ratio       {b.real() / b.imag()};
+        const R denominator {(b.real() * ratio) + b.imag()};
+        return {((a.real() * ratio) + a.imag()) / denominator, ((a.imag() * ratio) - a.real()) / denominator};
+      }
+      const R ratio       {b.imag() / b.real()};
+      const R denominator {(b.imag() * ratio) + b.real()};
+      return {((a.imag() * ratio) + a.real()) / denominator, (a.imag() - (a.real() * ratio)) / denominator};
+    }
+
+    //! \brief `a / b` of a complex number by a real one: part by part, as every standard library divides it.
+    template <typename R>
+    [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,
+                                              R                      b)
+    {
+      return a / b;
+    }
+
+    //! \brief `a / b` of two real numbers (\ref quotient_of of complex ones divides as LAPACK's).
+    template <typename T>
+    [[nodiscard]] T quotient_of(const T& a,
+                                const T& b)
+    {
+      return a / b;
+    }
+
+    /*!
      * \brief The divisor \ref over_pivot takes for the pivot \p pivot. A complex pivot's reciprocal, once, as LAPACK's
-     *        zgetf2 takes it (a complex division calls the C library's robust one, a quarter of a complex LU of order
-     *        48 when it ran for every element); a real pivot itself, each element divided.
+     *        zgetf2 takes it (\ref quotient_of, LAPACK's division; a division for every element was a quarter of a
+     *        complex LU of order 48); a real pivot itself, each element divided.
      */
     template <typename T>
     [[nodiscard]] T pivot_divisor(const T& pivot)
@@ -82,7 +121,7 @@ namespace numerical {
     [[nodiscard]] complex_divisor<R> pivot_divisor(const std::complex<R>& pivot)
     {
       const R largest {std::max(std::abs(pivot.real()), std::abs(pivot.imag()))};
-      return {std::complex<R> {1} / pivot, pivot, largest < std::numeric_limits<R>::min()};
+      return {quotient_of(std::complex<R> {1}, pivot), pivot, largest < std::numeric_limits<R>::min()};
     }
 
     //! \brief \p x over the pivot whose \ref pivot_divisor is \p divisor: the same quotient wherever the LU takes it.
@@ -99,7 +138,7 @@ namespace numerical {
     [[nodiscard]] std::complex<R> over_pivot(const std::complex<R>&    x,
                                              const complex_divisor<R>& divisor)
     {
-      return divisor.divides ? x / divisor.pivot : operator_times(x, divisor.reciprocal);
+      return divisor.divides ? quotient_of(x, divisor.pivot) : operator_times(x, divisor.reciprocal);
     }
 
     //! \brief \p x over a Cholesky factor's diagonal entry \p diagonal, real and positive whatever the scalar.
@@ -370,6 +409,15 @@ namespace numerical {
       return x / static_cast<magnitude_t<T>>(scale);
     }
 
+    //! \brief \p x over the real \p r, in `T`'s real type: a complex `x` part by part, one rounding each (the same
+    //!        under every standard library), where \p r made complex took each library's own complex division.
+    template <typename T>
+    [[nodiscard]] T over_real(const T&     x,
+                              carried_t<T> r)
+    {
+      return x / static_cast<magnitude_t<T>>(r);
+    }
+
     //! \brief The real part of a real (or general) scalar, in \ref carried_t.
     template <typename T>
     [[nodiscard]] carried_t<T> real_part(const T& x)
@@ -478,7 +526,7 @@ namespace numerical {
     {
       const T            scaled    {x * detail::from_carried<T>(rescue_factor<T>(static_cast<carried_t<T>>(std::abs(x))))};
       const carried_t<T> magnitude {static_cast<carried_t<T>>(std::abs(scaled))};
-      return magnitude == 0 ? T {1} : scaled / detail::from_carried<T>(magnitude);
+      return magnitude == 0 ? T {1} : detail::over_real(scaled, magnitude);
     }
 
     /*!
@@ -1907,7 +1955,7 @@ namespace numerical {
     [[nodiscard]] std::complex<R> over_triangle_diagonal(const std::complex<R>& x,
                                                          const std::complex<R>& diagonal)
     {
-      return diagonal.imag() == R {} ? over_real_diagonal(x, diagonal) : x / diagonal;
+      return diagonal.imag() == R {} ? over_real_diagonal(x, diagonal) : quotient_of(x, diagonal);
     }
 
     //! \brief The rows \ref triangular_halves solves one by one; past them, by halves of a multiple of them.
@@ -3337,8 +3385,8 @@ namespace numerical {
       const carried_t<T> factor {rescale_tiny(w)}; // w, τ and the signs the same at any scale; β scaled back
       const T            alpha  {w[0]};
       const carried_t<T> beta   {-std::copysign(scaled_norm(w), detail::real_part(alpha))};
-      const T            tau    {(detail::from_carried<T>(beta) - alpha) / detail::from_carried<T>(beta)};
-      const T            scale  {T {1} / (alpha - detail::from_carried<T>(beta))}; // |α − β| ≥ ‖x‖: no cancellation
+      const T            tau    {detail::over_real(detail::from_carried<T>(beta) - alpha, beta)};
+      const T            scale  {detail::quotient_of(T {1}, alpha - detail::from_carried<T>(beta))}; // |α − β| ≥ ‖x‖: no cancellation
       w[0] = T {1};
       for (std::size_t r {1}; r < w.size(); ++r) {
         w[r] = operator_times(w[r], scale); // in line: libc++'s operator is a call
@@ -4002,7 +4050,7 @@ namespace numerical {
         for (std::size_t j {i + 1}; j < cols_; ++j) {
           sum -= r_[(i * cols_) + j] * x[j];
         }
-        x[i] = sum / r_[(i * cols_) + i];
+        x[i] = detail::quotient_of(sum, r_[(i * cols_) + i]);
       }
       return vector<T> {std::move(x)};
     }
@@ -4053,7 +4101,7 @@ namespace numerical {
           }
         }
         for (std::size_t c {0}; c < sides; ++c) {
-          row[c] /= r_[(i * cols_) + i];
+          row[c] = detail::quotient_of(row[c], r_[(i * cols_) + i]);
         }
       }
       return matrix<T> {cols_, sides, std::move(x)};
@@ -4246,7 +4294,7 @@ namespace numerical {
         if (modulus == 0.0) {
           continue;
         }
-        const T phase {r[(i * n) + i] / T {modulus}};
+        const T phase {detail::over_real(r[(i * n) + i], modulus)};
         for (std::size_t j {i}; j < n; ++j) {
           r[(i * n) + j] *= detail::conj_of(phase);
         }
@@ -6613,7 +6661,7 @@ namespace numerical {
         }
         for (std::size_t i {k + 1}; i < n; ++i) { // L₂₂ z = x, by forward substitution, the column gathered
           x[i]             = c[(i * ldc) + k] + (half_akk * l[(i * ldl) + k]);
-          x[i]             = (x[i] - dot_product(l + (i * ldl) + k + 1, x.data() + k + 1, i - k - 1)) / l[(i * ldl) + i];
+          x[i]             = detail::quotient_of(x[i] - dot_product(l + (i * ldl) + k + 1, x.data() + k + 1, i - k - 1), l[(i * ldl) + i]);
           c[(i * ldc) + k] = x[i];
         }
       }

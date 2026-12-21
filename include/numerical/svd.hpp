@@ -109,7 +109,7 @@ namespace numerical {
               }
               T cosine {};
               for (std::size_t i {0}; i < n; ++i) {
-                cosine += conj_of(wp[i] / detail::from_carried<T>(norm_p)) * (wq[i] / detail::from_carried<T>(norm_q));
+                cosine += conj_of(detail::over_real(wp[i], norm_p)) * detail::over_real(wq[i], norm_q);
               }
               const double size {static_cast<double>(std::abs(cosine))};
               zeta = ((norm_q / norm_p) - (norm_p / norm_q)) / (2.0 * size);
@@ -136,7 +136,7 @@ namespace numerical {
               continue; // a rotation below the smallest double: the pair is as orthogonal as it can be
             }
             // Turn column q by the phase of γ so that the pair's inner product is real, then rotate.
-            const T      turn {conj_of(gamma) / detail::from_carried<T>(magnitude)};
+            const T      turn {detail::over_real(conj_of(gamma), magnitude)};
             const double c    {1.0 / std::sqrt(1.0 + (t * t))};
             const double s    {c * t};
             rotated = true;
@@ -1981,7 +1981,7 @@ namespace numerical {
         if (norms[j] > 0.0) {
           buffer<T> unit(cols, T {});
           for (std::size_t i {0}; i < cols; ++i) {
-            unit[i] = w[(i * cols) + j] / detail::from_carried<T>(norms[j]);
+            unit[i] = detail::over_real(w[(i * cols) + j], norms[j]);
           }
           // a column off those before it past what the sweeps leave is rounding the sweeps could not part (a
           // numerically rank-deficient matrix: ones(10, 7) left a column of norm 1e-309 beside its first): its
@@ -1999,7 +1999,7 @@ namespace numerical {
         orthogonalise(best, left, cols, d); // a second pass restores orthogonality lost to rounding
         const auto norm {static_cast<double>(detail::scaled_norm(best))};
         for (std::size_t i {0}; i < cols; ++i) {
-          left[(i * cols) + d] = best[i] / detail::from_carried<T>(norm);
+          left[(i * cols) + d] = detail::over_real(best[i], norm);
         }
       }
       singular_values_ = vector<double> {std::move(values)};
@@ -2113,7 +2113,7 @@ namespace numerical {
                        }
                        subtract_products(row, r.data() + (i * n) + i + 1, x.data() + ((i + 1) * n) + first, n, last - (i + 1), last - first);
                        for (std::size_t c {0}; c < last - first; ++c) {
-                         row[c] = row[c] / r[(i * n) + i];
+                         row[c] = detail::quotient_of(row[c], r[(i * n) + i]);
                        }
                      }
                    });
@@ -2293,7 +2293,7 @@ namespace numerical {
       gemm(rank, sides, rows, left_adjoint.data(), rows, std::to_address(b.begin()), sides, coefficients.data(), sides, c_start::zero);
       for (std::size_t d {0}; d < rank; ++d) {
         for (std::size_t c {0}; c < sides; ++c) {
-          coefficients[(d * sides) + c] /= from_carried<T>(sigma[d]);
+          coefficients[(d * sides) + c] = over_real(coefficients[(d * sides) + c], sigma[d]);
         }
       }
       buffer<T> x(cols * sides);
