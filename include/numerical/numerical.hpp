@@ -26,6 +26,7 @@
 #include "matrix.hpp"
 #include "matrix_functions.hpp"
 #include "memory.hpp"
+#include "quadrature.hpp"
 #include "tensor.hpp"
 #include "tensor_ops.hpp"
 #include "vector.hpp"

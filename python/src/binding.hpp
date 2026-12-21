@@ -2345,6 +2345,30 @@ any_tensor do_eigvalsh(const numerical::tensor<T>& a, bool upper)
 // axis as NumPy does.
 any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int norm, bool inverse); // in fft.cpp
 
+// The adaptive quadratures of scipy.integrate.quad (QUADPACK's qagse, qagie, qagpe): (result, abserr, neval, ier, last,
+// alist, blist, rlist, elist, iord, pts, level, ndin).
+using quadrature_tuple = std::tuple<double, double, int, int, int, std::vector<double>, std::vector<double>, std::vector<double>,
+                                    std::vector<double>, std::vector<int>, std::vector<double>, std::vector<int>, std::vector<int>>;
+quadrature_tuple quadrature_qagse(PyObject* f, double a, double b, PyObject* args, double epsabs, double epsrel, int limit,
+                                  bool fused); // in integrate.cpp
+quadrature_tuple quadrature_qagie(PyObject* f, double bound, int inf, PyObject* args, double epsabs, double epsrel, int limit,
+                                  bool fused); // in integrate.cpp
+quadrature_tuple quadrature_qagpe(PyObject* f, double a, double b, PyObject* points, PyObject* args, double epsabs, double epsrel,
+                                  int limit, bool fused); // in integrate.cpp
+quadrature_tuple quadrature_qawce(PyObject* f, double a, double b, double c, PyObject* args, double epsabs, double epsrel, int limit,
+                                  bool fused); // in integrate.cpp
+quadrature_tuple quadrature_qawse(PyObject* f, double a, double b, double alpha, double beta, int integr, PyObject* args, double epsabs,
+                                  double epsrel, int limit, bool fused); // in integrate.cpp
+// qawoe's (result, abserr, neval, ier, last, alist, blist, rlist, elist, iord, nnlog, momcom, chebmo) and qawfe's
+// (result, abserr, neval, ier, lst, rslst, erlst, ierlst).
+using oscillatory_tuple = std::tuple<double, double, int, int, int, std::vector<double>, std::vector<double>, std::vector<double>,
+                                     std::vector<double>, std::vector<int>, std::vector<int>, int, std::vector<double>>;
+using fourier_tuple     = std::tuple<double, double, int, int, int, std::vector<double>, std::vector<double>, std::vector<int>>;
+oscillatory_tuple quadrature_qawoe(PyObject* f, double a, double b, double omega, int integr, PyObject* args, double epsabs, double epsrel,
+                                   int limit, int maxp1, int icall, int momcom, PyObject* chebmo, bool fused); // in integrate.cpp
+fourier_tuple     quadrature_qawfe(PyObject* f, double a, double omega, int integr, PyObject* args, double epsabs, int limlst, int limit,
+                                   int maxp1, bool fused); // in integrate.cpp
+
 // _fftshift(a, axes, inverse) -> Tensor: numpy.fft.fftshift (or ifftshift) along each of axes (from 0), in one copy.
 PyObject* module_fftshift(PyObject* /*self*/, PyObject* args); // in fft.cpp
 

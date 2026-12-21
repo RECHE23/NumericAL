@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Literal, NamedTuple, SupportsIndex, overload
 
 from numerical import fft as fft
+from numerical import integrate as integrate
 from numerical import linalg as linalg
 from numerical import interpolate as interpolate
 from numerical._numerical import Tensor as Tensor

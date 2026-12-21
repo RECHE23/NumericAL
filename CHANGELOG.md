@@ -28,6 +28,25 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.integrate.quad`: `scipy.integrate.quad`'s adaptive quadrature**, QUADPACK in C++ (`quadrature.hpp`:
+  `quadrature_finite`, `quadrature_infinite`, `quadrature_breakpoints`, `quadrature_oscillatory`,
+  `quadrature_fourier`, `quadrature_algebraic`, `quadrature_cauchy`), in the steps of SciPy's C translation and so to
+  its bits: values, error estimates, evaluations, statuses and `infodict` (its arrays Tensors), each `s + w · f`
+  one fused multiply-add where SciPy's build contracts it (its arm64 builds). Finite and infinite bounds, break
+  points, `complex_func`, and every weight: `'cos'`/`'sin'` (with `wopts`' moments, over a half-line by cycles),
+  `'alg'`, `'alg-loga'`, `'alg-logb'`, `'alg-log'` and `'cauchy'`; SciPy's warnings (`IntegrationWarning`), messages
+  and refusals. Two answers differ from SciPy 1.18's: a reversed interval with `complex_func=True` is negated (1.18
+  returns the forward integral), and the zero frequency over a half-line starts at `a` (as SciPy since its #26809).
+  The weights' moments call the platform's cos, sin, log and pow, as SciPy's do.
+  A Fourier integral whose integrand gives NaN stops at its `limlst` cycles (SciPy 1.18 crashes past 50), and moments
+  in `wopts` that do not fit their table are refused.
+- **`numerical.integrate`: `scipy.integrate`'s rules over sampled functions**, with SciPy's names, arguments, refusals
+  and messages: `trapezoid` (SciPy's: summed in the dtype of `y` beside a float, `x` broadcast to `y`),
+  `cumulative_trapezoid`, `simpson` (Cartwright's correction of the last interval for an even number of samples),
+  `cumulative_simpson` (`x`, a `dx` per line, an `initial` per line) and `romb` (its table printed with `show`).
+  SciPy's steps on NumPy's arithmetic, and so SciPy's bits along a line laid contiguously, a NaN's sign aside;
+  numerical sums a line of any axis by pairwise halving, where NumPy adds the lines of another axis one after the
+  other.
 - **`numerical.interpolate`: `scipy.interpolate`'s piecewise polynomials and cubic interpolants**, with SciPy's
   names, arguments, refusals and messages: `PPoly` (values and derivatives at points, `derivative`,
   `antiderivative`, `integrate`; extrapolation extended, refused or periodic; breakpoints rising or falling; any

@@ -11594,6 +11594,7 @@ __all__ += ["abs", "negative", "positive", "square", "divide", "true_divide", "f
 from numerical import fft  # noqa: E402  (the module numpy.fft's names live in, as numpy.fft is NumPy's)
 from numerical import linalg  # noqa: E402  (numpy.linalg's names, the root's functions)
 from numerical import interpolate  # noqa: E402  (scipy.interpolate's names)
+from numerical import integrate  # noqa: E402  (scipy.integrate's rules over samples)
 
 
 def _register_threadpoolctl(threadpoolctl):

@@ -4,8 +4,8 @@ Python
 .. module:: numerical
 
 Everything is importable from ``numerical``; the FFT lives in ``numerical.fft``, ``numpy.linalg``'s names in
-``numerical.linalg`` too, and ``scipy.interpolate``'s piecewise polynomials and cubic interpolants in
-``numerical.interpolate``.
+``numerical.linalg`` too, ``scipy.interpolate``'s piecewise polynomials and cubic interpolants in
+``numerical.interpolate``, and ``scipy.integrate``'s ``quad`` and rules over samples in ``numerical.integrate``.
 
 Tensors
 -------
@@ -610,3 +610,22 @@ numerical.interpolate
 .. autoclass:: numerical.interpolate.PchipInterpolator
 .. autofunction:: numerical.interpolate.pchip_interpolate
 .. autoclass:: numerical.interpolate.Akima1DInterpolator
+
+numerical.integrate
+-------------------
+
+``scipy.integrate``'s adaptive quadrature (QUADPACK) and rules over sampled functions, in SciPy's steps and so to its
+bits.
+
+.. module:: numerical.integrate
+
+.. autofunction:: numerical.integrate.quad
+.. autofunction:: numerical.integrate.dblquad
+.. autofunction:: numerical.integrate.tplquad
+.. autofunction:: numerical.integrate.nquad
+.. autoclass:: numerical.integrate.IntegrationWarning
+.. autofunction:: numerical.integrate.trapezoid
+.. autofunction:: numerical.integrate.cumulative_trapezoid
+.. autofunction:: numerical.integrate.simpson
+.. autofunction:: numerical.integrate.cumulative_simpson
+.. autofunction:: numerical.integrate.romb
