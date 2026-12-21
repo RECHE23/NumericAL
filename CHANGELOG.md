@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.14 — 2026-12-21
+
 ### Fixed
 
 - **A complex division takes the same bits under every C++ standard library**: LAPACK's (Smith's method, as gfortran
