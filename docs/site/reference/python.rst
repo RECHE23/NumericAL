@@ -3,8 +3,9 @@ Python
 
 .. module:: numerical
 
-Everything is importable from ``numerical``; the FFT lives in ``numerical.fft``, and ``numpy.linalg``'s names in
-``numerical.linalg`` too.
+Everything is importable from ``numerical``; the FFT lives in ``numerical.fft``, ``numpy.linalg``'s names in
+``numerical.linalg`` too, and ``scipy.interpolate``'s piecewise polynomials and cubic interpolants in
+``numerical.interpolate``.
 
 Tensors
 -------
@@ -594,3 +595,18 @@ numerical.fft
 .. autofunction:: numerical.fft.dstn
 .. autofunction:: numerical.fft.idstn
 .. autofunction:: numerical.fft.next_fast_len
+
+numerical.interpolate
+---------------------
+
+``scipy.interpolate``'s piecewise polynomials and the cubic interpolants built on them, to SciPy's bits.
+
+.. module:: numerical.interpolate
+
+.. autoclass:: numerical.interpolate.PPoly
+   :members: __call__, derivative, antiderivative, integrate, construct_fast
+.. autoclass:: numerical.interpolate.CubicHermiteSpline
+.. autoclass:: numerical.interpolate.CubicSpline
+.. autoclass:: numerical.interpolate.PchipInterpolator
+.. autofunction:: numerical.interpolate.pchip_interpolate
+.. autoclass:: numerical.interpolate.Akima1DInterpolator

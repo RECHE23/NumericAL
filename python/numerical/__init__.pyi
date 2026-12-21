@@ -4,6 +4,7 @@ from typing import Any, Literal, NamedTuple, SupportsIndex, overload
 
 from numerical import fft as fft
 from numerical import linalg as linalg
+from numerical import interpolate as interpolate
 from numerical._numerical import Tensor as Tensor
 from numerical._numerical import error as error
 from numerical._numerical import get_num_threads as get_num_threads

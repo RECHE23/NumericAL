@@ -26,6 +26,19 @@ A change that can break code is listed under **Breaking** and held for a month's
   `np.ravel(t)` and `np.atleast_1d(t)` (`2d`, `3d`), by which SciPy reads what it is given. A `Tensor` is never
   written into: `out=t` and `np.add.at(t, ...)` raise `ValueError`.
 
+### Added
+
+- **`numerical.interpolate`: `scipy.interpolate`'s piecewise polynomials and cubic interpolants**, with SciPy's
+  names, arguments, refusals and messages: `PPoly` (values and derivatives at points, `derivative`,
+  `antiderivative`, `integrate`; extrapolation extended, refused or periodic; breakpoints rising or falling; any
+  `axis`), `CubicHermiteSpline`, `CubicSpline` (not-a-knot, clamped, natural, a first or second derivative given,
+  periodic), `PchipInterpolator` and `pchip_interpolate`, `Akima1DInterpolator` (`method="makima"` too). SciPy's
+  bits: `PPoly`'s evaluation as its `_ppoly` (each real term one multiply-add where SciPy's build fuses it: its arm64
+  wheels), the interpolants' derivatives in NumPy's order of operations, `CubicSpline`'s system by LAPACK's `gtsv`
+  (SciPy's bits where its LAPACK is OpenBLAS's on x86-64, but for three points not-a-knot at both ends, its dense
+  solve). In C++ `numerical::piecewise_polynomial`, `cubic_hermite_spline`, `cubic_spline`, `pchip`, `akima`. The
+  points are split among the threads, each point's value its own on any number of them.
+
 ## 2026.12.15 — 2026-12-22
 
 ### Fixed

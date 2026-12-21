@@ -2430,6 +2430,14 @@ std::tuple<any_tensor, any_tensor, any_tensor, any_tensor, any_tensor, any_tenso
                                                                                       PyObject* select); // in eigen.cpp
 any_tensor solve_toeplitz(const any_tensor& c, const any_tensor& r, const any_tensor& b);              // in linalg.cpp
 any_tensor solve_circulant(const any_tensor& c, const any_tensor& b, bool least_squares, double tol);     // in linalg.cpp
+any_tensor ppoly_call(const any_tensor& c, const any_tensor& x, const any_tensor& points, int nu, int extrapolate, bool fused); // in interpolate.cpp
+any_tensor ppoly_derivative(const any_tensor& c, const any_tensor& x, int nu, bool fused);                                       // in interpolate.cpp
+any_tensor ppoly_integrate(const any_tensor& c, const any_tensor& x, double a, double b, int extrapolate, bool fused);            // in interpolate.cpp
+any_tensor cubic_hermite(const any_tensor& x, const any_tensor& y, const any_tensor& dydx);                              // in interpolate.cpp
+any_tensor cubic_spline(const any_tensor& x, const any_tensor& y, int start, const any_tensor& start_value, int end,
+                        const any_tensor& end_value);                                                                   // in interpolate.cpp
+any_tensor pchip(const any_tensor& x, const any_tensor& y);                                                             // in interpolate.cpp
+any_tensor akima(const any_tensor& x, const any_tensor& y, bool modified);                                              // in interpolate.cpp
 
 // expm(a) -> Tensor, as scipy.linalg.expm (a stack's matrices each).
 any_tensor expm(const any_tensor& v); // in linalg.cpp

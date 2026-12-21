@@ -143,7 +143,7 @@ setup(
             "numerical._numerical",
             # The binding by family, its helpers in binding.hpp: units a few cores compile side by side.
             sources=[os.path.join("python", "src", name + ".cpp")
-                     for name in ("_numerical", "linalg", "eigen", "fft", "elementwise", "products")],
+                     for name in ("_numerical", "linalg", "eigen", "fft", "elementwise", "products", "interpolate")],
             depends=[os.path.join("python", "src", "binding.hpp")],
             include_dirs=["include", _sciforge_include()],
             extra_compile_args=compile_args,
