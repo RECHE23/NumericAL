@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <type_traits>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <complex>
@@ -1662,4 +1663,19 @@ TEST(hessenberg_of_a_subnormal_matrix_is_finite)
     }
   }
   EXPECT(std::abs(h_trace - trace) < 1e-10 * std::sqrt(squares) && std::abs(h_squares - squares) < 1e-12 * squares);
+}
+
+// Wilkinson's shift takes glibc's square roots (complex_sqrt): exact where the arithmetic is, as `√−4 = 2i`, where
+// libc++'s std::sqrt (the polar form) left a real part of 1.2·10⁻¹⁶ and the complex eigenvalues took other bits under
+// Clang than under GCC.
+TEST(the_wilkinson_shift_is_exact_where_its_square_roots_are)
+{
+  const auto same {[](const C& a, const C& b) {
+                     return std::bit_cast<std::uint64_t>(a.real()) == std::bit_cast<std::uint64_t>(b.real())
+                            && std::bit_cast<std::uint64_t>(a.imag()) == std::bit_cast<std::uint64_t>(b.imag());
+                   }};
+  using numerical::detail::wilkinson_shift;
+  EXPECT(same(wilkinson_shift(C {}, C {-4.0, 0.0}, C {1.0, 0.0}, C {}), C {0.0, -2.0}));         // [0 −4; 1 0]: ±2i
+  EXPECT(same(wilkinson_shift(C {6.0, 0.0}, C {16.0, 0.0}, C {1.0, 0.0}, C {}), C {-2.0, 0.0})); // [6 16; 1 0]: 8 and −2
+  EXPECT(same(wilkinson_shift(C {1.0, 1.0}, C {}, C {3.0, 0.0}, C {2.0, -1.0}), C {2.0, -1.0})); // no coupling: a22
 }

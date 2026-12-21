@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "concepts.hpp"
 #include "decomposition.hpp"
 
@@ -80,6 +81,34 @@ namespace numerical {
                                                     const std::complex<double>& b)
     {
       return {(a.real() * b.real()) - (a.imag() * b.imag()), (a.real() * b.imag()) + (a.imag() * b.real())};
+    }
+
+    /*!
+     * \brief The eigenvalue of `[a11 a12; a21 a22]` nearer \p a22, Wilkinson's shift as LAPACK's `zlahqr` and `zhgeqz`
+     *        take it: `a22 − u · (u / (x + y))`, `u = √a12 √a21`, `x = (a11 − a22) / 2` and `y = √(x² + u²)` on the side of
+     *        `x`, both scaled by the larger of `|u|₁` and `|x|₁`; \p a22 itself where `u` is zero. Each square root
+     *        \ref complex_sqrt (glibc's `csqrt`, which gfortran's `SQRT` calls), where `std::sqrt` was each standard
+     *        library's own: libc++'s goes through the polar form (`√−4` had a real part of 1.2·10⁻¹⁶), and the complex
+     *        eigenvalues, Schur forms and square roots took other bits under Clang than under GCC.
+     */
+    [[nodiscard]] inline std::complex<double> wilkinson_shift(const std::complex<double>& a11,
+                                                              const std::complex<double>& a12,
+                                                              const std::complex<double>& a21,
+                                                              const std::complex<double>& a22)
+    {
+      std::complex<double>       shift {a22};
+      const std::complex<double> u     {complex_sqrt(a12) * complex_sqrt(a21)};
+      if (modulus_1(u) != 0.0) {
+        const std::complex<double> x {0.5 * (a11 - shift)};
+        const double               sx {modulus_1(x)};
+        const double               s {std::max(modulus_1(u), sx)};
+        std::complex<double>       y {s * complex_sqrt(((x / s) * (x / s)) + ((u / s) * (u / s)))};
+        if (sx > 0.0 && ((x / sx).real() * y.real()) + ((x / sx).imag() * y.imag()) < 0.0) {
+          y = -y;
+        }
+        shift -= u * quotient_of(u, x + y);
+      }
+      return shift;
     }
 
     //! \brief `|x|` of a real `x`.
@@ -1189,18 +1218,7 @@ namespace numerical {
             shift = (0.75 * modulus_1(at(l + 1, l))) + at(l, l);
           }
           else { // Wilkinson's: the eigenvalue of the trailing 2 × 2 nearer its last diagonal entry
-            shift = at(i, i);
-            const C u {std::sqrt(at(i - 1, i)) * std::sqrt(at(i, i - 1))};
-            if (modulus_1(u) != 0.0) {
-              const C      x {0.5 * (at(i - 1, i - 1) - shift)};
-              const double sx {modulus_1(x)};
-              const double s {std::max(modulus_1(u), sx)};
-              C            y {s * std::sqrt(((x / s) * (x / s)) + ((u / s) * (u / s)))};
-              if (sx > 0.0 && ((x / sx).real() * y.real()) + ((x / sx).imag() * y.imag()) < 0.0) {
-                y = -y;
-              }
-              shift -= u * quotient_of(u, x + y);
-            }
+            shift = wilkinson_shift(at(i - 1, i - 1), at(i - 1, i), at(i, i - 1), at(i, i));
           }
           std::size_t m    {i - 1};
           C           v[2] {};

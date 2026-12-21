@@ -444,6 +444,21 @@ namespace numerical {
       return lu.solve(matrix<T> {n, n, std::move(u)}).elements();
     }
 
+    //! \brief `sinh` of a real \p x, the C library's.
+    template <typename T>
+    [[nodiscard]] T hyperbolic_sine(const T& x)
+    {
+      return std::sinh(x);
+    }
+
+    //! \brief `sinh` of a complex \p z, \ref complex_sinh (glibc's), where `std::sinh` was each standard library's own
+    //!        (libc++'s and libstdc++'s differed in 37 of 100 arguments).
+    template <std::floating_point R>
+    [[nodiscard]] std::complex<R> hyperbolic_sine(const std::complex<R>& z)
+    {
+      return complex_sinh(z);
+    }
+
     //! \brief `sinh(x) / x`, 1 at 0, by its series where `x` is small.
     template <typename T>
     [[nodiscard]] T sinch(const T& x)
@@ -452,7 +467,7 @@ namespace numerical {
         const T square {x * x};
         return T {1.0} + detail::over_real(square, 6.0) * (T {1.0} + detail::over_real(square, 20.0));
       }
-      return detail::quotient_of(std::sinh(x), x);
+      return detail::quotient_of(hyperbolic_sine(x), x);
     }
 
     //! \brief The half gap past which \ref exact_triangular_bands divides the difference of the exponentials by the gap:

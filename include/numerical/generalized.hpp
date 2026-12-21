@@ -338,19 +338,7 @@ namespace numerical {
           const C ad22  {detail::quotient_of(ascale * f.h(ilast, ilast), bscale * f.b(ilast, ilast))};
           const C abi22 {ad22 - (u12 * ad21)};
           const C abi12 {ad12 - (u12 * ad11)};
-          shift = abi22;
-          const C ctemp {std::sqrt(abi12) * std::sqrt(ad21)};
-          double  temp  {modulus_one(ctemp)};
-          if (ctemp != C {}) {
-            const C      x {0.5 * (ad11 - shift)};
-            const double temp2 {modulus_one(x)};
-            temp = std::max(temp, temp2);
-            C y {temp * std::sqrt(((x / temp) * (x / temp)) + ((ctemp / temp) * (ctemp / temp)))};
-            if (temp2 > 0.0 && ((x / temp2).real() * y.real()) + ((x / temp2).imag() * y.imag()) < 0.0) {
-              y = -y;
-            }
-            shift -= ctemp * detail::quotient_of(ctemp, x + y);
-          }
+          shift = detail::wilkinson_shift(ad11, abi12, ad21, abi22);
         }
         else { // exceptional
           // zhgeqz also asks bscale |T(ilast, ilast)| > safmin here: |T(ilast, ilast)| > btol was found this iteration,

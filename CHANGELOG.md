@@ -19,6 +19,14 @@ A change that can break code is listed under **Breaking** and held for a month's
   bits. The triangular solves, `ldl` and the eigenvalue, Schur, QZ, SVD and matrix-function routines divide alike.
   Linux on x86-64 keeps its bits (libstdc++ divided by Smith's method there, short of the extremes).
 
+- **The complex eigenvalues, Schur forms, QZ and matrix square roots take the same bits under every C++ standard
+  library**: their Wilkinson shift's square roots are glibc's `csqrt` (`complex_sqrt`, which gfortran's `SQRT`
+  calls), and `sinh` of a complex number in the matrix exponential's 2 × 2 blocks glibc's `csinh`, where
+  `std::sqrt` and `std::sinh` were each library's own (libc++'s square root goes through the polar form: `√−4` had a
+  real part of 1.2·10⁻¹⁶; seven complex square roots in ten differed from libstdc++'s). Clang and GCC on one machine
+  now agree on every complex routine. GCC on Apple Silicon (`-mcpu=apple-m1`, Homebrew's default) still fuses some
+  complex products into `FCMLA` under `-ffp-contract=off`, a GCC bug fixed for its next releases (PR 125431).
+
 ### Changed
 
 - **On the AMX a product into a C that holds nothing yet (`matmul`, `a @ b`) starts its accumulators from zero**,

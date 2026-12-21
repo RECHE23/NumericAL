@@ -4,6 +4,7 @@
 // derivative of the exponential and its condition number, Sylvester's equation, the square root, and funm.
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -1197,4 +1198,18 @@ TEST(funm_estimate_bounds_its_error)
     const double                 error {relative_gap(r.f, numerical::detail::as_complex(numerical::expm(a)))};
     EXPECT(error > 1e3 * std::numeric_limits<double>::epsilon() && r.error >= error / 4 && r.error < 1e3 * error);
   }
+}
+
+// sinh(x) / x of a complex x is glibc's sinh (complex_sinh) over it, where std::sinh was each standard library's own;
+// of a real x the C library's.
+TEST(sinch_of_a_complex_number_takes_glibcs_sinh)
+{
+  const auto same {[](const C& a, const C& b) {
+                     return std::bit_cast<std::uint64_t>(a.real()) == std::bit_cast<std::uint64_t>(b.real())
+                            && std::bit_cast<std::uint64_t>(a.imag()) == std::bit_cast<std::uint64_t>(b.imag());
+                   }};
+  for (const C z : {C {0.3, -1.7}, C {-2.5, 0.75}, C {1e-3, 2.0}, C {4.0, 3.0}}) {
+    EXPECT(same(numerical::detail::sinch(z), numerical::detail::quotient_of(numerical::detail::complex_sinh(z), z)));
+  }
+  EXPECT(numerical::detail::sinch(0.75) == std::sinh(0.75) / 0.75);
 }
