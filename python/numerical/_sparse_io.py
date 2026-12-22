@@ -1,13 +1,9 @@
 """Sparse arrays in files: numerical.sparse's save_npz and load_npz, in scipy.sparse's format, NumPy's ``.npz`` archives written and read
 without NumPy, and without pickle."""
 
-import ast as _ast
 import math as _math
 import os as _os
-import re as _re
-import struct as _struct
 import sys as _sys
-import zipfile as _zipfile
 
 import numerical as _nl
 from numerical import _numerical
@@ -22,9 +18,10 @@ _FORMATS = {"csr": csr_array, "csc": csc_array, "coo": coo_array, "bsr": bsr_arr
 
 def _npy(descr, shape, data):
     """The bytes of a ``.npy`` file, version 1.0."""
+    import struct
     header = f"{{'descr': {descr!r}, 'fortran_order': False, 'shape': {shape!r}, }}"
     header += " " * (-(len(header) + 11) % 64) + "\n"
-    return _MAGIC + b"\x01\x00" + _struct.pack("<H", len(header)) + header.encode("latin-1") + data
+    return _MAGIC + b"\x01\x00" + struct.pack("<H", len(header)) + header.encode("latin-1") + data
 
 
 def _of_tensor(values):
@@ -33,18 +30,21 @@ def _of_tensor(values):
 
 def _parsed(name, content):
     """The array of a ``.npy`` file: a Tensor, or a string of rank 0."""
+    import ast
+    import re
+    import struct
     refusal = f"{name} is not an array of numbers in NumPy's format"
     if content[:6] != _MAGIC or len(content) < 12:
         raise ValueError(refusal)
     long = content[6] >= 2
     start = 12 if long else 10
-    end = start + _struct.unpack("<I" if long else "<H", content[8:start])[0]
+    end = start + struct.unpack("<I" if long else "<H", content[8:start])[0]
     try:
-        header = _ast.literal_eval(content[start:end].decode("utf-8" if content[6] >= 3 else "latin-1").strip())
+        header = ast.literal_eval(content[start:end].decode("utf-8" if content[6] >= 3 else "latin-1").strip())
         descr, by_columns, shape = header["descr"], header["fortran_order"], tuple(header["shape"])
     except (ValueError, SyntaxError, KeyError, TypeError) as wrong:
         raise ValueError(refusal) from wrong
-    kind = _re.fullmatch(r"([<>|=])([a-zA-Z])(\d+)", descr) if isinstance(descr, str) else None
+    kind = re.fullmatch(r"([<>|=])([a-zA-Z])(\d+)", descr) if isinstance(descr, str) else None
     if kind is None or any(type(extent) is not int or extent < 0 for extent in shape):
         raise ValueError(refusal)
     order, data = kind[1] if kind[1] in "<>" else _OWN, content[end:]
@@ -59,7 +59,7 @@ def _parsed(name, content):
     if name == "b1":
         values = _numerical._from_bytes("u1", False, data) != 0
     elif name in ("f2", "u8"):
-        found = _struct.unpack(f"{order}{count}{'e' if name == 'f2' else 'Q'}", data)
+        found = struct.unpack(f"{order}{count}{'e' if name == 'f2' else 'Q'}", data)
         values = _nl.asarray(found, dtype="float32" if name == "f2" else "int64")
     else:
         values = _numerical._from_bytes(name, order != _OWN, data)
@@ -85,6 +85,7 @@ def save_npz(file, matrix, compressed=True):
         numerical.Tensor([[0.0, 3.0],
                           [4.0, 0.0]], dtype=float64)
     """
+    import zipfile
     if _foreign(matrix):
         matrix = _FORMATS.get(getattr(matrix, "format", None), coo_array)(matrix)
     if not isinstance(matrix, sparray):
@@ -105,9 +106,9 @@ def save_npz(file, matrix, compressed=True):
     if not hasattr(file, "write"):
         file = _os.fspath(file)
         file = file if file.endswith(".npz") else file + ".npz"
-    with _zipfile.ZipFile(file, "w", _zipfile.ZIP_DEFLATED if compressed else _zipfile.ZIP_STORED) as archive:
+    with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED) as archive:
         for name, content in parts.items():
-            entry = _zipfile.ZipInfo(name + ".npy")  # of one date: one array, one file
+            entry = zipfile.ZipInfo(name + ".npy")  # of one date: one array, one file
             entry.compress_type = archive.compression
             entry.external_attr = 0o600 << 16
             archive.writestr(entry, content)
@@ -128,10 +129,11 @@ def load_npz(file):
         OSError: for a file that cannot be read.
         ValueError: for one that holds no sparse array.
     """
+    import zipfile
     try:
-        with _zipfile.ZipFile(file) as archive:
+        with zipfile.ZipFile(file) as archive:
             held = {name[:-4]: _parsed(name, archive.read(name)) for name in archive.namelist() if name.endswith(".npy")}
-    except _zipfile.BadZipFile as wrong:
+    except zipfile.BadZipFile as wrong:
         raise ValueError(f"The file {file} does not contain a sparse array or matrix.") from wrong
     form = held.get("format")
     if form is None or "data" not in held or "shape" not in held:

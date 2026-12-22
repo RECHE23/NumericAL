@@ -10874,10 +10874,21 @@ newaxis = None
 _DTYPE_NAMES = ("bool", "int64", "float32", "float64", "complex64", "complex128")
 
 
+# SciPy's modules, loaded once one is asked: an import of the package that asks none does not pay for them.
+_ON_FIRST_USE = frozenset({"differentiate", "integrate", "interpolate", "sparse"})
+
+
 def __getattr__(name):
     if name in _DTYPE_NAMES:
         return name
+    if name in _ON_FIRST_USE:
+        from importlib import import_module
+        return import_module("numerical." + name)
     raise AttributeError(f"module 'numerical' has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted({*globals(), *_ON_FIRST_USE})
 
 
 class finfo:
@@ -11599,11 +11610,6 @@ __all__ += ["abs", "negative", "positive", "square", "divide", "true_divide", "f
 
 from numerical import fft  # noqa: E402  (the module numpy.fft's names live in, as numpy.fft is NumPy's)
 from numerical import linalg  # noqa: E402  (numpy.linalg's names, the root's functions)
-from numerical import interpolate  # noqa: E402  (scipy.interpolate's names)
-from numerical import integrate  # noqa: E402  (scipy.integrate's rules over samples)
-from numerical import integrate  # noqa: E402  (scipy.integrate's quad and rules over samples)
-from numerical import differentiate  # noqa: E402  (scipy.differentiate's names)
-from numerical import sparse  # noqa: E402  (scipy.sparse.linalg's operators and iterative solvers)
 
 
 def _register_threadpoolctl(threadpoolctl):
