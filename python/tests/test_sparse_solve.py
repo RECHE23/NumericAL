@@ -128,7 +128,7 @@ class Systems(unittest.TestCase):
                 (lambda: nsl.matrix_power(wide, 2), TypeError, "not square"), (lambda: nsl.matrix_power(numerical.eye(2), 2), TypeError, "not sparse"),
                 (lambda: nsl.matrix_power(a, -1), ValueError, "must be >= 0"), (lambda: nsl.matrix_power(a, 1.5), TypeError, "integer"),
                 (lambda: nsl.norm(numerical.eye(2)), TypeError, "input is not sparse"), (lambda: nsl.norm(a, 5), ValueError, "Invalid norm order for matrices"),
-                (lambda: nsl.norm(a, 2), NotImplementedError, "singular values"), (lambda: nsl.norm(a, "x", axis=0), ValueError, "order for vectors"),
+                (lambda: nsl.norm(a, -2), NotImplementedError, "singular value"), (lambda: nsl.norm(a, "x", axis=0), ValueError, "order for vectors"),
                 (lambda: nsl.norm(a, axis=3), ValueError, "Invalid axis 3"), (lambda: nsl.norm(a, axis=(0, 0)), ValueError, "Duplicate axes"),
                 (lambda: nsl.norm(a, axis=(0, 1, 2)), ValueError, "Improper number"), (lambda: nsl.norm(a, axis=0.5), TypeError, "'axis' must be")):
             with self.assertRaisesRegex(kind, message):

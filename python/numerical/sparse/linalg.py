@@ -10,15 +10,18 @@ symmetric (Hermitian) matrix, positive definite for the first; :func:`gmres`, :f
 :func:`lsmr` solve least-squares problems.
 
 :func:`splu` factorises a sparse matrix, :func:`spsolve` solves a system with one, :func:`spsolve_triangular` a triangular one;
+:func:`eigsh` and :func:`svds` find some eigenvalues of a symmetric matrix and some singular values of any;
 :func:`norm`, :func:`inv`, :func:`matrix_power`, :func:`spbandwidth` and :func:`is_sptriangular` are of sparse arrays too.
 """
 
 from numerical._krylov import bicg, bicgstab, cg, cgs, gcrotmk, gmres, lgmres, lsmr, lsqr, minres, qmr, tfqmr
 from numerical._linear_operator import LinearOperator, aslinearoperator
+from numerical._sparse_eigen import ArpackError, ArpackNoConvergence, eigsh, svds
 from numerical._sparse_solve import (MatrixRankWarning, SuperLU, factorized, inv, is_sptriangular, matrix_power, norm, spbandwidth, splu,
                                      spsolve, spsolve_triangular)
 
 
-__all__ = ["LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator", "bicg", "bicgstab", "cg", "cgs", "factorized", "gcrotmk",
-           "gmres", "inv", "is_sptriangular", "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "splu",
-           "spsolve", "spsolve_triangular", "tfqmr"]
+__all__ = ["ArpackError", "ArpackNoConvergence", "LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator",
+           "bicg", "bicgstab", "cg", "cgs", "eigsh", "factorized", "gcrotmk", "gmres", "inv", "is_sptriangular",
+           "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "splu", "spsolve",
+           "spsolve_triangular", "svds", "tfqmr"]

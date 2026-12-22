@@ -28,11 +28,17 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.sparse.linalg.eigsh` and `svds`: some eigenvalues of a symmetric (Hermitian) matrix, some singular values of any**, as
+  `scipy.sparse.linalg`'s: `which`, `sigma` and its three modes, generalised problems, operators, `ArpackNoConvergence`. By the Lanczos
+  process restarted thickly, which draws the subspaces of ARPACK's implicit restarts: the values and vectors agree to the tolerance,
+  the signs aside, in about SciPy's time from 10 000 unknowns on. The eigenvalues come in increasing order for a complex matrix too, the
+  same first vector is drawn at each call, the zero matrix has an answer, and a `k` that is no integer or a `v0` of another length is
+  refused, on which SciPy 1.18 may end the process. `norm(a, 2)` of a sparse array is the greatest of `svds`.
 - **Sparse linear systems: `numerical.sparse.linalg`'s `splu`, `spsolve`, `factorized`, `spsolve_triangular`, `inv`, `matrix_power`,
   `norm`, `spbandwidth` and `is_sptriangular`**, as `scipy.sparse.linalg`'s. The factorisation is Gilbert and Peierls's by blocks of
   columns of one pattern, with partial pivoting, the columns first in an order of minimum degree: its factors and permutations are
   not SuperLU's, the solutions agree to rounding. One M1 Pro: 0.65 to 0.9 of SuperLU's elements on grids and random matrices, in about
-  twice its time (a 300 × 300 grid: 521 ms against 261). `spilu`, and the 2-norm, which needs singular values, are not there.
+  twice its time (a 300 × 300 grid: 521 ms against 261). `spilu` is not there.
 - **In C++, `numerical::sparse_lu_decomposition`** (`sparse_lu.hpp`), of a `csr_matrix`: `solve` for a vector or a matrix.
 - **`numerical.sparse`: `scipy.sparse`'s `csr_array`, `csc_array` and `coo_array`**, of one or two axes: conversions, sums, products
   (with vectors, matrices and one another, shared among the threads by rows, the same bits on any number of them), comparisons,

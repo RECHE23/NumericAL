@@ -706,6 +706,10 @@ numerical.sparse.linalg
 .. autoclass:: numerical.sparse.linalg.SuperLU
    :members: L, U, solve
 .. autoexception:: numerical.sparse.linalg.MatrixRankWarning
+.. autofunction:: numerical.sparse.linalg.eigsh
+.. autofunction:: numerical.sparse.linalg.svds
+.. autoexception:: numerical.sparse.linalg.ArpackError
+.. autoexception:: numerical.sparse.linalg.ArpackNoConvergence
 .. autofunction:: numerical.sparse.linalg.cg
 .. autofunction:: numerical.sparse.linalg.bicg
 .. autofunction:: numerical.sparse.linalg.bicgstab

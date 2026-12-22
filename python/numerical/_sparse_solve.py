@@ -319,7 +319,7 @@ def norm(x, ord=None, axis=None):
 
     Args:
         x: The sparse array.
-        ord: For a matrix, None or ``'fro'`` (Frobenius), 1 and -1 (the greatest and least sums of a column's magnitudes), ``inf`` and
+        ord: For a matrix, None or ``'fro'`` (Frobenius), 2 (the greatest singular value, by :func:`svds`), 1 and -1 (the greatest and least sums of a column's magnitudes), ``inf`` and
             ``-inf`` (of a row's); for vectors, None or 2, 0 (the elements that are not zero), ``inf``, ``-inf`` or another order.
         axis: None for the whole array, an axis for the norm of each vector along it, or a pair for the matrix's.
 
@@ -327,7 +327,7 @@ def norm(x, ord=None, axis=None):
         Tensor: The norm, of rank 0 for a whole array.
 
     Raises:
-        NotImplementedError: for a matrix's 2-norm, which needs its singular values.
+        NotImplementedError: for a matrix's order -2, its least singular value.
         ValueError: for another order, or axes out of range.
         TypeError: if `x` is not sparse.
 
@@ -365,8 +365,13 @@ def norm(x, ord=None, axis=None):
             raise ValueError("Duplicate axes given.")
         if ord in (None, "fro", "f"):
             return _nl.linalg.norm(a.data)
-        if ord in (2, -2):
-            raise NotImplementedError("the 2-norm of a sparse matrix needs its singular values, which are not here yet")
+        if ord == 2:
+            if 1 in a.shape:
+                return _nl.linalg.norm(a.data)
+            from numerical._sparse_eigen import svds  # which imports this module
+            return svds(a, k=1, return_singular_vectors=False)[0]
+        if ord == -2:
+            raise NotImplementedError("the least singular value of a sparse matrix is left to svds(which='SM')")
         if ord in (1, -1, _math.inf, -_math.inf):
             sums = sizes.sum(axis=row if abs(ord) == 1 else col)
             return _nl.max(sums) if ord > 0 else _nl.min(sums)
