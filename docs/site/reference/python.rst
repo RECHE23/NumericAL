@@ -655,6 +655,35 @@ numerical.differentiate
 .. autofunction:: numerical.differentiate.jacobian
 .. autofunction:: numerical.differentiate.hessian
 
+numerical.sparse
+----------------
+
+``scipy.sparse``'s arrays by compressed rows, by compressed columns and by positions, and the functions that build them.
+
+.. module:: numerical.sparse
+
+.. autoclass:: numerical.sparse.csr_array
+   :inherited-members:
+   :members: shape, ndim, dtype, format, nnz, data, indices, indptr, tocsr, tocsc, tocoo, asformat, toarray, astype, copy, reshape, transpose, T, conj, real, imag, multiply, power, dot, maximum, minimum, sum, mean, max, min, nanmax, nanmin, argmax, argmin, diagonal, trace, nonzero, count_nonzero, eliminate_zeros, setdiag
+.. autoclass:: numerical.sparse.csc_array
+.. autoclass:: numerical.sparse.coo_array
+   :members: row, col, has_canonical_format, sum_duplicates
+.. autoclass:: numerical.sparse.sparray
+.. autofunction:: numerical.sparse.eye_array
+.. autofunction:: numerical.sparse.diags_array
+.. autofunction:: numerical.sparse.block_array
+.. autofunction:: numerical.sparse.block_diag
+.. autofunction:: numerical.sparse.hstack
+.. autofunction:: numerical.sparse.vstack
+.. autofunction:: numerical.sparse.kron
+.. autofunction:: numerical.sparse.kronsum
+.. autofunction:: numerical.sparse.find
+.. autofunction:: numerical.sparse.tril
+.. autofunction:: numerical.sparse.triu
+.. autofunction:: numerical.sparse.issparse
+.. autoexception:: numerical.sparse.SparseWarning
+.. autoexception:: numerical.sparse.SparseEfficiencyWarning
+
 numerical.sparse.linalg
 -----------------------
 

@@ -176,6 +176,26 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&eigvals>("_eigvals", "_eigvals(a) -> w\nThe eigenvalues alone of a general square matrix (or stack), as numpy.linalg.eigvals: complex.");
     m.def<&eig_left>("_eig_left", "_eig_left(a) -> (w, vl, vr)\nThe eigenvalues and the left and right eigenvectors of a square matrix, as scipy.linalg.eig(a, left=True): complex.");
     m.def<&geneig>("_geneig", "_geneig(a, b, left, right) -> (alpha, beta, vl, vr)\nThe generalized eigenvalues (alpha, beta) of a pencil by the complex QZ and its left and right eigenvectors as asked (unit 2-norm; 0 x 0 otherwise), as scipy.linalg.eig(a, b).");
+    m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,
+          "_csr_from_coo(rows, cols, row, column, values) -> (offsets, columns, values)\nThe matrix of these triplets by compressed rows, canonical.");
+    m.raw("_csr_from_arrays", module_csr_from_arrays, METH_VARARGS,
+          "_csr_from_arrays(cols, offsets, columns, values) -> (offsets, columns, values)\nThe same matrix, checked and canonical.");
+    m.raw("_csr_transposed", module_csr_transposed, METH_VARARGS,
+          "_csr_transposed(cols, offsets, columns, values) -> (offsets, columns, values)\nThe transpose by compressed rows.");
+    m.raw("_csr_times", module_csr_times, METH_VARARGS,
+          "_csr_times(transposed, cols, offsets, columns, values, x) -> Tensor\nA x, or its transpose's product with x, a vector or a matrix.");
+    m.raw("_csr_product", module_csr_product, METH_VARARGS,
+          "_csr_product(a_cols, offsets, columns, values, b_cols, offsets, columns, values) -> (offsets, columns, values)\nThe product of two sparse matrices.");
+    m.raw("_csr_combined", module_csr_combined, METH_VARARGS,
+          "_csr_combined(operation, cols, offsets, columns, values, offsets, columns, values) -> (offsets, columns, values)\nnumerical::sparse_operation element by element.");
+    m.raw("_csr_selected", module_csr_selected, METH_VARARGS,
+          "_csr_selected(cols, offsets, columns, values, rows) -> (offsets, columns, values)\nThe rows at these indices.");
+    m.raw("_csr_sampled", module_csr_sampled, METH_VARARGS,
+          "_csr_sampled(cols, offsets, columns, values, row, column) -> Tensor\nThe elements at these positions.");
+    m.raw("_csr_extremes", module_csr_extremes, METH_VARARGS,
+          "_csr_extremes(largest, stored_only, skip_nan, cols, offsets, columns, values) -> (Tensor, Tensor)\nThe extreme of each row and its first column.");
+    m.raw("_csr_dense", module_csr_dense, METH_VARARGS,
+          "_csr_dense(cols, offsets, columns, values) -> Tensor\nThe matrix in full.");
     m.def<&quadrature_qagse>("_qagse", "_qagse(f, a, b, args, epsabs, epsrel, limit, fused) -> (result, abserr, neval, ier, last, alist, blist, rlist, elist, iord, pts, level, ndin)\nQUADPACK's qagse over [a, b], as scipy.integrate.quad's.");
     m.def<&quadrature_qagie>("_qagie", "_qagie(f, bound, inf, args, epsabs, epsrel, limit, fused) -> the same\nQUADPACK's qagie over [bound, inf) (inf 1), (-inf, bound] (-1) or the line (2), as scipy.integrate.quad's.");
     m.def<&quadrature_qagpe>("_qagpe", "_qagpe(f, a, b, points, args, epsabs, epsrel, limit, fused) -> the same\nQUADPACK's qagpe over [a, b] with interior break points, as scipy.integrate.quad's.");

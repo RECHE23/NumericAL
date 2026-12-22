@@ -28,6 +28,16 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.sparse`: `scipy.sparse`'s `csr_array`, `csc_array` and `coo_array`**, of one or two axes: conversions, sums, products
+  (with vectors, matrices and one another, shared among the threads by rows, the same bits on any number of them), comparisons,
+  reductions, indexing by integers, slices, arrays and masks, and the functions that build them (`eye_array`, `diags_array`,
+  `block_array`, `hstack`, `vstack`, `block_diag`, `kron`, `kronsum`, `tril`, `triu`, `find`). The answers, formats, warnings and
+  refusals are SciPy's, but: the arrays by compressed lines are always in order and without duplicates, the indices are int64, the
+  elements are not assigned one by one, complex numbers have no order, and the formats `dia`, `bsr`, `lil` and `dok` are not there
+  (scipy.sparse's arrays of any format are taken). One M1 Pro, 200 000 rows of 8: a product with a vector 0.34 of SciPy's
+  time, with 8 vectors 0.27, with itself 0.62; at 100 rows a product with a vector takes 1.7 times SciPy's (12 µs against 7).
+- **In C++, `numerical::csr_matrix`** (`sparse.hpp`): a sparse matrix by compressed rows, from triplets, arrays or a dense
+  matrix, its transpose, its products, its sums and other element-by-element operations (`sparse_operation`), its rows.
 - **`numerical.sparse.linalg`: `scipy.sparse.linalg`'s linear operators and iterative solvers.** `LinearOperator`, a matrix
   known by its products (sums, products, powers, scalar multiples, `H`, `T`, stacks, subclasses), and `aslinearoperator`; the
   solvers `cg`, `bicg`, `bicgstab`, `cgs`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr` and `tfqmr` of `A x = b`, and `lsqr` and

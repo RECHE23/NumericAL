@@ -9,6 +9,7 @@ import numerical
 import numerical._ivp
 import numerical._krylov
 import numerical._linear_operator
+import numerical._sparse
 import numerical.differentiate
 import numerical.fft
 import numerical.interpolate
@@ -43,6 +44,11 @@ class DocstringExamples(unittest.TestCase):
         failed, attempted = map(sum, zip(*(doctest.testmod(module, optionflags=_FLAGS, report=True)
                                            for module in (numerical._krylov, numerical._linear_operator))))
         self.assertEqual(failed, 0, f"{failed} of {attempted} examples of numerical.sparse.linalg's docstrings failed")
+        self.assertGreaterEqual(attempted, 30, "the examples were not found")
+
+    def test_sparse_examples_hold(self):
+        failed, attempted = doctest.testmod(numerical._sparse, optionflags=_FLAGS, report=True)
+        self.assertEqual(failed, 0, f"{failed} of {attempted} examples of numerical.sparse's docstrings failed")
         self.assertGreaterEqual(attempted, 30, "the examples were not found")
 
     def test_differentiate_examples_hold(self):

@@ -2345,6 +2345,18 @@ any_tensor do_eigvalsh(const numerical::tensor<T>& a, bool upper)
 // axis as NumPy does.
 any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int norm, bool inverse); // in fft.cpp
 
+// The sparse matrices of numerical.sparse, by compressed rows.
+PyObject* module_csr_from_coo(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_from_arrays(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_transposed(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_times(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_product(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_combined(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_selected(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_sampled(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_extremes(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_dense(PyObject* self, PyObject* args); // in sparse.cpp
+
 // The adaptive quadratures of scipy.integrate.quad (QUADPACK's qagse, qagie, qagpe): (result, abserr, neval, ier, last,
 // alist, blist, rlist, elist, iord, pts, level, ndin).
 using quadrature_tuple = std::tuple<double, double, int, int, int, std::vector<double>, std::vector<double>, std::vector<double>,
