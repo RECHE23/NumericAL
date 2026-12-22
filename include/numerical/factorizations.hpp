@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "concepts.hpp"
 #include "matrix.hpp"
 #include "simd.hpp"
@@ -54,29 +55,6 @@
 namespace numerical {
 
   namespace detail {
-    /*!
-     * \brief `a / b` of two complex numbers as gfortran compiles LAPACK's divisions, Smith's method (libgcc's
-     *        `__divdc3` takes it too, short of the extremes): the ratio of the smaller part of \p b to the larger, the
-     *        denominator the larger plus the smaller times it, each part of the quotient rounded in that order and
-     *        divided by it. `std::complex`'s division is each standard library's own: libc++ scales \p b by a power of
-     *        two and rounds `(a·c + b·d) / (c² + d²)`, and seven quotients in ten differed in their last bits from
-     *        libstdc++'s, so that every complex factorisation, solve and eigenvalue took other bits under Clang on macOS
-     *        than under GCC on Linux. A zero \p b gives NaN, as LAPACK's.
-     */
-    template <typename R>
-    [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,
-                                              const std::complex<R>& b)
-    {
-      if (std::abs(b.real()) < std::abs(b.imag())) {
-        const R ratio       {b.real() / b.imag()};
-        const R denominator {(b.real() * ratio) + b.imag()};
-        return {((a.real() * ratio) + a.imag()) / denominator, ((a.imag() * ratio) - a.real()) / denominator};
-      }
-      const R ratio       {b.imag() / b.real()};
-      const R denominator {(b.imag() * ratio) + b.real()};
-      return {((a.imag() * ratio) + a.real()) / denominator, (a.imag() - (a.real() * ratio)) / denominator};
-    }
-
     //! \brief `a / b` of a complex number by a real one: part by part, as every standard library divides it.
     template <typename R>
     [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,

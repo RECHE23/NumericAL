@@ -275,6 +275,39 @@ namespace numerical {
       return product;
     }
 
+    //! \brief `x / y` of two elements: `std::divides`.
+    template <typename T>
+    struct element_quotient : std::divides<T>
+    {};
+
+    //! \brief `x / y` of two complex numbers of `float` or `double`: \ref tensor_quotient.
+    template <split_complex T>
+    struct element_quotient<T>
+    {
+      //! \brief `x / y`.
+      [[nodiscard]] T operator()(const T& x,
+                                 const T& y) const
+      {
+        return tensor_quotient(x, y);
+      }
+    };
+
+    //! \brief `x ** y` of two elements, as `std::pow` gives it.
+    template <typename T>
+    [[nodiscard]] T element_power(const T& x,
+                                  const T& y)
+    {
+      return static_cast<T>(std::pow(x, y));
+    }
+
+    //! \brief `x ** y` of two complex numbers of `float` or `double`: \ref tensor_power.
+    template <split_complex T>
+    [[nodiscard]] T element_power(const T& x,
+                                  const T& y)
+    {
+      return tensor_power(x, y);
+    }
+
     //! \brief The square root of a scalar, as `std::sqrt` gives it.
     template <typename T>
     [[nodiscard]] T root(const T& x)
@@ -3046,12 +3079,13 @@ namespace numerical {
     return broadcast_apply(a, b, typename detail::arithmetic<T>::multiplies {});
   }
 
-  //! \brief Element-wise quotient, broadcast. \throws dimension_error If the shapes do not broadcast.
+  //! \brief Element-wise quotient, broadcast; a complex one \ref detail::tensor_quotient (C's Annex G, the same bits
+  //!        under every C++ standard library). \throws dimension_error If the shapes do not broadcast.
   template <typename T>
   [[nodiscard]] tensor<T> operator/(const tensor<T>& a,
                                     const tensor<T>& b)
   {
-    return broadcast_apply(a, b, std::divides<T> {});
+    return broadcast_apply(a, b, detail::element_quotient<T> {});
   }
 
   namespace detail {
@@ -3151,10 +3185,12 @@ namespace numerical {
   }
 
   /*!
-   * \brief `a` to the power `b` element by element, broadcast, as `std::pow`; a single exponent of 2, 0.5 or
-   *        -1 as the library's own `x * x`, square root (\ref detail::complex_sqrt for a complex one) and `1 / x`
-   *        (exact where `pow` rounds: a complex square has no stray real part). A complex one keeps C's Annex G, as
-   *        the operators do: NumPy's loops are \ref detail::numpy_square, \ref detail::numpy_reciprocal and \ref detail::numpy_power.
+   * \brief `a` to the power `b` element by element, broadcast, as `std::pow` (a complex one as \ref
+   *        detail::tensor_power, the same under every C++ standard library); a single exponent of 2, 0.5 or -1 as the
+   *        library's own `x * x`, square root (\ref detail::complex_sqrt for a complex one) and `1 / x` (\ref
+   *        detail::tensor_quotient for a complex one), exact where `pow` rounds: a complex square has no stray real
+   *        part. A complex one keeps C's Annex G, as the operators do: NumPy's loops are \ref detail::numpy_square,
+   *        \ref detail::numpy_reciprocal and \ref detail::numpy_power.
    */
   template <typename T>
   [[nodiscard]] tensor<T> pow(const tensor<T>& a,
@@ -3170,11 +3206,11 @@ namespace numerical {
           return detail::parallel_map(a, [](const T& x) { return detail::root(x); });
         }
         if (y == T(-1)) {
-          return detail::parallel_map(a, [](const T& x) { return static_cast<T>(T(1) / x); });
+          return detail::parallel_map(a, [](const T& x) { return detail::element_quotient<T> {}(T(1), x); });
         }
       }
     }
-    return broadcast_apply(a, b, [](const T& x, const T& y) { return static_cast<T>(std::pow(x, y)); });
+    return broadcast_apply(a, b, [](const T& x, const T& y) { return detail::element_power(x, y); });
   }
 
   namespace detail {

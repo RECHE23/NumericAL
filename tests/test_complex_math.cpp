@@ -239,17 +239,129 @@ namespace {
     ok = ok && numerical::cos(t).data()[1] == numerical::detail::complex_cos(t.data()[1]) && numerical::cos(r).data()[1] == std::cos(R {2});
     ok = ok && numerical::tan(t).data()[1] == numerical::detail::complex_tan(t.data()[1]) && numerical::tan(r).data()[1] == std::tan(R {2});
     ok = ok && numerical::tanh(t).data()[1] == numerical::detail::complex_tanh(t.data()[1]) && numerical::tanh(r).data()[1] == std::tanh(R {2});
-    // pow of a complex tensor: the operators' square and reciprocal, the root, std::pow past them, and an exponent
+    // pow of a complex tensor: the operators' square and reciprocal, the root, exp(b log a) past them, and an exponent
     // tensor of more elements or of a higher rank taken element by element
     const auto exponent {[](C y) { return numerical::tensor<C> {std::vector<std::size_t> {}, numerical::buffer<C> {y}}; }};
     ok = ok && numerical::pow(t, exponent(C {R {2}, R {0}})).data()[1] == t.data()[1] * t.data()[1];
-    ok = ok && numerical::pow(t, exponent(C {R {-1}, R {0}})).data()[1] == C {R {1}, R {0}} / t.data()[1];
+    ok = ok && numerical::pow(t, exponent(C {R {-1}, R {0}})).data()[1] == numerical::detail::tensor_quotient(C {R {1}, R {0}}, t.data()[1]);
     ok = ok && numerical::pow(t, exponent(C {static_cast<R>(0.5), R {0}})).data()[1] == numerical::detail::complex_sqrt(t.data()[1]);
-    ok = ok && numerical::pow(t, exponent(C {R {3}, R {0}})).data()[1] == std::pow(t.data()[1], C {R {3}, R {0}});
+    ok = ok && numerical::pow(t, exponent(C {R {3}, R {0}})).data()[1] == numerical::detail::tensor_power(t.data()[1], C {R {3}, R {0}});
     const numerical::tensor<C> pair   {{2}, numerical::buffer<C> {C {R {2}, R {0}}, C {R {3}, R {0}}}};
-    ok = ok && numerical::pow(t, pair).data()[0] == std::pow(t.data()[0], C {R {2}, R {0}});
+    ok = ok && numerical::pow(t, pair).data()[0] == numerical::detail::tensor_power(t.data()[0], C {R {2}, R {0}});
+    ok = ok && (t / pair).data()[1] == numerical::detail::tensor_quotient(t.data()[1], pair.data()[1]);
     const numerical::tensor<C> deeper {{1, 1}, numerical::buffer<C> {C {R {2}, R {0}}}};
     ok = ok && numerical::pow(t, deeper).shape() == std::vector<std::size_t> {1, 2};
+    return ok;
+  }
+
+  // The same number to the bit, any NaN for a NaN.
+  template <typename R>
+  bool same_bits(const std::complex<R>& got,
+                 const std::complex<R>& want)
+  {
+    const auto part {[](R a, R b) { return (std::isnan(a) && std::isnan(b)) || (a == b && std::signbit(a) == std::signbit(b)); }};
+    return part(got.real(), want.real()) && part(got.imag(), want.imag());
+  }
+
+  // Annex G's infinities, zeros and NaNs, of either width.
+  template <typename R>
+  bool quotients_recover()
+  {
+    using C = std::complex<R>;
+    using numerical::detail::tensor_quotient;
+    constexpr R inf {std::numeric_limits<R>::infinity()};
+    constexpr R nan {std::numeric_limits<R>::quiet_NaN()};
+    bool        ok  {same_bits(tensor_quotient(C {R {5}, R {-10}}, C {R {3}, R {-4}}), C {static_cast<R>(2.2), static_cast<R>(-0.4)})};
+    ok = ok && same_bits(tensor_quotient(C {R {5}, R {-10}}, C {R {4}, R {3}}), C {static_cast<R>(-0.4), static_cast<R>(-2.2)});
+    // over zero: an infinity of each part's sign, a NaN where the part is zero or one
+    ok = ok && same_bits(tensor_quotient(C {R {1}, R {-2}}, C {R {0}, R {0}}), C {inf, -inf});
+    ok = ok && same_bits(tensor_quotient(C {R {1}, R {-2}}, C {-R {0}, R {0}}), C {-inf, inf});
+    ok = ok && same_bits(tensor_quotient(C {R {1}, nan}, C {R {0}, R {0}}), C {inf, nan});
+    ok = ok && same_bits(tensor_quotient(C {R {0}, R {0}}, C {R {0}, R {0}}), C {nan, nan});
+    // an infinity over a finite number, in the direction of the quotient
+    ok = ok && same_bits(tensor_quotient(C {inf, inf}, C {R {1}, R {1}}), C {inf, nan});
+    ok = ok && same_bits(tensor_quotient(C {inf, -inf}, C {R {2}, R {1}}), C {nan, -inf});
+    ok = ok && same_bits(tensor_quotient(C {inf, nan}, C {R {2}, R {1}}), C {inf, -inf});
+    ok = ok && same_bits(tensor_quotient(C {nan, inf}, C {R {2}, R {1}}), C {inf, inf});
+    // by an imaginary number, whose real part alone is zero
+    ok = ok && same_bits(tensor_quotient(C {inf, nan}, C {R {0}, R {2}}), C {nan, -inf});
+    ok = ok && same_bits(tensor_quotient(C {nan, R {1}}, C {R {0}, R {1}}), C {nan, nan});
+    // a finite number over an infinity: zero
+    ok = ok && same_bits(tensor_quotient(C {R {1}, R {2}}, C {inf, inf}), C {R {0}, R {0}});
+    ok = ok && same_bits(tensor_quotient(C {R {-1}, R {-2}}, C {inf, nan}), C {-R {0}, -R {0}});
+    ok = ok && same_bits(tensor_quotient(C {R {1}, R {2}}, C {nan, inf}), C {R {0}, -R {0}});
+    // and neither where both, or a NaN, stand
+    ok = ok && same_bits(tensor_quotient(C {inf, R {0}}, C {inf, R {0}}), C {nan, nan});
+    ok = ok && same_bits(tensor_quotient(C {R {1}, inf}, C {R {1}, -inf}), C {nan, nan});
+    ok = ok && same_bits(tensor_quotient(C {nan, R {1}}, C {R {1}, R {1}}), C {nan, nan});
+    ok = ok && same_bits(tensor_quotient(C {R {1}, R {1}}, C {nan, R {1}}), C {nan, nan});
+    return ok;
+  }
+
+  // Past the common range, where a step of Smith's method would overflow, vanish or lose bits.
+  bool quotients_keep_their_extremes()
+  {
+    using C = std::complex<double>;
+    using numerical::detail::tensor_quotient;
+    bool ok {same_bits(tensor_quotient(C {0x1p+1023, 0x1p+1023}, C {0x1p+1023, 0x1p+1023}), C {1.0, 0.0})};
+    ok = ok && same_bits(tensor_quotient(C {0x1p+1023, 0x1p+1023}, C {1.0, 1.0}), C {0x1p+1023, 0.0});
+    ok = ok && same_bits(tensor_quotient(C {1.0, 0.0}, C {0x1p+1023, 0x1p+1023}), C {0x1p-1024, -0x1p-1024});
+    ok = ok && same_bits(tensor_quotient(C {0x1p-1074, 0x1p-1074}, C {0x1p-1074, 0x1p-1074}), C {1.0, 0.0});
+    ok = ok && same_bits(tensor_quotient(C {0x5p-1074, -0xap-1074}, C {0x3p-1074, -0x4p-1074}), C {2.2, -0.4});
+    ok = ok && same_bits(tensor_quotient(C {0x5p-1074, -0xap-1074}, C {0x3p-60, -0x4p-60}), C {0x1.199999999999ap-1013, -0x1.999999999999ap-1016});
+    ok = ok && same_bits(tensor_quotient(C {0x5p-60, -0xap-60}, C {0x3p-1074, -0x4p-1074}), C {0x1.199999999999ap+1015, -0x1.999999999999ap+1012});
+    ok = ok && same_bits(tensor_quotient(C {0x1p-1000, 0.0}, C {0x1p+1000, 0.0}), C {0.0, 0.0});
+    // a subnormal quotient rounded once: 236623076833276.53 units of 2^-1074
+    ok = ok && same_bits(tensor_quotient(C {0x1.0945fa884d874p-20, -0x1.564f5a8b3d4d8p-452}, C {0x1.3b8e50586fef4p+1006, -0x1.3e63eb9a45212p+574}),
+                         C {0x0.0d7351a70b7fdp-1022, -0.0});
+    // the divisor's parts so far apart that their ratio is subnormal: 5·2^-675 over 2^400, which would round
+    const double small {0x5p-675};
+    ok = ok && same_bits(tensor_quotient(C {0.0, 0x1p+900}, C {0x1p+400, small}), C {0x5p-575, 0x1p+500});
+    ok = ok && same_bits(tensor_quotient(C {0x1p+900, 0.0}, C {0x1p+400, small}), C {0x1p+500, -0x5p-575});
+    ok = ok && same_bits(tensor_quotient(C {0x1p+900, 0.0}, C {small, 0x1p+400}), C {0x5p-575, -0x1p+500});
+    ok = ok && same_bits(tensor_quotient(C {0.0, 0x1p+900}, C {small, 0x1p+400}), C {0x1p+500, 0x5p-575});
+    // floats in double: no product of theirs overflows or vanishes there
+    using F = std::complex<float>;
+    ok      = ok && same_bits(tensor_quotient(F {0x1p+127F, 0x1p+127F}, F {0x1p+127F, 0x1p+127F}), F {1.0F, 0.0F});
+    ok      = ok && same_bits(tensor_quotient(F {0x1p-149F, 0x1p-149F}, F {0x1p-149F, 0x1p-149F}), F {1.0F, 0.0F});
+    return ok;
+  }
+
+  // Quotients and powers of one sequence of numbers, hashed: the quotients' bits are the same under every compiler and
+  // standard library, the powers' the C library's.
+  bool quotients_take_the_same_bits()
+  {
+    std::uint64_t state {88172645463325252U};
+    const auto    next  {[&state]() {
+                           state ^= state << 13U;
+                           state ^= state >> 7U;
+                           state ^= state << 17U;
+                           return (static_cast<double>(state >> 11U) * 0x1p-52) - 1.0;
+                         }};
+    std::uint64_t hash  {};
+    const auto    take  {[&hash](std::uint64_t bits) { hash = (hash * 1099511628211U) + bits; }};
+    for (int i {0}; i < 4096; ++i) {
+      const std::array<double, 4>  v {next(), next(), next(), next()};
+      const std::complex<double>   a {v[0], v[1]};
+      const std::complex<double>   b {v[2], v[3]};
+      const std::complex<double>   q {numerical::detail::tensor_quotient(a, b)};
+      const std::complex<float>    f {numerical::detail::tensor_quotient(std::complex<float> {a}, std::complex<float> {b})};
+      take(std::bit_cast<std::uint64_t>(q.real()));
+      take(std::bit_cast<std::uint64_t>(q.imag()));
+      take(std::bit_cast<std::uint32_t>(f.real()));
+      take(std::bit_cast<std::uint32_t>(f.imag()));
+    }
+    return hash == 0x0A67569235879606U;
+  }
+
+  template <typename R>
+  bool powers_hold()
+  {
+    using C = std::complex<R>;
+    using numerical::detail::tensor_power;
+    bool ok {near(tensor_power(C {R {3}, R {4}}, C {static_cast<R>(0.5), R {0}}), C {R {2}, R {1}})};
+    ok = ok && near(tensor_power(C {R {0}, R {1}}, C {R {0}, R {1}}).real(), std::exp(-std::numbers::pi_v<R> / R {2}));
+    ok = ok && tensor_power(C {R {0}, R {0}}, C {R {2}, R {0}}) == C {} && std::isnan(tensor_power(C {}, C {}).real());
     return ok;
   }
 
@@ -1261,4 +1373,18 @@ TEST(tensors_take_each_element_s_elementary_function)
 {
   EXPECT(tensors_take_them<double>());
   EXPECT(tensors_take_them<float>());
+}
+
+TEST(tensor_quotients_take_the_same_bits_under_every_standard_library)
+{
+  EXPECT(quotients_recover<double>());
+  EXPECT(quotients_recover<float>());
+  EXPECT(quotients_keep_their_extremes());
+  EXPECT(quotients_take_the_same_bits());
+}
+
+TEST(tensor_powers_are_exponentials_of_logarithms)
+{
+  EXPECT(powers_hold<double>());
+  EXPECT(powers_hold<float>());
 }

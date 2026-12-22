@@ -32,6 +32,13 @@
 
 namespace numerical::detail {
 
+  //! \brief The NaN glibc's `x - x` gives of an \p x that is not finite: \p x itself, or the processor's for an infinity.
+  template <std::floating_point R>
+  [[nodiscard]] constexpr R invalid_of(R x) noexcept
+  {
+    return x * R {0};
+  }
+
   //! \brief The real part past which `exp` of it overflows, rounded down: 709 for `double`, 88 for `float`.
   template <std::floating_point R>
   inline constexpr R exp_bound {static_cast<R>(static_cast<int>(static_cast<R>(std::numeric_limits<R>::max_exponent - 1) * std::numbers::ln2_v<R>))};
@@ -217,7 +224,7 @@ namespace numerical::detail {
         return {std::copysign(magnitude, std::cos(y)), std::copysign(magnitude, std::sin(y))};
       }
       if (!std::signbit(x)) {
-        return {inf, y - y};
+        return {inf, invalid_of(y)};
       }
       return {R {0}, std::copysign(R {0}, y)};
     }
@@ -240,7 +247,7 @@ namespace numerical::detail {
     const R     y   {z.imag()};
     if (std::isfinite(x)) {
       if (!std::isfinite(y)) {
-        return {y - y, x == R {0} ? R {0} : nan};
+        return {invalid_of(y), x == R {0} ? R {0} : nan};
       }
       R sine            {};
       R cosine          {};
@@ -275,7 +282,7 @@ namespace numerical::detail {
       if (y == R {0}) {
         return {inf, y * std::copysign(R {1}, x)};
       }
-      return {inf, y - y};
+      return {inf, invalid_of(y)};
     }
     return {nan, y == R {0} ? y : nan};
   }
@@ -295,7 +302,7 @@ namespace numerical::detail {
     if (std::isfinite(x)) {
       if (!std::isfinite(y)) {
         if (x == R {0}) {
-          return {negative ? R {-0.0} : R {0}, y - y};
+          return {negative ? R {-0.0} : R {0}, invalid_of(y)};
         }
         return {nan, nan};
       }
@@ -335,7 +342,7 @@ namespace numerical::detail {
       if (y == R {0}) {
         return {negative ? -inf : inf, y};
       }
-      return {inf, y - y};
+      return {inf, invalid_of(y)};
     }
     return {nan, y == R {0} ? y : nan};
   }
@@ -362,7 +369,7 @@ namespace numerical::detail {
     if (std::isfinite(y)) {
       if (!std::isfinite(x)) {
         if (y == R {0}) {
-          return {x - x, y};
+          return {invalid_of(x), y};
         }
         return {nan, nan};
       }
@@ -406,7 +413,7 @@ namespace numerical::detail {
         const R im {std::copysign(inf, cosine)};
         return {negative ? -re : re, std::signbit(y) ? -im : im};
       }
-      return {x - x, inf};
+      return {invalid_of(x), inf};
     }
     return {x == R {0} ? (negative ? R {-0.0} : R {0}) : nan, nan};
   }
@@ -1180,6 +1187,158 @@ namespace numerical::detail {
       return {R {0}, R {0}};
     }
     return {x / magnitude, y / magnitude};
+  }
+
+  /*!
+   * \brief `a / b` of two complex numbers as gfortran compiles LAPACK's divisions, Smith's method (libgcc's
+   *        `__divdc3` takes it too, short of the extremes): the ratio of the smaller part of \p b to the larger, the
+   *        denominator the larger plus the smaller times it, each part of the quotient rounded in that order and
+   *        divided by it. `std::complex`'s division is each standard library's own: libc++ scales \p b by a power of
+   *        two and rounds `(a·c + b·d) / (c² + d²)`, and seven quotients in ten differed in their last bits from
+   *        libstdc++'s, so that every complex factorisation, solve and eigenvalue took other bits under Clang on macOS
+   *        than under GCC on Linux. A zero \p b gives NaN, as LAPACK's.
+   */
+  template <typename R>
+  [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,
+                                            const std::complex<R>& b)
+  {
+    if (std::abs(b.real()) < std::abs(b.imag())) {
+      const R ratio       {b.real() / b.imag()};
+      const R denominator {(b.real() * ratio) + b.imag()};
+      return {((a.real() * ratio) + a.imag()) / denominator, ((a.imag() * ratio) - a.real()) / denominator};
+    }
+    const R ratio       {b.imag() / b.real()};
+    const R denominator {(b.imag() * ratio) + b.real()};
+    return {((a.imag() * ratio) + a.real()) / denominator, (a.imag() - (a.real() * ratio)) / denominator};
+  }
+
+  //! \brief \p x times 2^\p k rounded once: `scalbn` upwards, which is exact; downwards by one normal power of two or,
+  //!        past them, by 2^−100 first, which is exact or leaves what the second power takes to zero (macOS's `scalbn`
+  //!        rounds twice where a number under 1 becomes subnormal).
+  [[nodiscard]] inline double times_power_of_two(double x,
+                                                 int    k)
+  {
+    if (k >= 0) {
+      return std::scalbn(x, k);
+    }
+    if (k >= std::numeric_limits<double>::min_exponent - 1) {
+      return x * std::scalbn(1.0, k);
+    }
+    return (x * 0x1p-100) * std::scalbn(1.0, k + 100);
+  }
+
+  //! \brief Each part of \p z times 2^\p k.
+  [[nodiscard]] inline std::complex<double> times_power_of_two(const std::complex<double>& z,
+                                                               int                         k)
+  {
+    return {times_power_of_two(z.real(), k), times_power_of_two(z.imag(), k)};
+  }
+
+  /*!
+   * \brief \ref tensor_quotient of doubles as the common case divides it, by \ref quotient_of, or scaled by powers of two
+   *        where a larger part is past the range in which no step of it overflows or loses bits; and where the ratio of
+   *        \p b's parts would be subnormal, that ratio's product with a part of \p a taken as the smaller part of \p b
+   *        times a quotient, which keeps its bits.
+   */
+  [[nodiscard]] inline std::complex<double> finite_quotient(const std::complex<double>& a,
+                                                            const std::complex<double>& b)
+  {
+    constexpr double low   {0x1p-900};
+    constexpr double high  {0x1p+960};
+    const double     above {std::max(std::abs(a.real()), std::abs(a.imag()))};
+    const double     below {std::max(std::abs(b.real()), std::abs(b.imag()))};
+    const double     least {std::min(std::abs(b.real()), std::abs(b.imag()))};
+    if (!(above >= low && above <= high && below >= low && below <= high)) {
+      if (above == 0.0 || below == 0.0 || !std::isfinite(above) || !std::isfinite(below)) {
+        return quotient_of(a, b);
+      }
+      const int up   {std::ilogb(above)};
+      const int down {std::ilogb(below)};
+      return times_power_of_two(quotient_of(times_power_of_two(a, -up), times_power_of_two(b, -down)), up - down);
+    }
+    if (least < below * std::numeric_limits<double>::min() && least != 0.0) { // the denominator is the larger part
+      if (std::abs(b.real()) < std::abs(b.imag())) {
+        const double re {b.real() * (a.real() / b.imag())};
+        const double im {b.real() * (a.imag() / b.imag())};
+        return {(re + a.imag()) / b.imag(), (im - a.real()) / b.imag()};
+      }
+      const double re {b.imag() * (a.imag() / b.real())};
+      const double im {b.imag() * (a.real() / b.real())};
+      return {(re + a.real()) / b.real(), (a.imag() - im) / b.real()};
+    }
+    return quotient_of(a, b);
+  }
+
+  //! \brief \ref finite_quotient of floats, in double: `(a·c + b·d) / (c² + d²)`, whose products are exact and whose sums
+  //!        neither overflow nor vanish.
+  [[nodiscard]] inline std::complex<float> finite_quotient(const std::complex<float>& a,
+                                                           const std::complex<float>& b)
+  {
+    const double re          {a.real()};
+    const double im          {a.imag()};
+    const double c           {b.real()};
+    const double d           {b.imag()};
+    const double denominator {(c * c) + (d * d)};
+    return {static_cast<float>(((re * c) + (im * d)) / denominator), static_cast<float>(((im * c) - (re * d)) / denominator)};
+  }
+
+  //! \brief `a / b` where both of the parts \ref finite_quotient gives it are NaN, by C's Annex G: a number over zero and
+  //!        an infinity over a finite number are infinite, a finite number over an infinity is zero, else NaN. Out of
+  //!        line: in it, GCC's loop of quotients on x86-64 took four times as long.
+  template <std::floating_point R>
+  NUMERICAL_OUT_OF_LINE std::complex<R> recovered_quotient(const std::complex<R>& a,
+                                                           const std::complex<R>& b)
+  {
+    constexpr R inf             {std::numeric_limits<R>::infinity()};
+    constexpr R nan             {std::numeric_limits<R>::quiet_NaN()};
+    const auto  infinite        {[](const std::complex<R>& z) { return std::isinf(z.real()) || std::isinf(z.imag()); }};
+    const auto  finite          {[](const std::complex<R>& z) { return std::isfinite(z.real()) && std::isfinite(z.imag()); }};
+    // an infinite number's direction: ±1 for an infinite part, ±0 for another
+    const auto  direction       {[](R x) { return std::copysign(std::isinf(x) ? R {1} : R {0}, x); }};
+    const auto  times_conjugate {[](R factor, R x, R y, R c, R d) {
+                                   const R re {(x * c) + (y * d)};
+                                   const R im {(y * c) - (x * d)};
+                                   return std::complex<R> {factor * re, factor * im};
+                                 }};
+    if (b.real() == R {0} && b.imag() == R {0}) { // a NaN part stays one
+      const R signed_inf {std::copysign(inf, b.real())};
+      return {signed_inf * a.real(), signed_inf * a.imag()};
+    }
+    if (infinite(a) && finite(b)) {
+      return times_conjugate(inf, direction(a.real()), direction(a.imag()), b.real(), b.imag());
+    }
+    if (infinite(b)) { // NaN twice where a is not finite
+      return times_conjugate(R {0}, a.real(), a.imag(), direction(b.real()), direction(b.imag()));
+    }
+    return {nan, nan};
+  }
+
+  /*!
+   * \brief `a / b` of two complex numbers as the tensors' operator divides them: \ref finite_quotient, or \ref
+   *        recovered_quotient where both of its parts are NaN (C's Annex G). The same bits under every C++ standard
+   *        library, where `std::complex`'s division is each one's own (\ref quotient_of).
+   */
+  template <std::floating_point R>
+  [[nodiscard]] std::complex<R> tensor_quotient(const std::complex<R>& a,
+                                                const std::complex<R>& b)
+  {
+    const std::complex<R> q {finite_quotient(a, b)};
+    if (std::isnan(q.real()) && std::isnan(q.imag())) {
+      return recovered_quotient(a, b);
+    }
+    return q;
+  }
+
+  /*!
+   * \brief `a ** b` of two complex numbers as glibc's `cpow` computes it, `exp(b · log(a))` by \ref complex_log and
+   *        \ref complex_exp, where `std::pow` calls the C library's `cpow` under libstdc++ and takes its own logarithm
+   *        and exponential under libc++ and MSVC's library. A zero \p a to a zero \p b is NaN, as theirs.
+   */
+  template <std::floating_point R>
+  [[nodiscard]] std::complex<R> tensor_power(const std::complex<R>& a,
+                                             const std::complex<R>& b)
+  {
+    return complex_exp(b * complex_log(a));
   }
 } // namespace numerical::detail
 

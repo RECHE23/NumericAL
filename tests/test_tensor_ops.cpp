@@ -1658,7 +1658,7 @@ TEST(a_scalar_exponent_of_two_a_half_or_minus_one_is_computed_as_numpy_does)
                                  }};
   for (std::size_t i {0}; i < 2; ++i) {
     EXPECT(same_parts(squared.data()[i], extreme.data()[i] * extreme.data()[i]));
-    EXPECT(same_parts(inverted.data()[i], cplx {1.0, 0.0} / extreme.data()[i]));
+    EXPECT(same_parts(inverted.data()[i], numerical::detail::tensor_quotient(cplx {1.0, 0.0}, extreme.data()[i])));
   }
   // An exponent per element is a power per element.
   EXPECT(numerical::pow(x, tensor<double> {{4}, {2.0, 2.0, 0.5, -1.0}})

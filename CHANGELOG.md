@@ -10,6 +10,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Breaking
 
+- **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
+  by Smith's method (`float` in `double`), scaled near the ends of the range, with C's Annex G for the infinities and
+  zeros, and the power as glibc's `cpow`, `exp(b log a)` by the library's own complex exponential and logarithm; both
+  were `std::complex`'s, each library's own. The quotients' bits are now the same under Clang and GCC, on arm64 and
+  x86-64; the powers still follow the C library's real functions. On x86-64 Linux both keep their bits, but for `double`
+  quotients whose parts are past 2^960, under 2^−900 or infinite; on macOS four quotients in five of random numbers in
+  [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
+  under GCC, 4.0 → 9.
+  Python's operators, which are NumPy's loops, are not concerned.
 - **NumPy's functions and ufuncs given a `Tensor` call NumericAL's of the same name** (NEP 13 and NEP 18), and so do a NumPy array's
   operators beside a `Tensor`: `np.sort(t)`, `np.exp(t)`, `np.ones(2) + t` answer a `Tensor` with NumericAL's bits, where they
   answered a NumPy array with NumPy's. A call NumericAL does not take stays NumPy's, its answer a `Tensor` where a `Tensor` holds its
