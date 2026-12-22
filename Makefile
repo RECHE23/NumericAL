@@ -499,7 +499,7 @@ install:
 	$(PYTHON) -m pip install .
 
 uninstall:
-	$(PYTHON) -m pip uninstall -y numerical
+	$(PYTHON) -m pip uninstall -y numeric-al
 
 # Cuts a calendar-versioned release: computes YYYY.M.PATCH with the patch reset
 # each month (first release of a month is .0; PEP 440 drops leading zeros, so

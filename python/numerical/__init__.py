@@ -10645,7 +10645,10 @@ class ndindex:
     def __init__(self, *shape):
         if len(shape) == 1 and isinstance(shape[0], tuple):
             shape = shape[0]
-        self._indices = _itertools.product(*(range(_operator.index(length)) for length in shape))
+        lengths = [_operator.index(length) for length in shape]
+        if _builtins.any(length < 0 for length in lengths):
+            raise ValueError("negative dimensions are not allowed")
+        self._indices = _itertools.product(*map(range, lengths))
 
     def __iter__(self):
         return self
@@ -10748,27 +10751,41 @@ def piecewise(x, condlist, funclist, *args, **kw):
 
 
 class _Grid:
-    """``numpy.mgrid`` and ``numpy.ogrid``: slices to coordinate tensors, ``start:stop:step`` as :func:`arange`,
-    ``start:stop:n j`` (a complex step) as ``n`` points from `start` to `stop` inclusive (:func:`linspace`); int64
-    where every bound and step is an integer, float64 otherwise. Several slices give the dense grid stacked (mgrid) or
-    the open one (ogrid, a tuple of tensors each along its axis); one slice its vector."""
+    """``numpy.mgrid`` and ``numpy.ogrid``: slices to coordinate tensors, ``start:stop:step`` as :func:`arange` has them,
+    ``start:stop:n j`` (a complex step) as `n` points from `start` to `stop` inclusive; int64 where every bound and step
+    is an integer. Several slices give the dense grid stacked (mgrid) or the open one (ogrid, a tuple of tensors each
+    along its axis), each point ``k * step + start``; one slice its vector."""
 
     def __init__(self, sparse):
         self._sparse = sparse
+
+    @staticmethod
+    def _counts(step):
+        """Whether `step` is a complex number, the count of points."""
+        return isinstance(step, _numbers.Complex) and not isinstance(step, _numbers.Real)
+
+    @classmethod
+    def _axis(cls, start, stop, step):
+        """The count of points of a slice, and the distance between them."""
+        if not cls._counts(step):
+            return _math.ceil((stop - start) / step), step
+        count = int(_builtins.abs(step))
+        return count, 1 if count == 1 else (stop - start) / float(count - 1)
 
     def __getitem__(self, key):
         keys = key if isinstance(key, tuple) else (key,)
         if not _builtins.all(isinstance(k, slice) for k in keys):
             raise TypeError("a grid is indexed by slices, as numpy.mgrid's and numpy.ogrid's")
-        floating = _builtins.any(isinstance(v, (float, complex)) for k in keys for v in (k.start, k.stop, k.step))
-        dtype = "float64" if floating else "int64"
-        vectors = []
-        for k in keys:
-            start = 0 if k.start is None else k.start
-            if isinstance(k.step, complex):
-                vectors.append(linspace(start, k.stop, int(_builtins.abs(k.step)), dtype=dtype))
-            else:
-                vectors.append(arange(start, k.stop, 1 if k.step is None else k.step, dtype=dtype))
+        # an integer of any width as Python's: the grid is int64
+        slices = [tuple(int(v) if isinstance(v, _numbers.Integral) else v
+                        for v in (0 if k.start is None else k.start, k.stop, 1 if k.step is None else k.step)) for k in keys]
+        if not isinstance(key, tuple) and not self._counts(key.step):
+            return arange(*slices[0])
+        dtype = result_type(0, *(_builtins.abs(v) if self._counts(v) else v for bounds in slices for v in bounds))
+        axes = [(bounds[0], *self._axis(*bounds)) for bounds in slices]
+        if not self._sparse and _builtins.any(count < 0 for _, count, _ in axes):
+            raise ValueError("negative dimensions are not allowed")
+        vectors = [arange(count, dtype=dtype) * step + start for start, count, step in axes]
         if not isinstance(key, tuple):
             return vectors[0]
         if self._sparse:

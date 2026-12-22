@@ -1653,6 +1653,17 @@ namespace {
         else {
           same = same && got == std::vector<T>(rows, T {-1}); // declined: nothing written
         }
+        // the same columns farther apart than their rows
+        const std::size_t apart                  {rows + 3};
+        std::vector<T>    spread(apart * cols, T {9});
+        for (std::size_t j {0}; j < cols; ++j) {
+          std::copy_n(columns.data() + (j * rows), rows, spread.data() + (j * apart));
+        }
+        if (numerical::detail::columns_times_vector(spread.data(), apart, rows, cols, x.data(), got.data())) {
+          for (std::size_t i {0}; i < rows; ++i) {
+            same = same && same_bits(got[i], want[i]);
+          }
+        }
       }
     }
     { // past the AMX's range of sizes (2^18 elements): the portable vectors' partials again on arm64

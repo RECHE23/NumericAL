@@ -10,6 +10,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Fixed
 
+- **`mgrid` and `ogrid` place each point at ``k * step + start``, as NumPy's**, where they summed as `arange` and `linspace`
+  do: the last bits differed in more than half of the grids of several slices with a fractional step, and in one of 25 of
+  a complex step. A NumPy `float32` bound or step no longer makes an integer grid (`mgrid[np.float32(0):1:np.float32(.25)]`
+  was four zeros), a `complex64` step counts points, and `mgrid` of a slice of negative length beside another is refused.
+- **`ndindex` refuses a negative dimension** (`ValueError`, as NumPy's), where it gave no index.
+- **`make uninstall` removes `numeric-al`**, the package's name, where it asked pip for `numerical`.
+- **In C++, `detail::columns_times_vector` of few complex columns on x86-64 reads them `lda` apart**, where it took them
+  together (no caller in the library had them apart), and an AMX product's edge tile no longer reads a result that holds
+  nothing yet.
 - **The messages of shapes that do not broadcast name them as NumPy's**: `(2,3) (4,) `, no space within a shape and
   one after each, for the operators (`numerical::dimension_error`'s text in C++ too) and advanced indexing;
   `broadcast_to` and `pad`'s requested shapes as NumPy's `[original->remapped]` message, and a shape of higher rank

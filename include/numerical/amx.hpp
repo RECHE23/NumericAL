@@ -611,7 +611,7 @@ namespace numerical::detail {
       amx_partial_tile(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
       return;
     }
-    through_edge<amx_mr, amx_nr>(c, ldc, rows, cols, [&](double* tile, std::size_t ld) noexcept { amx_full_tile_f64(kc, ap, bp, ldb, tile, ld, fresh); });
+    through_edge<amx_mr, amx_nr>(c, ldc, rows, cols, [&](double* tile, std::size_t ld) noexcept { amx_full_tile_f64(kc, ap, bp, ldb, tile, ld, fresh); }, fresh);
   }
 
   /*!

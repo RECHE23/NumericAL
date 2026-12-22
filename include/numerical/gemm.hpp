@@ -6230,9 +6230,10 @@ namespace numerical::detail {
 #  ifdef NUMERICAL_X86_COMPILED
     if (gemm_path_current() != gemm_path::portable) { // avx2_complex_dot's slots, on the AVX-512 path too
       if (cols < columns_least) { // few columns: their copy's rows, the same bits
-        buffer<C> copy(rows * cols);
-        transpose_into(a, cols, rows, copy.data());
-        matrix_times_vector(copy.data(), cols, rows, cols, x, y);
+        buffer<C>      copy;
+        std::size_t    ld      {};
+        const C* const in_rows {rows_from_transpose(a, lda, rows, cols, copy, ld)};
+        matrix_times_vector(in_rows, ld, rows, cols, x, y);
         return true;
       }
       using R = typename C::value_type;

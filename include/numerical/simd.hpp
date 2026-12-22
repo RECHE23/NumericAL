@@ -913,6 +913,7 @@ namespace numerical::detail {
    *        \p ldc), through \p full, which computes a whole tile in place given its first element and leading
    *        dimension: a whole tile in C itself, a partial one in a copy whose outside is zero. Only that copy is
    *        zeroed: zeroing it for every tile, whole ones included, took a twelfth of an x86-64 product's time.
+   *        With \p fresh, C holds nothing yet: it is not read.
    */
   template <std::size_t Rows,
             std::size_t Cols,
@@ -922,14 +923,15 @@ namespace numerical::detail {
                     std::size_t ldc,
                     std::size_t rows,
                     std::size_t cols,
-                    Full        full) noexcept
+                    Full        full,
+                    bool        fresh = false) noexcept
   {
     if (rows == Rows && cols == Cols) {
       full(c, ldc);
       return;
     }
     std::array<T, Rows * Cols> edge {};
-    for (std::size_t i {0}; i < rows; ++i) {
+    for (std::size_t i {0}; !fresh && i < rows; ++i) {
       for (std::size_t j {0}; j < cols; ++j) {
         edge[(i * Cols) + j] = c[(i * ldc) + j];
       }

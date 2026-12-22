@@ -39,6 +39,9 @@ class WithoutNumPy(unittest.TestCase):
         self.assertEqual(list(numerical.ndindex((2, 1))), [(0, 0), (1, 0)])
         self.assertEqual(list(numerical.ndindex()), [()])
         self.assertEqual(list(numerical.ndindex(0, 3)), [])
+        for shape in ((-1,), (2, -1), ((0, -3),)):
+            with self.assertRaisesRegex(ValueError, "negative dimensions are not allowed"):
+                numerical.ndindex(*shape)
         pairs = [(index, value.tolist()) for index, value in numerical.ndenumerate([[1, 2], [3, 4]])]
         self.assertEqual(pairs, [((0, 0), 1), ((0, 1), 2), ((1, 0), 3), ((1, 1), 4)])
         self.assertEqual([index for index, _ in numerical.ndenumerate(5.0)], [()])
@@ -74,6 +77,10 @@ class WithoutNumPy(unittest.TestCase):
         rows, cols = numerical.ogrid[0:2, 1:4:1.5]
         self.assertEqual((rows.shape, cols.shape, cols.dtype), ((2, 1), (1, 2), "float64"))
         self.assertEqual(numerical.ogrid[:3].tolist(), [0, 1, 2])
+        self.assertEqual(numerical.mgrid[-3.82:0.77:0.64, 0:1][0, 6, 0], 6 * 0.64 - 3.82)  # k step + start, not a sum of steps
+        self.assertEqual([len(axis) for axis in (numerical.ogrid[1:0, 0:2][0], numerical.ogrid[0:2, 0:0][1][0])], [0, 0])
+        with self.assertRaisesRegex(ValueError, "negative dimensions are not allowed"):
+            numerical.mgrid[1:0, 0:2]
         with self.assertRaises(TypeError):
             numerical.mgrid[1]
 
@@ -165,6 +172,18 @@ class AgainstNumPy(unittest.TestCase):
             self.assertSame(lambda: numerical.mgrid[key], lambda: np.mgrid[key], key)
             self.assertSame(lambda: numerical.ogrid[key], lambda: tuple(np.ogrid[key]) if isinstance(key, tuple)
                             else np.ogrid[key], key)
+        rng = np.random.default_rng(20261222)
+        for _ in range(400):  # steps that no binary fraction holds
+            start, length, step = (round(float(v), 2) for v in rng.uniform((-5, 0.1, 0.05), (5, 6, 1.3)))
+            stop, count = start + length, int(rng.integers(1, 30)) * 1j
+            for key in (slice(start, stop, step), slice(start, stop, count), (slice(start, stop, step), slice(0, 3)),
+                        (slice(start, stop, count), slice(stop, start, -step))):
+                self.assertSame(lambda: numerical.mgrid[key], lambda: np.mgrid[key], key)
+        single = np.float32
+        for key in (slice(single(0), 1, single(0.25)), (slice(single(0), 1, single(0.25)), slice(0, 2)), slice(single(0), single(1), 3j),
+                    (slice(0, 1, np.complex64(3j)), slice(0, 2)), slice(0, 3, np.int64(2)), (slice(0, 0.3, 0.1), slice(np.int64(2)))):
+            self.assertSame(lambda: numerical.mgrid[key], lambda: np.mgrid[key], key)
+        self.assertEqual(numerical.mgrid[np.int32(0):np.int32(3), 0:2].dtype, "int64")
 
     def test_reprs(self):
         for number in (0, 1, 5, -1, -2, -3, -4, -5, -8, 7, 255, -128, -129):
