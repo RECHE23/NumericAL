@@ -94,8 +94,11 @@ class UfuncsCallNumericAL(unittest.TestCase):
                                                    "floordiv": "floor_divide", "mod": "remainder", "pow": "power",
                                                    "eq": "equal", "ne": "not_equal", "lt": "less",
                                                    "ge": "greater_equal"}.get(op.__name__, op.__name__))
-                    got = outcome(op, a, t)  # an int64 to a negative power raises ValueError in both
-                    self.assertEqual(got, outcome(function, a, t))
+                    got, want = outcome(op, a, t), outcome(function, a, t)
+                    if isinstance(got, type):  # an int64 to a negative power, a ValueError of NumPy's or of numerical's
+                        self.assertTrue(isinstance(want, type) and issubclass(got, ValueError) and issubclass(want, ValueError))
+                        continue
+                    self.assertEqual(got, want)
                     self.assertTrue(isinstance(got, type) and issubclass(got, ValueError) or got[0][0] == "Tensor")
         m = np.arange(6.0).reshape(2, 3)
         same(self, m @ numerical.asarray(m.T.copy()), np.asarray(numerical.matmul(m, m.T.copy())))

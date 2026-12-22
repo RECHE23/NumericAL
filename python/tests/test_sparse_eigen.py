@@ -239,8 +239,9 @@ class EigenvaluesOfAny(unittest.TestCase):
                             self.assertFound(nsl.eigs(held, k, which=which), whole, which, a, k, close=close)
         a = general()
         whole = numerical.eig(a)[0].tolist()
-        for which in ("SM", "SI"):
-            self.assertFound(nsl.eigs(a, 3, which=which), whole, which, a, 3)
+        for which, seeds in (("SM", 3), ("SI", 12)):
+            for seed in range(seeds):
+                self.assertFound(nsl.eigs(a, 3, which=which, rng=seed), whole, which, a, 3)
         self.assertEqual(nsl.eigs(ns.csr_array(numerical.eye(9, dtype="int64") * 3), 2)[0].tolist(), [3.0, 3.0])
 
     def test_near_a_number(self):

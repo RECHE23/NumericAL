@@ -28,8 +28,8 @@ namespace {
   using C     = std::complex<double>;
   using shape = std::vector<std::size_t>;
 
-  constexpr double inf   {std::numeric_limits<double>::infinity()};
-  constexpr double quiet {std::numeric_limits<double>::quiet_NaN()};
+  constexpr double infinite   {std::numeric_limits<double>::infinity()};
+  constexpr double quiet      {std::numeric_limits<double>::quiet_NaN()};
 
   //! \brief Whether \p a and \p b hold the same bits.
   bool same(double a,
@@ -126,12 +126,12 @@ namespace {
   }
 
   template <typename T>
-  using end          = numerical::spline_end<T>;
-  using kind         = numerical::spline_end<double>::kind;
-  using complex_kind = numerical::spline_end<C>::kind;
+  using end              = numerical::spline_end<T>;
+  using end_kind         = numerical::spline_end<double>::kind;
+  using complex_kind     = numerical::spline_end<C>::kind;
 
-  end<double> given(kind   k,
-                    double v)
+  end<double> given(end_kind k,
+                    double   v)
   {
     return end<double> {.condition = k, .value = {v}};
   }
@@ -208,23 +208,23 @@ TEST(the_interpolants_hold_scipys_coefficients_to_the_bit)
   periodic_y[4] = periodic_y[0];
   const auto coefficients {[](const piecewise_polynomial<double>& p) { return p.coefficients(); }};
   EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, end<double> {}, end<double> {})), real_oracle().at("not_a_knot")));
-  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(kind::first, 0.0), given(kind::first, 0.0))), real_oracle().at("clamped")));
-  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(kind::second, 0.0), given(kind::second, 0.0))), real_oracle().at("natural")));
-  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(kind::first, 0.5), given(kind::second, -1.5))), real_oracle().at("given")));
-  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(kind::second, 0.75), end<double> {})), real_oracle().at("mixed")));
-  const end<double> periodic        {.condition = kind::periodic, .value = {}};
+  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(end_kind::first, 0.0), given(end_kind::first, 0.0))), real_oracle().at("clamped")));
+  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(end_kind::second, 0.0), given(end_kind::second, 0.0))), real_oracle().at("natural")));
+  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(end_kind::first, 0.5), given(end_kind::second, -1.5))), real_oracle().at("given")));
+  EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), y, given(end_kind::second, 0.75), end<double> {})), real_oracle().at("mixed")));
+  const end<double> periodic        {.condition = end_kind::periodic, .value = {}};
   EXPECT(holds(coefficients(numerical::cubic_spline(five_x(), column(periodic_y, 5), periodic, periodic)), real_oracle().at("periodic")));
   const std::vector<double> four_y  {five_y()[0], five_y()[1], five_y()[2], five_y()[0]};
   EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5, 3.0}, column(four_y, 4), periodic, periodic)), real_oracle().at("periodic4")));
   const std::vector<double> three_y {five_y()[0], five_y()[1], five_y()[0]};
   EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5}, column(three_y, 3), periodic, periodic)), real_oracle().at("periodic3")));
   EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0}, column(five_y(), 2), end<double> {}, end<double> {})), real_oracle().at("two")));
-  EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5}, column(five_y(), 3), given(kind::second, 0.0), given(kind::second, 0.0))),
+  EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5}, column(five_y(), 3), given(end_kind::second, 0.0), given(end_kind::second, 0.0))),
                real_oracle().at("three_natural")));
   EXPECT(holds(coefficients(numerical::pchip(five_x(), y)), real_oracle().at("pchip")));
   EXPECT(holds(coefficients(numerical::pchip(five_x(), tensor<double> {{5}, {0.0, 1.0, 1.0, 2.0, 5.0}})), real_oracle().at("pchip_flat")));
   EXPECT(holds(coefficients(numerical::pchip(five_x(), tensor<double> {{5}, {0.0, 1.0, 1.0, 1.0, 2.0}})), real_oracle().at("pchip_plateau")));
-  EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5}, column(five_y(), 3), end<double> {}, given(kind::second, 0.0))),
+  EXPECT(holds(coefficients(numerical::cubic_spline({0.0, 1.0, 2.5}, column(five_y(), 3), end<double> {}, given(end_kind::second, 0.0))),
                real_oracle().at("three_start_knot")));
   EXPECT(holds(coefficients(numerical::pchip({0.0, 1.0}, column(five_y(), 2))), real_oracle().at("pchip_two")));
   EXPECT(holds(coefficients(numerical::akima(five_x(), y)), real_oracle().at("akima")));
@@ -252,9 +252,9 @@ TEST(the_interpolants_hold_scipys_coefficients_to_the_bit)
 TEST(few_points_take_their_line_or_their_parabola)
 {
   const tensor<double> two      {{2, 1}, {3.0, 3.0}};
-  const end<double>    periodic {.condition = kind::periodic, .value = {}};
+  const end<double>    periodic {.condition = end_kind::periodic, .value = {}};
   EXPECT(holds(numerical::cubic_spline({1.0, 2.0}, two, periodic, periodic).coefficients(), {0.0, 0.0, 0.0, 3.0}));
-  EXPECT(holds(numerical::cubic_spline({1.0, 2.0}, two, end<double> {}, given(kind::first, 0.0)).coefficients(), {0.0, 0.0, 0.0, 3.0}));
+  EXPECT(holds(numerical::cubic_spline({1.0, 2.0}, two, end<double> {}, given(end_kind::first, 0.0)).coefficients(), {0.0, 0.0, 0.0, 3.0}));
   const piecewise_polynomial<double> parabola {numerical::cubic_spline({0.0, 1.0, 3.0}, tensor<double> {{3}, {0.0, 1.0, 9.0}}, end<double> {}, end<double> {})};
   const tensor<double>               at       {parabola(tensor<double> {{4}, {0.0, 0.5, 1.0, 2.0}}, 1)};
   for (std::size_t i {0}; i < 4; ++i) {
@@ -442,7 +442,7 @@ TEST(numpys_arithmetic_is_followed_branch_by_branch)
   using numerical::detail::floored_remainder;
   // zeros read from memory: a division by a zero the compiler sees is MSVC's C4723 (potential divide by 0)
   const std::vector<double> zero {0.0};
-  EXPECT(same(numerical::detail::numpy_quotient(C {1.0, 2.0}, C {zero[0], zero[0]}), C {inf, inf}));
+  EXPECT(same(numerical::detail::numpy_quotient(C {1.0, 2.0}, C {zero[0], zero[0]}), C {infinite, infinite}));
   EXPECT(same(numerical::detail::numpy_quotient(C {1.0, 2.0}, C {1.0, 4.0}), C {0x1.0f0f0f0f0f0f1p-1, -0x1.e1e1e1e1e1e1ep-4}));
   EXPECT(same(numerical::detail::numpy_quotient(C {-3.0, 0.5}, C {0.25, -2.0}), C {-0x1.b91b91b91b91cp-2, -0x1.7237237237238p+0}));
   EXPECT(same(floored_quotient(79.74042475543028, 1.2487988579093152), 63.0));
@@ -452,7 +452,7 @@ TEST(numpys_arithmetic_is_followed_branch_by_branch)
   EXPECT(same(floored_quotient(0.5, 3.0), 0.0) && same(floored_remainder(0.5, 3.0), 0.5));
   EXPECT(same(floored_quotient(-0.5, 3.0), -1.0) && same(floored_remainder(-0.5, 3.0), 2.5));
   EXPECT(same(floored_quotient(0.0, -3.0), -0.0) && same(floored_remainder(0.0, -3.0), -0.0));
-  EXPECT(same(floored_quotient(2.0, zero[0]), inf) && std::isnan(floored_remainder(2.0, zero[0])));
+  EXPECT(same(floored_quotient(2.0, zero[0]), infinite) && std::isnan(floored_remainder(2.0, zero[0])));
   EXPECT(std::isnan(numerical::detail::numpy_sign(quiet)) && same(numerical::detail::numpy_sign(-0.0), -0.0));
   EXPECT(same(numerical::detail::numpy_signed(quiet, true), quiet) && same(numerical::detail::numpy_signed(-2.0, true), 2.0));
   EXPECT(same(numerical::detail::numpy_signed(C {1.0, -0.0}, true), C {-1.0, 0.0}));
@@ -486,8 +486,8 @@ TEST(a_cubic_hermite_spline_interpolates_values_and_derivatives)
   const std::vector<double> want(h.coefficients().data().begin(), h.coefficients().data().end());
   EXPECT(holds(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, view, dydx).coefficients(), want));
   EXPECT(holds(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, y, slopes).coefficients(), want));
-  const auto as_given {numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {}, end<double> {.condition    = kind::second, .value = {0.0, 0.0}})};
-  const auto as_view  {numerical::cubic_spline({0.0, 1.0, 2.0}, view, end<double> {}, end<double> {.condition = kind::second, .value = {0.0, 0.0}})};
+  const auto as_given {numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {}, end<double> {.condition    = end_kind::second, .value = {0.0, 0.0}})};
+  const auto as_view  {numerical::cubic_spline({0.0, 1.0, 2.0}, view, end<double> {}, end<double> {.condition = end_kind::second, .value = {0.0, 0.0}})};
   EXPECT(holds(as_view.coefficients(), std::vector<double>(as_given.coefficients().data().begin(), as_given.coefficients().data().end())));
 }
 
@@ -499,17 +499,17 @@ TEST(the_interpolants_refuse_what_scipy_refuses)
   EXPECT_THROWS(static_cast<void>(numerical::pchip({0.0}, tensor<double> {{1}, {0.0}})), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::pchip({0.0, 1.0}, y)), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::pchip({0.0, 1.0}, tensor<double> {shape {}, std::vector<double> {1.0}})), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, inf}, y)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, infinite}, y)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, 1.0}, y)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, 2.0}, tensor<double> {{3}, {0.0, quiet, 2.0}})), numerical::non_finite_error);
-  EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, y, tensor<double> {{3}, {0.0, inf, 2.0}})), numerical::non_finite_error);
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, y, tensor<double> {{3}, {0.0, infinite, 2.0}})), numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, y, tensor<double> {{3, 1}, {0.0, 1.0, 2.0}})), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, tensor<C> {{3}, {C {}, C {0.0, inf}, C {}}}, tensor<C> {{3}, {C {}, C {}, C {}}})),
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, tensor<C> {{3}, {C {}, C {0.0, infinite}, C {}}}, tensor<C> {{3}, {C {}, C {}, C {}}})),
                 numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::cubic_hermite_spline({0.0, 1.0, 2.0}, tensor<C> {{3}, {C {}, C {quiet, 0.0}, C {}}}, tensor<C> {{3}, {C {}, C {}, C {}}})),
                 numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, 2.0, 3.0}, tensor<double> {{4}, {1.5e308, -1.5e308, 1.5e308, -1.5e308}})), numerical::non_finite_error);
-  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {kind::periodic, {}}, end<double> {})), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {kind::first, {}}, end<double> {})), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {}, end<double> {.condition = kind::second, .value = {1.0, 2.0}})), numerical::dimension_error);
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {end_kind::periodic, {}}, end<double> {})), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {end_kind::first, {}}, end<double> {})), numerical::dimension_error);
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {}, end<double> {.condition = end_kind::second, .value = {1.0, 2.0}})), numerical::dimension_error);
 }

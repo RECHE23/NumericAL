@@ -25,7 +25,7 @@ numerical` takes the time it did.
 
 - **`numerical.sparse.linalg.eigs`: some eigenvalues and eigenvectors of any square matrix**, as `scipy.sparse.linalg`'s: `which`, `sigma` with
   its `OPpart`, generalised problems, operators. By Arnoldi's process restarted from a Schur form (Stewart), which draws the subspaces of
-  ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 329, ARPACK in 321, the
+  ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 335, ARPACK in 322, the
   others for the most part inside the spectrum, where neither converges. The most wanted eigenvalue comes first for a complex matrix too.
 - **`numerical.sparse.linalg.expm_multiply`, the action of a matrix exponential, and `onenormest`**, as `scipy.sparse.linalg`'s, by Al-Mohy
   and Higham's algorithm. An interval may begin anywhere and run backwards: its terms are chosen for each time, where SciPy 1.18 chooses

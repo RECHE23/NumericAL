@@ -130,11 +130,11 @@ namespace {
       case sparse_operation::minimum:
         return less(b, a) ? b : a;
       case sparse_operation::unequal:
-        return T(a != b ? 1 : 0);
+        return a != b ? T(1) : T(0);
       case sparse_operation::less:
-        return T(less(a, b) ? 1 : 0);
+        return less(a, b) ? T(1) : T(0);
       default:
-        return T(less(b, a) ? 1 : 0);
+        return less(b, a) ? T(1) : T(0);
     }
   }
 

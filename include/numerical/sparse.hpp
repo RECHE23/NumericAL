@@ -151,11 +151,11 @@ namespace numerical {
         case sparse_operation::minimum:
           return sparse_extreme(a, b, sparse_less(b, a));
         case sparse_operation::unequal:
-          return T(a != b ? 1 : 0);
+          return a != b ? T(1) : T(0);
         case sparse_operation::less:
-          return T(sparse_less(a, b) ? 1 : 0);
+          return sparse_less(a, b) ? T(1) : T(0);
         default:
-          return T(sparse_less(b, a) ? 1 : 0);
+          return sparse_less(b, a) ? T(1) : T(0);
       }
     }
 

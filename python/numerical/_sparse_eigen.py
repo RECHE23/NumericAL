@@ -393,7 +393,13 @@ class _Arnoldi(_Lanczos):
         floor = self._eps ** (2 / 3)
         rounding = 10 * self._eps * max(map(abs, self.values))
         asked = self._ranked[:self._k]
-        self.found = [p for p in asked if last[p] <= self._tol * max(floor, abs(self.values[p]))]
+        ready = [p for p in self._ranked if last[p] <= self._tol * max(floor, abs(self.values[p]))]
+        # In the place of those wanted as much as the last asked, any others of them will do: of the real eigenvalues, every one has the
+        # least imaginary part.
+        least = self._wanted(self.values[asked[-1]])[0]
+        above = [p for p in asked if self._wanted(self.values[p])[0] > least]
+        level = [p for p in ready if self._wanted(self.values[p])[0] == least]
+        self.found = [p for p in above if p in ready] + level[:self._k - len(above)]
         self._near = self._near + 1 if all(last[p] <= rounding for p in asked) else 0
         if self._near > 5:  # they fall no further
             self.found = asked
