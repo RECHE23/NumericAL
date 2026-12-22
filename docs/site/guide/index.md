@@ -5,6 +5,7 @@
 
 tensors
 linalg
+scipy
 differences
 reproducibility
 accuracy

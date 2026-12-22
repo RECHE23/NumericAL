@@ -1,6 +1,6 @@
 # NumericAL
 
-A pure, header-only C++20 **numerical computing** library: tensors, Einstein summation, dense linear algebra,
+A pure, header-only C++20 **numerical computing** library: tensors, Einstein summation, dense and sparse linear algebra,
 matrix functions and FFT, generic over its scalar type and depending on nothing but the C++ standard library. Its
 answers are the same to the bit on any number of threads, and its Python binding follows NumPy and SciPy. It is
 one of the Algorithmic Libraries of the [SciForge](https://github.com/RECHE23/sciforge) ecosystem, beside
@@ -16,16 +16,16 @@ SciPy, and the Doxygen reference of every header under [`api/`](https://reche23.
 
 - **In scope:** dense linear algebra (NumPy's `linalg` and most of `scipy.linalg`), tensors and `einsum`, the FFT,
   matrix functions, and the element-wise functions and reductions over them, in float32, float64 and their complex
-  types, with bool for comparisons and int64 for integers (not yet through the linear algebra); a BLAS and LAPACK ABI
-  (`numerical_blas`).
+  types, with bool for comparisons and int64 for integers (not yet through the linear algebra); sparse arrays and their
+  solvers, quadrature, initial value problems and cubic interpolants, as SciPy's; a BLAS and LAPACK ABI (`numerical_blas`).
 - **Views, not assignment:** a transpose, a permutation of axes (`.T`, `transpose`, a permuting `einsum`) and a basic
   slice (`t[1:500]`, `t[::2]`, `t[::-1]`) are views that read the elements where they lie. A `Tensor` is immutable
   (`t[i] = x` raises `TypeError`), so unlike a NumPy view, a view never writes through to its base.
 - **Not yet:** the small dtypes (float16, int8, unsigned integers), NumPy's file input and output, printing options
   and datetimes; [the differences page](https://reche23.github.io/NumericAL/guide/differences.html) lists them, and the CHANGELOG what each release
   adds.
-- **Non-goals:** the GPU, automatic differentiation, and the sparse, optimization, statistics and signal domains,
-  which belong in libraries of their own built on NumericAL.
+- **Non-goals:** the GPU, automatic differentiation, and the optimization, statistics and signal domains, which belong in
+  libraries of their own built on NumericAL.
 
 ## Install
 
@@ -99,6 +99,11 @@ A `Tensor` passes to NumPy, PyTorch, JAX or CuPy without a copy (`np.asarray(t)`
   and Riccati solvers.
 - **Tensors**: `einsum`, NumPy's broadcasting, element-wise functions, reductions, comparisons and masks, the array
   API namespace (`__array_namespace__`) and `numerical.linalg` ([tensors and dtypes](https://reche23.github.io/NumericAL/guide/tensors.html)).
+- **Sparse arrays** as `scipy.sparse` (by rows, columns, positions, blocks and diagonals) and **`scipy.sparse.linalg`**: `cg`, `gmres` and ten
+  other iterative solvers, `splu`, `spilu`, `spsolve`, `eigsh`, `eigs`, `svds`, `expm_multiply`
+  ([SciPy's modules](https://reche23.github.io/NumericAL/guide/scipy.html)).
+- **Calculus** as `scipy.integrate` (`quad`, `solve_ivp`, the rules over samples), `scipy.interpolate` (cubic splines, PCHIP, Akima) and
+  `scipy.differentiate`.
 - **FFT** as `numpy.fft` and the cosine and sine transforms of `scipy.fft`, any length.
 - **`numerical_blas`** (experimental): 39 BLAS and LAPACK routines under their Fortran names, carried by the Linux
   wheels, to preload under a program linked against BLAS ([BLAS and LAPACK](https://reche23.github.io/NumericAL/guide/blas.html)).

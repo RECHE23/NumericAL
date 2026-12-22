@@ -1,9 +1,10 @@
 # NumericAL
 
-**Dense linear algebra, tensors and the FFT whose answers are the same to the bit on any number of threads.**
+**Dense and sparse linear algebra, tensors and the FFT whose answers are the same to the bit on any number of threads.**
 
 NumericAL is a header-only C++20 library with a Python binding that follows NumPy and SciPy: `solve`, `eigh`, `svd`,
-`expm`, `einsum`, `fft` and some two hundred more, on float32, float64 and their complex types. It depends on nothing
+`expm`, `einsum`, `fft` and some two hundred more, on float32, float64 and their complex types, and SciPy's sparse
+arrays and solvers, quadrature, `solve_ivp` and cubic interpolants. It depends on nothing
 but the C++ standard library; the Python package imports in about 10 ms and starts no thread until a computation
 pays for one.
 
@@ -28,14 +29,14 @@ What a ported program meets: defaults, refusals, dtypes, and what is not there y
 :link: guide/index
 :link-type: doc
 
-Tensors and dtypes, the linear algebra, reproducibility and threads, accuracy, the BLAS ABI, the C++ library.
+Tensors and dtypes, the linear algebra, SciPy's modules, reproducibility and threads, accuracy, the BLAS ABI, the C++ library.
 :::
 
 :::{grid-item-card} Python reference
 :link: reference/python
 :link-type: doc
 
-Every public function and class of `numerical` and `numerical.fft`.
+Every public function and class of `numerical` and its modules.
 :::
 
 :::{grid-item-card} C++ reference

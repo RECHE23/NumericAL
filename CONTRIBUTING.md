@@ -1,6 +1,6 @@
 # Contributing to NumericAL
 
-NumericAL is a header-only C++20 dense linear-algebra library with an abi3 Python binding (`numeric-al`) and a
+NumericAL is a header-only C++20 linear-algebra library with an abi3 Python binding (`numeric-al`) and a
 BLAS/LAPACK ABI library (`numerical_blas`). A few conventions keep its answers exact and its speed honest.
 
 ## Building and testing

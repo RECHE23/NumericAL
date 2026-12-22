@@ -8,17 +8,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+SciPy's sparse arrays and solvers, quadrature, initial value problems, cubic interpolants and finite differences, under SciPy's names:
+the guide's page on [SciPy's modules](https://reche23.github.io/NumericAL/guide/scipy.html). They are loaded once one is asked: `import
+numerical` takes the time it did.
+
 ### Breaking
 
-- **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
-  by Smith's method (`float` in `double`), scaled near the ends of the range, with C's Annex G for the infinities and
-  zeros, and the power as glibc's `cpow`, `exp(b log a)` by the library's own complex exponential and logarithm; both
-  were `std::complex`'s, each library's own. The quotients' bits are now the same under Clang and GCC, on arm64 and
-  x86-64; the powers still follow the C library's real functions. On x86-64 Linux both keep their bits, but for `double`
-  quotients whose parts are past 2^960, under 2^−900 or infinite; on macOS four quotients in five of random numbers in
-  [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
-  under GCC, 4.0 → 9.
-  Python's operators, which are NumPy's loops, are not concerned.
 - **NumPy's functions and ufuncs given a `Tensor` call NumericAL's of the same name** (NEP 13 and NEP 18), and so do a NumPy array's
   operators beside a `Tensor`: `np.sort(t)`, `np.exp(t)`, `np.ones(2) + t` answer a `Tensor` with NumericAL's bits, where they
   answered a NumPy array with NumPy's. A call NumericAL does not take stays NumPy's, its answer a `Tensor` where a `Tensor` holds its
@@ -57,7 +52,7 @@ A change that can break code is listed under **Breaking** and held for a month's
   `norm`, `spbandwidth` and `is_sptriangular`**, as `scipy.sparse.linalg`'s. The factorisation is Gilbert and Peierls's by blocks of
   columns of one pattern, with partial pivoting, the columns first in an order of minimum degree: its factors and permutations are
   not SuperLU's, the solutions agree to rounding. One M1 Pro: 0.65 to 0.9 of SuperLU's elements on grids and random matrices, in about
-  twice its time (a 300 × 300 grid: 521 ms against 261). 
+  twice its time (a 300 × 300 grid: 521 ms against 261).
 - **In C++, `numerical::sparse_lu_decomposition`** (`sparse_lu.hpp`), of a `csr_matrix`: `solve` for a vector or a matrix.
 - **`numerical.sparse`: `scipy.sparse`'s `csr_array`, `csc_array` and `coo_array`**, of one or two axes: conversions, sums, products
   (with vectors, matrices and one another, shared among the threads by rows, the same bits on any number of them), comparisons,
@@ -122,6 +117,18 @@ A change that can break code is listed under **Breaking** and held for a month's
   (SciPy's bits where its LAPACK is OpenBLAS's on x86-64, but for three points not-a-knot at both ends, its dense
   solve). In C++ `numerical::piecewise_polynomial`, `cubic_hermite_spline`, `cubic_spline`, `pchip`, `akima`. The
   points are split among the threads, each point's value its own on any number of them.
+
+### Changed
+
+- **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
+  by Smith's method (`float` in `double`), scaled near the ends of the range, with C's Annex G for the infinities and
+  zeros, and the power as glibc's `cpow`, `exp(b log a)` by the library's own complex exponential and logarithm; both
+  were `std::complex`'s, each library's own. The quotients' bits are now the same under Clang and GCC, on arm64 and
+  x86-64; the powers still follow the C library's real functions. On x86-64 Linux both keep their bits, but for `double`
+  quotients whose parts are past 2^960, under 2^−900 or infinite; on macOS four quotients in five of random numbers in
+  [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
+  under GCC, 4.0 → 9.
+  Python's operators, which are NumPy's loops, are not concerned.
 
 ## 2026.12.15 — 2026-12-22
 

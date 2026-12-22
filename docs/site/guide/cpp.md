@@ -159,6 +159,21 @@ their complex forms), so that an integer matrix is refused at compile time. How 
   generalized Schur form, real for real operands; with `e`, the balancing scales it as it scales the pencil, where
   SciPy 1.18 does not, scipy/scipy#26555).
 
+## Sparse matrices
+
+- `csr_matrix` (`sparse.hpp`): a matrix by compressed rows, `from_triplets`, `from_arrays` or `from_dense`; its products with a vector, a
+  matrix or another, its transpose, its sums and the other operations element by element (`combined`), its rows (`selected`).
+- `sparse_lu_decomposition(a)` (`sparse_lu.hpp`): `solve` for a vector or a matrix, by Gilbert and Peierls's factorisation with partial
+  pivoting, the columns in an order of minimum degree; `sparse_lu_decomposition(a, incomplete_lu_rules {…})`, an incomplete one, a
+  preconditioner.
+
+## Integrals and interpolants
+
+- `quadrature_finite`, `quadrature_infinite`, `quadrature_breakpoints`, `quadrature_oscillatory`, `quadrature_fourier`,
+  `quadrature_algebraic`, `quadrature_cauchy` (`quadrature.hpp`): QUADPACK's adaptive routines, with an error estimate.
+- `cubic_spline`, `cubic_hermite_spline`, `pchip`, `akima` (`interpolate.hpp`): a `piecewise_polynomial` through points, evaluated,
+  differentiated and integrated.
+
 ## Fourier transforms
 
 - `numerical::fft` (`fft.hpp`): the discrete Fourier transform along an axis, as `numpy.fft`: `fft`, `ifft`, `rfft`, `irfft`, `hfft`,

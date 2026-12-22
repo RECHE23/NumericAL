@@ -150,13 +150,13 @@ and an `IndexError`), is also a `numpy.exceptions.AxisError`; where `scipy.linal
   `t[::-1, 2]`) are views, as NumPy's, except a slice of 512 elements or fewer, which is copied at once (and so keeps no
   larger tensor alive); a reshape of a view is a view where NumPy's is (its axes join or split without a copy), a
   copy otherwise, and a NumPy array passed in is a copy.
-- **NumPy's file input and output, printing and datetimes.** No `load`, `save`, `loadtxt` or `genfromtxt`, no
+- **NumPy's file input and output, printing and datetimes.** No `load`, `save`, `loadtxt` or `genfromtxt` (a sparse array has `save_npz` and `load_npz`), no
   `set_printoptions`, no datetime functions; and none of the functions that write into an array (`put`,
   `copyto`, `fill_diagonal`, `place`…), which an immutable `Tensor` has no place for.
 - **Complex ordering.** `max`, `min`, `maximum`, `minimum` and `clip` take real dtypes only; NumPy orders complex
   numbers by real, then imaginary part (`sort` does too).
-- **Namespaces.** Everything lives at the root, with `numpy.fft`'s names in `numerical.fft` and `numpy.linalg`'s in
-  `numerical.linalg`; the root is also a Tensor's array API namespace (`__array_namespace__`), with the standard's
+- **Namespaces.** NumPy's names and `scipy.linalg`'s live at the root, with `numpy.fft`'s in `numerical.fft` and `numpy.linalg`'s in
+  `numerical.linalg`, and SciPy's other modules under their own names; the root is also a Tensor's array API namespace (`__array_namespace__`), with the standard's
   keywords (`device`, `copy`, `correction`, `descending`…) beside NumPy's.
-- **Domains.** No `random`, no sparse matrices, no `optimize`, `stats`, `signal`, `interpolate` or `special`: they are
-  outside NumericAL's scope, for libraries built on it.
+- **Domains.** No `random`, `optimize`, `stats`, `signal` or `special`: they are outside NumericAL's scope, for libraries built on it.
+  Of `scipy.sparse`, `integrate`, `interpolate` and `differentiate`, {doc}`scipy` says what is there and what differs.

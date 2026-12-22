@@ -9,13 +9,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "numeric-al"
 version = "2026.12.15"
-description = "NumericAL — a generic, header-only numerical library: tensors, Einstein summation and dense linear algebra without BLAS"
+description = "NumericAL — a generic, header-only numerical library: tensors, Einstein summation, dense and sparse linear algebra without BLAS"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "René Chenard", email = "rene.chenard.1@ulaval.ca" }]
-keywords = ["tensor", "einsum", "linear-algebra", "numerical", "blas", "lapack", "gemm", "eigenvalues", "svd", "dlpack", "array-interface"]
+keywords = ["tensor", "einsum", "linear-algebra", "numerical", "blas", "lapack", "gemm", "eigenvalues", "svd", "sparse", "dlpack", "array-interface"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

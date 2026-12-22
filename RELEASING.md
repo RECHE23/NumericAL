@@ -52,7 +52,9 @@ What the policy above protects, and what it does not:
   `vector`, `tensor`, the decompositions and their results, the free functions, the exceptions,
   `set_max_threads`, `max_threads`), with its signature, its defaults and the meaning of its answer.
 - **Stable — Python.** Every name in `numerical.__all__` but the four below, with NumPy's semantics where the
-  name is NumPy's and the divergences the README lists (a NaN or an infinity raises; `float32` stays `float32`).
+  name is NumPy's and the divergences the README lists (a NaN or an infinity raises; `float32` stays `float32`); and every name in the
+  `__all__` of `numerical.sparse`, `sparse.linalg`, `integrate`, `interpolate` and `differentiate`, with SciPy's semantics and the
+  divergences the guide lists.
 - **Tuning, not a contract.** `gemm_path`, `limit_gemm_path` and `get_config` (Python), `limit_gemm_path` and
   `gemm_path_in_use` (C++), the `NUMERICAL_GEMM` variable: they name the kernels this release has, which a later
   one may add to, rename or retire.
@@ -74,4 +76,5 @@ six weeks have passed without one, six weekly long fuzzing campaigns green on x8
 
 | Last finding | What | Fixed in |
 | --- | --- | --- |
+| 2026-12-22 | `mgrid` and `ogrid` of a NumPy `float32` bound or step made an integer grid (`mgrid[np.float32(0):1:np.float32(.25)]`: four zeros), a `complex64` step counted no points | 2026.12.15 |
 | 2026-11-01 | `funm`'s error estimate missed the growth of Parlett's recurrence far from normality (7·10⁻¹³ said of an error of 10⁻⁴), and chose by it a share of clusters whose `sin` was wrong by 10⁻²; built for x86-64-v3 (Ubuntu 26.04's GCC default), the portable LU and inverse changed their bits with the number of threads | 2026.11.1 |
