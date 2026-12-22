@@ -8,6 +8,9 @@ Each rule takes SciPy's steps in its order, on NumPy's arithmetic (its sums, its
 so its bits: :func:`trapezoid` (summed in the dtype of `y` and a float, as SciPy's), :func:`cumulative_trapezoid`, :func:`simpson` (Cartwright's correction of
 the last interval for an even number of samples), :func:`cumulative_simpson` and :func:`romb` (Richardson's
 extrapolation over ``2**k + 1`` samples).
+
+:func:`solve_ivp` solves initial value problems by SciPy's solvers written in Python (RK23, RK45, DOP853, Radau, BDF), step
+for step.
 """
 
 import builtins as _builtins
@@ -20,9 +23,11 @@ import warnings as _warnings
 
 import numerical as _nl
 from numerical import _numerical
+from numerical._ivp import (BDF, DOP853, RK23, RK45, DenseOutput, OdeSolution, OdeSolver, Radau, solve_ivp)
 
 
-__all__ = ["quad", "dblquad", "tplquad", "nquad", "IntegrationWarning", "trapezoid", "cumulative_trapezoid", "simpson", "cumulative_simpson", "romb"]
+__all__ = ["quad", "dblquad", "tplquad", "nquad", "IntegrationWarning", "trapezoid", "cumulative_trapezoid", "simpson", "cumulative_simpson", "romb",
+           "solve_ivp", "OdeSolver", "DenseOutput", "OdeSolution", "RK23", "RK45", "DOP853", "Radau", "BDF"]
 
 
 def _set(key, axis, index):

@@ -631,6 +631,19 @@ bits.
 .. autofunction:: numerical.integrate.cumulative_simpson
 .. autofunction:: numerical.integrate.romb
 
+Initial value problems, as ``scipy.integrate``'s:
+
+.. autofunction:: numerical.integrate.solve_ivp
+.. autoclass:: numerical.integrate.RK23
+.. autoclass:: numerical.integrate.RK45
+.. autoclass:: numerical.integrate.DOP853
+.. autoclass:: numerical.integrate.Radau
+.. autoclass:: numerical.integrate.BDF
+.. autoclass:: numerical.integrate.OdeSolver
+   :members: step, dense_output, fun, step_size
+.. autoclass:: numerical.integrate.DenseOutput
+.. autoclass:: numerical.integrate.OdeSolution
+
 numerical.differentiate
 -----------------------
 

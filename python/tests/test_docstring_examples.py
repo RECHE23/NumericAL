@@ -6,6 +6,7 @@ import doctest
 import unittest
 
 import numerical
+import numerical._ivp
 import numerical.differentiate
 import numerical.fft
 import numerical.interpolate
@@ -31,7 +32,8 @@ class DocstringExamples(unittest.TestCase):
         self.assertGreaterEqual(attempted, 3, "the examples were not found")
 
     def test_integrate_examples_hold(self):
-        failed, attempted = doctest.testmod(numerical.integrate, optionflags=_FLAGS, report=True)
+        failed, attempted = map(sum, zip(*(doctest.testmod(module, optionflags=_FLAGS, report=True)
+                                           for module in (numerical.integrate, numerical._ivp))))
         self.assertEqual(failed, 0, f"{failed} of {attempted} examples of numerical.integrate's docstrings failed")
         self.assertGreaterEqual(attempted, 5, "the examples were not found")
 

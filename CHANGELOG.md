@@ -28,6 +28,13 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.integrate.solve_ivp`: `scipy.integrate`'s initial value problems**, by its solvers `RK23`, `RK45`, `DOP853`,
+  `Radau` and `BDF` in their steps (`LSODA`, ODEPACK's, is not there): `t_eval`, `dense_output`, events (`terminal`,
+  `direction`), `args`, tolerances for each component, complex states, and for the implicit ones a Jacobian given, constant
+  or by finite differences, with `jac_sparsity` (scipy.sparse's matrices are taken, written out). The classes too, with
+  `OdeSolver`, `DenseOutput` and `OdeSolution`. The states agree with SciPy's to the rounding a problem amplifies, the
+  counts of evaluations being the same on all but the stiffest. A right-hand side that gives NaN from the start fails (status
+  -1), where SciPy 1.18 never returns.
 - **`numerical.differentiate`: `scipy.differentiate`'s `derivative`, `jacobian` and `hessian`**, finite differences of any
   even order, central or on one side, their step reduced until two estimates agree, with SciPy's names, arguments,
   statuses, refusals and messages (`status`, `nit` and `nfev` in `int64`). The formula's weights are the exact ones of
