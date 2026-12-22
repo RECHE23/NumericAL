@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.15 — 2026-12-22
+
 ### Fixed
 
 - **`mgrid` and `ogrid` place each point at ``k * step + start``, as NumPy's**, where they summed as `arange` and `linspace`
