@@ -2,6 +2,7 @@
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Literal, NamedTuple, SupportsIndex, overload
 
+from numerical import differentiate as differentiate
 from numerical import fft as fft
 from numerical import integrate as integrate
 from numerical import linalg as linalg

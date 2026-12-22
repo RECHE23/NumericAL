@@ -1,0 +1,19 @@
+from collections.abc import Callable, Mapping
+from typing import Any
+
+__all__ = ["derivative", "jacobian", "hessian"]
+
+class _RichResult(dict[str, Any]):
+    def __getattr__(self, name: str) -> Any: ...
+    def __setattr__(self, name: str, value: Any, /) -> None: ...
+    def __delattr__(self, name: str, /) -> None: ...
+
+def derivative(f: Callable[..., Any], x: Any, *, args: Any = (), kwargs: Mapping[str, Any] | None = None,
+               tolerances: Mapping[str, float | None] | None = None, maxiter: int = 10, order: int = 8,
+               initial_step: Any = 0.5, step_factor: float = 2.0, step_direction: Any = 0, preserve_shape: bool = False,
+               callback: Callable[[Any], Any] | None = None) -> _RichResult: ...
+def jacobian(f: Callable[..., Any], x: Any, *, tolerances: Mapping[str, float | None] | None = None, maxiter: int = 10,
+             order: int = 8, initial_step: Any = 0.5, step_factor: float = 2.0,
+             step_direction: Any = 0) -> _RichResult: ...
+def hessian(f: Callable[..., Any], x: Any, *, tolerances: Mapping[str, float | None] | None = None, maxiter: int = 10,
+            order: int = 8, initial_step: Any = 0.5, step_factor: float = 2.0) -> _RichResult: ...

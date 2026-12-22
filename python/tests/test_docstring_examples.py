@@ -1,11 +1,12 @@
-"""The examples of the docstrings run as written: every ``>>>`` line of numerical's, numerical.fft's and
-numerical.interpolate's and numerical.integrate's documentation gives the output shown under it, so that a page rendered from them shows what a
+"""The examples of the docstrings run as written: every ``>>>`` line of numerical's, numerical.fft's, numerical.interpolate's,
+numerical.integrate's and numerical.differentiate's documentation gives the output shown under it, so that a page rendered from them shows what a
 call answers."""
 
 import doctest
 import unittest
 
 import numerical
+import numerical.differentiate
 import numerical.fft
 import numerical.interpolate
 import numerical.integrate
@@ -32,6 +33,11 @@ class DocstringExamples(unittest.TestCase):
     def test_integrate_examples_hold(self):
         failed, attempted = doctest.testmod(numerical.integrate, optionflags=_FLAGS, report=True)
         self.assertEqual(failed, 0, f"{failed} of {attempted} examples of numerical.integrate's docstrings failed")
+        self.assertGreaterEqual(attempted, 5, "the examples were not found")
+
+    def test_differentiate_examples_hold(self):
+        failed, attempted = doctest.testmod(numerical.differentiate, optionflags=_FLAGS, report=True)
+        self.assertEqual(failed, 0, f"{failed} of {attempted} examples of numerical.differentiate's docstrings failed")
         self.assertGreaterEqual(attempted, 5, "the examples were not found")
 
 

@@ -2,8 +2,8 @@
 """Check that the site's Python reference documents every public name, and no name that does not exist.
 
 Every name of ``numerical.__all__``, every public name of ``numerical.fft``, every name of ``numerical.linalg``
-that is not the root's function of that name, and every name of ``numerical.interpolate.__all__`` and ``numerical.integrate.__all__`` must appear once as an ``auto*`` directive of
-docs/site/reference/python.rst, so that a function added to the package cannot go unlisted.
+that is not the root's function of that name, and every name of ``numerical.interpolate.__all__`` and ``numerical.integrate.__all__`` and
+``numerical.differentiate.__all__`` must appear once as an ``auto*`` directive of docs/site/reference/python.rst, so that a function added to the package cannot go unlisted.
 
 Usage:
   PYTHONPATH=python python3 tools/check_site_reference.py
@@ -33,6 +33,7 @@ def problems(page_text: str, public: list[str]) -> list[str]:
 
 def public_names() -> list[str]:
     import numerical
+    import numerical.differentiate
     import numerical.fft
     import numerical.interpolate
     import numerical.integrate
@@ -43,7 +44,8 @@ def public_names() -> list[str]:
               if getattr(numerical.linalg, name) is not getattr(numerical, name, None)]  # the root's documented there
     interpolate = [f"interpolate.{name}" for name in numerical.interpolate.__all__]
     integrate = [f"integrate.{name}" for name in numerical.integrate.__all__]
-    return list(numerical.__all__) + fft + linalg + interpolate + integrate
+    differentiate = [f"differentiate.{name}" for name in numerical.differentiate.__all__]
+    return list(numerical.__all__) + fft + linalg + interpolate + integrate + differentiate
 
 
 def check() -> int:

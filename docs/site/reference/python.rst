@@ -5,7 +5,8 @@ Python
 
 Everything is importable from ``numerical``; the FFT lives in ``numerical.fft``, ``numpy.linalg``'s names in
 ``numerical.linalg`` too, ``scipy.interpolate``'s piecewise polynomials and cubic interpolants in
-``numerical.interpolate``, and ``scipy.integrate``'s ``quad`` and rules over samples in ``numerical.integrate``.
+``numerical.interpolate``, ``scipy.integrate``'s ``quad`` and rules over samples in ``numerical.integrate``,
+and ``scipy.differentiate``'s functions in ``numerical.differentiate``.
 
 Tensors
 -------
@@ -629,3 +630,14 @@ bits.
 .. autofunction:: numerical.integrate.simpson
 .. autofunction:: numerical.integrate.cumulative_simpson
 .. autofunction:: numerical.integrate.romb
+
+numerical.differentiate
+-----------------------
+
+``scipy.differentiate``'s derivatives of a function by finite differences.
+
+.. module:: numerical.differentiate
+
+.. autofunction:: numerical.differentiate.derivative
+.. autofunction:: numerical.differentiate.jacobian
+.. autofunction:: numerical.differentiate.hessian

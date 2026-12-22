@@ -11595,6 +11595,8 @@ from numerical import fft  # noqa: E402  (the module numpy.fft's names live in, 
 from numerical import linalg  # noqa: E402  (numpy.linalg's names, the root's functions)
 from numerical import interpolate  # noqa: E402  (scipy.interpolate's names)
 from numerical import integrate  # noqa: E402  (scipy.integrate's rules over samples)
+from numerical import integrate  # noqa: E402  (scipy.integrate's quad and rules over samples)
+from numerical import differentiate  # noqa: E402  (scipy.differentiate's names)
 
 
 def _register_threadpoolctl(threadpoolctl):

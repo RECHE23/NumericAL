@@ -28,6 +28,14 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.differentiate`: `scipy.differentiate`'s `derivative`, `jacobian` and `hessian`**, finite differences of any
+  even order, central or on one side, their step reduced until two estimates agree, with SciPy's names, arguments,
+  statuses, refusals and messages (`status`, `nit` and `nfev` in `int64`). The formula's weights are the exact ones of
+  its abscissae, each rounded once, where SciPy solves a Vandermonde system: at the default order of 8 the derivatives
+  agree to rounding, and past it the central ones keep their digits (relative error of 1e-13 at an order of 20, where
+  SciPy's, reported converged too, have 8e-6; on one side, at orders of 16 and more, SciPy's are the closer ones, by up
+  to 200 times). `args` beside `preserve_shape=True` are taken for an `x` of any rank, where SciPy refuses them past
+  one axis.
 - **`numerical.integrate.quad`: `scipy.integrate.quad`'s adaptive quadrature**, QUADPACK in C++ (`quadrature.hpp`:
   `quadrature_finite`, `quadrature_infinite`, `quadrature_breakpoints`, `quadrature_oscillatory`,
   `quadrature_fourier`, `quadrature_algebraic`, `quadrature_cauchy`), in the steps of SciPy's C translation and so to
