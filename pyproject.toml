@@ -45,10 +45,11 @@ Issues = "https://github.com/RECHE23/NumericAL/issues"
 # python/src; the headers it compiles against under include/ (root).
 [tool.setuptools]
 package-dir = { "" = "python" }
-packages = ["numerical"]
+packages = ["numerical", "numerical.sparse"]
 
 [tool.setuptools.package-data]
 numerical = ["*.so", "*.pyd", "py.typed", "*.pyi", "lib/*.so"]
+"numerical.sparse" = ["*.pyi"]
 
 # One abi3 wheel per platform (cp311 → works on CPython 3.11+), and one per free-threaded CPython (3.14t, 3.15t), which
 # has no stable ABI.

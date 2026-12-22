@@ -654,3 +654,26 @@ numerical.differentiate
 .. autofunction:: numerical.differentiate.derivative
 .. autofunction:: numerical.differentiate.jacobian
 .. autofunction:: numerical.differentiate.hessian
+
+numerical.sparse.linalg
+-----------------------
+
+``scipy.sparse.linalg``'s linear operators and iterative solvers.
+
+.. module:: numerical.sparse.linalg
+
+.. autoclass:: numerical.sparse.linalg.LinearOperator
+   :members: matvec, rmatvec, matmat, rmatmat, dot, rdot, adjoint, transpose, H, T
+.. autofunction:: numerical.sparse.linalg.aslinearoperator
+.. autofunction:: numerical.sparse.linalg.cg
+.. autofunction:: numerical.sparse.linalg.bicg
+.. autofunction:: numerical.sparse.linalg.bicgstab
+.. autofunction:: numerical.sparse.linalg.cgs
+.. autofunction:: numerical.sparse.linalg.gmres
+.. autofunction:: numerical.sparse.linalg.lgmres
+.. autofunction:: numerical.sparse.linalg.gcrotmk
+.. autofunction:: numerical.sparse.linalg.minres
+.. autofunction:: numerical.sparse.linalg.qmr
+.. autofunction:: numerical.sparse.linalg.tfqmr
+.. autofunction:: numerical.sparse.linalg.lsqr
+.. autofunction:: numerical.sparse.linalg.lsmr

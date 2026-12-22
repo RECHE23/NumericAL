@@ -2,7 +2,7 @@
 """Check that the site's Python reference documents every public name, and no name that does not exist.
 
 Every name of ``numerical.__all__``, every public name of ``numerical.fft``, every name of ``numerical.linalg``
-that is not the root's function of that name, and every name of ``numerical.interpolate.__all__`` and ``numerical.integrate.__all__`` and
+that is not the root's function of that name, and every name of ``numerical.interpolate.__all__`` and ``numerical.integrate.__all__``, ``numerical.sparse.linalg.__all__`` and
 ``numerical.differentiate.__all__`` must appear once as an ``auto*`` directive of docs/site/reference/python.rst, so that a function added to the package cannot go unlisted.
 
 Usage:
@@ -38,6 +38,7 @@ def public_names() -> list[str]:
     import numerical.interpolate
     import numerical.integrate
     import numerical.linalg
+    import numerical.sparse.linalg
     fft = [f"fft.{name}" for name in dir(numerical.fft)
            if not name.startswith("_") and name not in ("Tensor", "asarray") and callable(getattr(numerical.fft, name))]
     linalg = [f"linalg.{name}" for name in numerical.linalg.__all__
@@ -45,7 +46,8 @@ def public_names() -> list[str]:
     interpolate = [f"interpolate.{name}" for name in numerical.interpolate.__all__]
     integrate = [f"integrate.{name}" for name in numerical.integrate.__all__]
     differentiate = [f"differentiate.{name}" for name in numerical.differentiate.__all__]
-    return list(numerical.__all__) + fft + linalg + interpolate + integrate + differentiate
+    sparse = [f"sparse.linalg.{name}" for name in numerical.sparse.linalg.__all__]
+    return list(numerical.__all__) + fft + linalg + interpolate + integrate + differentiate + sparse
 
 
 def check() -> int:

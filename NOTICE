@@ -66,7 +66,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------------------------------------------
-SciPy (scipy/integrate/__quadpack.c and, for python/numerical/_ivp.py, scipy/integrate/_ivp)
+SciPy (scipy/integrate/__quadpack.c and, for python/numerical/_ivp.py, scipy/integrate/_ivp;
+for _linear_operator.py and _krylov.py, scipy/sparse/linalg/_interface.py and _isolve)
 --------------------------------------------------------------------------------------------------------------------
 
 Copyright (C) 2024 SciPy developers

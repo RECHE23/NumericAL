@@ -28,6 +28,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.sparse.linalg`: `scipy.sparse.linalg`'s linear operators and iterative solvers.** `LinearOperator`, a matrix
+  known by its products (sums, products, powers, scalar multiples, `H`, `T`, stacks, subclasses), and `aslinearoperator`; the
+  solvers `cg`, `bicg`, `bicgstab`, `cgs`, `gmres`, `lgmres`, `gcrotmk`, `minres`, `qmr` and `tfqmr` of `A x = b`, and `lsqr` and
+  `lsmr` of least-squares problems, in SciPy's steps, preconditioners, callbacks and stopping codes included. `A` is a Tensor, an
+  array-like, an operator, or one of scipy.sparse's matrices, whose own products are taken. `cg` ends on a residual of exactly
+  zero, where SciPy's goes on to NaN, and `minres` solves a real symmetric system of complex right-hand side, on which SciPy's
+  divides by zero.
+- **`tensor @ x` leaves the product to `x`** where no Tensor is read from it and it defines `__rmatmul__`, as NumPy's arrays do:
+  it raised `TypeError`.
 - **`numerical.integrate.solve_ivp`: `scipy.integrate`'s initial value problems**, by its solvers `RK23`, `RK45`, `DOP853`,
   `Radau` and `BDF` in their steps (`LSODA`, ODEPACK's, is not there): `t_eval`, `dense_output`, events (`terminal`,
   `direction`), `args`, tolerances for each component, complex states, and for the implicit ones a Jacobian given, constant

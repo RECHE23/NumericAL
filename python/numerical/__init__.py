@@ -735,8 +735,14 @@ def _matmul_shapes(a_shape, b_shape):
 
 def _matmul(self, other):
     """``a @ b`` as NumPy's matmul: vectors and matrices, and stacks of matrices along leading axes broadcast against
-    each other (a rank-0 Tensor for two vectors); the dtypes promoted as NumPy promotes them."""
-    other = _read_beside(other, self)
+    each other (a rank-0 Tensor for two vectors); the dtypes promoted as NumPy promotes them. NotImplemented for an
+    object no Tensor is read from that defines ``__rmatmul__`` (a LinearOperator): the product is its own."""
+    try:
+        other = _read_beside(other, self)
+    except _UnreadableError:
+        if hasattr(type(other), "__rmatmul__"):
+            return NotImplemented
+        raise
     _matmul_shapes(self.shape, other.shape)
     dtype = _promoted((self.dtype, other.dtype))
     a, b = (t if t.dtype == dtype else asarray(t, dtype=dtype) for t in (self, other))
@@ -11597,6 +11603,7 @@ from numerical import interpolate  # noqa: E402  (scipy.interpolate's names)
 from numerical import integrate  # noqa: E402  (scipy.integrate's rules over samples)
 from numerical import integrate  # noqa: E402  (scipy.integrate's quad and rules over samples)
 from numerical import differentiate  # noqa: E402  (scipy.differentiate's names)
+from numerical import sparse  # noqa: E402  (scipy.sparse.linalg's operators and iterative solvers)
 
 
 def _register_threadpoolctl(threadpoolctl):
