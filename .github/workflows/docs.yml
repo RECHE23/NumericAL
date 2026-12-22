@@ -39,8 +39,8 @@ jobs:
           python-version: '3.14'
       - name: Install Doxygen and Graphviz
         run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
-      - name: Install the extension's build backend (the Python reference imports the built module)
-        run: python -m pip install setuptools
+      - name: Install the extension's build backend (the Python reference imports the built module) and NumPy (the guide's NumPy functions on a Tensor)
+        run: python -m pip install setuptools numpy
       - name: The site's gate (every Sphinx warning fatal, every public name listed, every shown example run)
         run: make -C NumericAL docs-site-gate
       - name: Build the site (guides and references, the Doxygen reference under api/)

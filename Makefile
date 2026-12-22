@@ -244,10 +244,10 @@ docs-site: docs-venv python doc-no-coverage doc-xml
 docs-site-gate: docs-venv python doc-no-coverage doc-xml
 	rm -rf $(BUILD)/site-gate
 	PYTHONPATH=python $(SPHINXBUILD) -q -W --keep-going -b html -d $(BUILD)/site-gate/doctrees docs/site $(BUILD)/site-gate/html
-	@python3 tools/check_site_reference.py --self-test
-	@PYTHONPATH=python python3 tools/check_site_reference.py
-	@python3 tools/check_site_examples.py --self-test
-	@PYTHONPATH=python python3 tools/check_site_examples.py
+	@$(PYTHON) tools/check_site_reference.py --self-test
+	@PYTHONPATH=python $(PYTHON) tools/check_site_reference.py
+	@$(PYTHON) tools/check_site_examples.py --self-test
+	@PYTHONPATH=python $(PYTHON) tools/check_site_examples.py
 
 format:
 	uncrustify -c $(SCIFORGE_LINT)/uncrustify.cfg --replace --no-backup $(FORMAT_FILES)

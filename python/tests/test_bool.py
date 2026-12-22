@@ -59,10 +59,7 @@ class Comparisons(unittest.TestCase):
         for compare, other in itertools.product(COMPARISONS, (1.0, 2, -0.0, np.nan, [1.0, 2.0, 3.0], x[0])):
             with self.subTest(op=compare.__name__, other=other):
                 self.check(compare(t, other), np.asarray(compare(x, other)))
-                if isinstance(other, np.ndarray):  # NumPy's operator answers first, reading the Tensor, as for + and *
-                    self.assertTrue(np.array_equal(compare(other, t), compare(other, x)))
-                else:
-                    self.check(compare(other, t), np.asarray(compare(other, x)))
+                self.check(compare(other, t), np.asarray(compare(other, x)))  # a NumPy array's through its ufunc
 
     def test_single_precision_compares_in_its_own_precision(self):
         x = self.values((5,), np.float32)

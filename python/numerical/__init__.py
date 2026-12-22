@@ -19,6 +19,7 @@ A :class:`Tensor` interoperates zero-copy with the scientific Python stack:
     np.asarray(a)            # via __array_interface__ (read-only view)
     np.from_dlpack(a)        # via __dlpack__ (read-only view)
     numerical.asarray(np.eye(3))  # the other direction (a contiguous-array copy)
+    np.sort(a), np.ones(2) + a    # NumPy's functions and operators call NumericAL's (NEP 13, 18): Tensors
 
 PyTorch / JAX / CuPy consume the same ``__dlpack__`` (``torch.from_dlpack(a)``). Its capsule marks the shared
 elements read-only, which only DLPack 1.0 can say: a consumer that asks for an earlier version gets a copy.
@@ -10937,6 +10938,161 @@ def _array_namespace(self, /, *, api_version=None):
 
 
 Tensor.__array_namespace__ = _array_namespace
+
+# NumPy's ufuncs on a Tensor (NEP 13): np.exp(t), np.add(a, t), and through them a + t, a == t and a @ t with a NumPy
+# array a, call NumericAL's function of the ufunc's name and answer a Tensor, as t + a does. A call NumericAL does not
+# take is NumPy's (out=, where=, casting=, a NumPy dtype a Tensor does not hold, a ufunc it does not have, a dtype its
+# function refuses with a TypeError, as a bool's arithmetic), on read-only views of the Tensors: NumPy writes into an
+# ndarray given as out= (a += t) and refuses a Tensor there, and an answer of a dtype a Tensor holds is a Tensor.
+_UFUNC_REDUCE = {"add": sum, "multiply": prod, "maximum": max, "minimum": min, "logical_or": any, "logical_and": all}
+_UFUNC_ACCUMULATE = {"add": cumsum, "multiply": cumprod}
+_UFUNC_DEFAULTS = (("out", None), ("where", True), ("casting", "same_kind"), ("order", "K"), ("dtype", None),
+                   ("subok", True), ("signature", None))
+
+
+_UFUNC_NUMPY_DTYPES = []  # NumPy's dtypes of the names in _DTYPES, made once NumPy calls
+
+
+def _ufunc_operands(np, inputs, outs):
+    """Whether NumericAL reads every one of `inputs` as NumPy does (a Tensor, a Python number, a NumPy array, not a
+    subclass, or a NumPy scalar of a dtype a Tensor holds); None where one of `inputs` or `outs` is another array
+    type of its own ``__array_ufunc__``, whose turn it is (NEP 13)."""
+    if not _UFUNC_NUMPY_DTYPES:
+        _UFUNC_NUMPY_DTYPES.append(frozenset(np.dtype(name) for name in _DTYPES))
+    dtypes = _UFUNC_NUMPY_DTYPES[0]
+    plain = True
+    for x in inputs + outs:
+        kind = type(x)
+        if kind is Tensor or kind in _NATIVE_NUMBERS:
+            continue
+        if kind is np.ndarray or isinstance(x, np.generic):
+            plain = plain and x.dtype in dtypes
+            continue
+        plain = False
+        hook = getattr(kind, "__array_ufunc__", None)
+        if hook is not None and hook is not np.ndarray.__array_ufunc__ and hook is not _array_ufunc:
+            return None
+    return plain
+
+
+def _ufunc_defaults(kwargs, taken=()):
+    """Whether every keyword of a ufunc call but those `taken` holds NumPy's default."""
+    for key, value in kwargs.items():
+        if key in taken:
+            continue
+        default = next((default for name, default in _UFUNC_DEFAULTS if name == key), ...)
+        if default is ... or not (value is default or (type(value) is str and value == default)):
+            return False
+    return True
+
+
+def _from_numpy(np, result):
+    """NumPy's answer as NumericAL answers: an array of a dtype a Tensor holds as a Tensor, a tuple or a list of them
+    item by item (a named tuple keeps its type), anything else (a NumPy scalar, an array of another dtype) as it is."""
+    if isinstance(result, tuple):
+        items = [_from_numpy(np, item) for item in result]
+        return type(result)(*items) if hasattr(result, "_fields") else tuple(items)
+    if type(result) is list:
+        return [_from_numpy(np, item) for item in result]
+    if type(result) is np.ndarray and result.dtype.name in _DTYPES:
+        return asarray(result)
+    return result
+
+
+def _array_ufunc(self, ufunc, method, *inputs, **kwargs):
+    """NumPy's ufunc `ufunc` (its `method`: ``"__call__"``, ``"reduce"``, ``"accumulate"``…) of `inputs`, one of them
+    a Tensor: NumericAL's function of its name where it reads the operands and keywords as NumPy, else NumPy's (see
+    above). NotImplemented beside another array type of its own ``__array_ufunc__``, as NEP 13 asks."""
+    np = _sys.modules["numpy"]
+    plain = _ufunc_operands(np, inputs, kwargs.get("out", ()))
+    if plain is None:
+        return NotImplemented
+    if method == "__call__":
+        function = globals().get(ufunc.__name__)
+        if plain and function is not None and (not kwargs or _ufunc_defaults(kwargs)):
+            try:
+                return function(*inputs)
+            except TypeError:  # a dtype NumericAL does not compute on (a bool's arithmetic, a complex rint): NumPy's
+                pass
+    elif plain and method in ("reduce", "accumulate") and len(inputs) == 1:
+        function = (_UFUNC_REDUCE if method == "reduce" else _UFUNC_ACCUMULATE).get(ufunc.__name__)
+        taken = ("axis", "dtype", "keepdims") if method == "reduce" else ("axis", "dtype")
+        dtype = kwargs.get("dtype")
+        if function is not None and _ufunc_defaults(kwargs, taken) and (dtype is None or function in (sum, prod)
+                                                                         or method == "accumulate"):
+            options = {"axis": kwargs.get("axis", 0)}
+            if dtype is not None:
+                options["dtype"] = dtype
+            if method == "reduce":
+                options["keepdims"] = kwargs.get("keepdims", False)
+            try:
+                return function(inputs[0], **options)
+            except TypeError:
+                pass
+    if method == "at" and isinstance(inputs[0], Tensor):  # NumPy's at writes into a read-only array (2.4, 2.6)
+        raise ValueError(f"{ufunc.__name__}.at: a Tensor is never written into (its array is read-only)")
+    viewed = tuple(np.asarray(x) if isinstance(x, Tensor) else x for x in inputs)
+    for key in ("out", "where"):
+        if isinstance(kwargs.get(key), tuple):
+            kwargs[key] = tuple(np.asarray(x) if isinstance(x, Tensor) else x for x in kwargs[key])
+        elif isinstance(kwargs.get(key), Tensor):
+            kwargs[key] = np.asarray(kwargs[key])
+    result = getattr(ufunc, method)(*viewed, **kwargs)
+    return result if method == "at" or kwargs.get("out") is not None else _from_numpy(np, result)
+
+
+Tensor.__array_ufunc__ = _array_ufunc
+
+# NumPy's other functions on a Tensor (NEP 18): np.sort(t), np.concatenate([t, a]), np.linalg.solve(t, b),
+# np.fft.fft(t), np.zeros(3, like=t) call NumericAL's function of the same name and module (the root, linalg, fft).
+# One NumericAL has not, or that refuses its arguments with a TypeError (a keyword it does not take, a dtype it does
+# not compute on), is NumPy's own implementation, reading the Tensors as arrays, its arrays of a dtype a Tensor holds
+# answered as Tensors. np.asarray(t) and np.array(t) do not dispatch: they stay NumPy arrays, and so do the functions by
+# which libraries make an array of what they are given (SciPy's sparse products by np.ravel, its least_squares by
+# np.atleast_1d), then read its numpy.dtype or write into its copy.
+_FUNCTION_MODULES = {"numpy": __name__, "numpy.linalg": __name__ + ".linalg", "numpy.fft": __name__ + ".fft"}
+# NumPy's functions that answer a dtype, where NumericAL's answers its name: NumPy's caller reads a numpy.dtype
+# (its .kind, its comparison with a scalar type).
+_DTYPE_ANSWERS = frozenset({"result_type"})
+_ARRAY_ANSWERS = frozenset({"atleast_1d", "atleast_2d", "atleast_3d", "ravel"})
+
+
+def _array_function(self, func, types, args, kwargs):
+    """NumPy's function `func` of `args` and `kwargs`, one of them a Tensor (see above); NotImplemented beside another
+    array type of its own ``__array_function__``, as NEP 18 asks."""
+    np = _sys.modules["numpy"]
+    for kind in types:
+        if kind is not Tensor and not issubclass(kind, np.ndarray):
+            return NotImplemented
+    if func.__module__ == "numpy" and func.__name__ in _ARRAY_ANSWERS:
+        return func._implementation(*_numpy_views(np, args), **{key: _numpy_views(np, value) for key, value in kwargs.items()})
+    module = _sys.modules.get(_FUNCTION_MODULES.get(func.__module__, ""))
+    function = getattr(module, func.__name__, None) if module is not None else None
+    if function is not None and not func.__name__.startswith("_"):
+        try:
+            answer = function(*args, **kwargs)
+        except TypeError:  # an argument NumericAL does not take: NumPy's
+            pass
+        else:
+            return np.dtype(answer) if func.__name__ in _DTYPE_ANSWERS else answer
+    result = func._implementation(*_numpy_views(np, args), **{key: _numpy_views(np, value)
+                                                              for key, value in kwargs.items()})
+    if _builtins.any(result is given for given in (*args, *kwargs.values())):
+        return result  # the caller's array NumPy wrote into (`out`, by name or by place), as NumPy's
+    return _from_numpy(np, result)
+
+
+def _numpy_views(np, value):
+    """`value` with each Tensor in it, at any depth of lists and tuples, as its NumPy array (a read-only view), for
+    NumPy's own implementation: it would call the Tensor's methods of a function's name (np.sum's t.sum) again."""
+    if isinstance(value, Tensor):
+        return np.asarray(value)
+    if type(value) in (list, tuple):
+        return type(value)(_numpy_views(np, item) for item in value)
+    return value
+
+
+Tensor.__array_function__ = _array_function
 
 
 def _known_dtype(dtype):

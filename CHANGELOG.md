@@ -8,6 +8,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Breaking
+
+- **NumPy's functions and ufuncs given a `Tensor` call NumericAL's of the same name** (NEP 13 and NEP 18), and so do a NumPy array's
+  operators beside a `Tensor`: `np.sort(t)`, `np.exp(t)`, `np.ones(2) + t` answer a `Tensor` with NumericAL's bits, where they
+  answered a NumPy array with NumPy's. A call NumericAL does not take stays NumPy's, its answer a `Tensor` where a `Tensor` holds its
+  dtype. `np.asarray(t)` and `np.array(t)` stay NumPy arrays: call one of them first to keep NumPy's answer; so do
+  `np.ravel(t)` and `np.atleast_1d(t)` (`2d`, `3d`), by which SciPy reads what it is given. A `Tensor` is never
+  written into: `out=t` and `np.add.at(t, ...)` raise `ValueError`.
+
 ## 2026.12.15 — 2026-12-22
 
 ### Fixed

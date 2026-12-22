@@ -170,3 +170,29 @@ CuPy array moved to the host), read from its capsule along its strides: a Tensor
 A tensor is never written: there is no assignment by index (`t[i] = x` raises `TypeError`), so a view never writes
 through to its base, where a NumPy view does. A NumPy array passed in is copied, so writing to it later never reaches a
 tensor. PETSc (petsc4py) has no such exchange protocol; bridging it takes an explicit copy into a PETSc object.
+
+## NumPy's functions on a Tensor
+
+NumPy's functions and ufuncs given a `Tensor` call NumericAL's function of the same name (NEP 13 and NEP 18), and so
+do a NumPy array's operators beside a `Tensor`: the answer is a `Tensor`, with NumericAL's bits.
+
+```pycon
+>>> import numpy as np
+>>> t = numerical.asarray([[3.0, 1.0], [2.0, 4.0]])
+>>> np.sort(t)
+numerical.Tensor([[1.0, 3.0],
+                  [2.0, 4.0]], dtype=float64)
+>>> np.ones(2) + t
+numerical.Tensor([[4.0, 2.0],
+                  [3.0, 5.0]], dtype=float64)
+```
+
+A call NumericAL does not take is NumPy's: a function it has not (`np.lib.stride_tricks.sliding_window_view`), a
+keyword it does not take (`where=`, `out=` a NumPy array, which NumPy writes into: `a += t`), a NumPy dtype a
+`Tensor` does not hold (float16, int8), an argument its function refuses with a `TypeError` (a bool's arithmetic).
+NumPy then reads the tensors as arrays, and its answer is a `Tensor` where its dtype is one a `Tensor` holds. A
+`Tensor` is never written into: `out=t` and `np.add.at(t, ...)` raise `ValueError`. `np.asarray(t)` and `np.array(t)`
+stay NumPy arrays, and so do `np.ravel(t)` and `np.atleast_1d(t)` (`2d`, `3d`), by which other libraries make an array of
+what they are given. `np.roots(t)` and `np.poly(t)` fail: NumPy does not hand them to NumericAL (their dispatchers name
+the elements of their argument, not the argument: numpy/numpy#33276), and its own code then meets a `Tensor` where it
+reads an array; call `numerical.roots(t)` and `numerical.poly(t)`, or `np.roots(np.asarray(t))`.
