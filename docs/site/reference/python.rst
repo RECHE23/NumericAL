@@ -694,6 +694,18 @@ numerical.sparse.linalg
 .. autoclass:: numerical.sparse.linalg.LinearOperator
    :members: matvec, rmatvec, matmat, rmatmat, dot, rdot, adjoint, transpose, H, T
 .. autofunction:: numerical.sparse.linalg.aslinearoperator
+.. autofunction:: numerical.sparse.linalg.splu
+.. autofunction:: numerical.sparse.linalg.factorized
+.. autofunction:: numerical.sparse.linalg.spsolve
+.. autofunction:: numerical.sparse.linalg.spsolve_triangular
+.. autofunction:: numerical.sparse.linalg.inv
+.. autofunction:: numerical.sparse.linalg.matrix_power
+.. autofunction:: numerical.sparse.linalg.norm
+.. autofunction:: numerical.sparse.linalg.spbandwidth
+.. autofunction:: numerical.sparse.linalg.is_sptriangular
+.. autoclass:: numerical.sparse.linalg.SuperLU
+   :members: L, U, solve
+.. autoexception:: numerical.sparse.linalg.MatrixRankWarning
 .. autofunction:: numerical.sparse.linalg.cg
 .. autofunction:: numerical.sparse.linalg.bicg
 .. autofunction:: numerical.sparse.linalg.bicgstab

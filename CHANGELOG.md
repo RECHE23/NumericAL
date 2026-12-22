@@ -28,6 +28,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **Sparse linear systems: `numerical.sparse.linalg`'s `splu`, `spsolve`, `factorized`, `spsolve_triangular`, `inv`, `matrix_power`,
+  `norm`, `spbandwidth` and `is_sptriangular`**, as `scipy.sparse.linalg`'s. The factorisation is Gilbert and Peierls's by blocks of
+  columns of one pattern, with partial pivoting, the columns first in an order of minimum degree: its factors and permutations are
+  not SuperLU's, the solutions agree to rounding. One M1 Pro: 0.65 to 0.9 of SuperLU's elements on grids and random matrices, in about
+  twice its time (a 300 × 300 grid: 521 ms against 261). `spilu`, and the 2-norm, which needs singular values, are not there.
+- **In C++, `numerical::sparse_lu_decomposition`** (`sparse_lu.hpp`), of a `csr_matrix`: `solve` for a vector or a matrix.
 - **`numerical.sparse`: `scipy.sparse`'s `csr_array`, `csc_array` and `coo_array`**, of one or two axes: conversions, sums, products
   (with vectors, matrices and one another, shared among the threads by rows, the same bits on any number of them), comparisons,
   reductions, indexing by integers, slices, arrays and masks, and the functions that build them (`eye_array`, `diags_array`,

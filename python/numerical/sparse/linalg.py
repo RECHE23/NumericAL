@@ -8,11 +8,17 @@ The solvers of ``A x = b`` take such an operator or a matrix, in SciPy's steps: 
 symmetric (Hermitian) matrix, positive definite for the first; :func:`gmres`, :func:`lgmres`, :func:`gcrotmk`,
 :func:`bicg`, :func:`bicgstab`, :func:`cgs`, :func:`qmr` and :func:`tfqmr` for any square one; :func:`lsqr` and
 :func:`lsmr` solve least-squares problems.
+
+:func:`splu` factorises a sparse matrix, :func:`spsolve` solves a system with one, :func:`spsolve_triangular` a triangular one;
+:func:`norm`, :func:`inv`, :func:`matrix_power`, :func:`spbandwidth` and :func:`is_sptriangular` are of sparse arrays too.
 """
 
 from numerical._krylov import bicg, bicgstab, cg, cgs, gcrotmk, gmres, lgmres, lsmr, lsqr, minres, qmr, tfqmr
 from numerical._linear_operator import LinearOperator, aslinearoperator
+from numerical._sparse_solve import (MatrixRankWarning, SuperLU, factorized, inv, is_sptriangular, matrix_power, norm, spbandwidth, splu,
+                                     spsolve, spsolve_triangular)
 
 
-__all__ = ["LinearOperator", "aslinearoperator", "bicg", "bicgstab", "cg", "cgs", "gcrotmk", "gmres", "lgmres", "lsmr",
-           "lsqr", "minres", "qmr", "tfqmr"]
+__all__ = ["LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator", "bicg", "bicgstab", "cg", "cgs", "factorized", "gcrotmk",
+           "gmres", "inv", "is_sptriangular", "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "splu",
+           "spsolve", "spsolve_triangular", "tfqmr"]

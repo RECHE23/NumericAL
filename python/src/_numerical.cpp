@@ -176,6 +176,12 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&eigvals>("_eigvals", "_eigvals(a) -> w\nThe eigenvalues alone of a general square matrix (or stack), as numpy.linalg.eigvals: complex.");
     m.def<&eig_left>("_eig_left", "_eig_left(a) -> (w, vl, vr)\nThe eigenvalues and the left and right eigenvectors of a square matrix, as scipy.linalg.eig(a, left=True): complex.");
     m.def<&geneig>("_geneig", "_geneig(a, b, left, right) -> (alpha, beta, vl, vr)\nThe generalized eigenvalues (alpha, beta) of a pencil by the complex QZ and its left and right eigenvectors as asked (unit 2-norm; 0 x 0 otherwise), as scipy.linalg.eig(a, b).");
+    m.raw("_splu", module_splu, METH_VARARGS,
+          "_splu(natural, threshold, offsets, rows, values) -> (L, U, perm_r, perm_c)\nThe LU factorisation of a matrix by compressed columns, L and U so too.");
+    m.raw("_splu_solve", module_splu_solve, METH_VARARGS,
+          "_splu_solve(system, L's three, U's three, perm_r, perm_c, b) -> Tensor\nThe solution by _splu's factors: system 0 A x = b, 1 A.T, 2 A.H.");
+    m.raw("_solve_sparse_triangular", module_solve_sparse_triangular, METH_VARARGS,
+          "_solve_sparse_triangular(lower, across, unit, offsets, columns, values, b) -> Tensor\nA triangular system by rows, or by columns (across).");
     m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,
           "_csr_from_coo(rows, cols, row, column, values) -> (offsets, columns, values)\nThe matrix of these triplets by compressed rows, canonical.");
     m.raw("_csr_from_arrays", module_csr_from_arrays, METH_VARARGS,

@@ -78,6 +78,31 @@ namespace {
         }
     }
 
+    // by_values of a float or complex tensor, an int64 one refused.
+    template <typename F>
+    PyObject* by_inexact(PyObject* values, const F& f)
+    {
+        return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) -> PyObject* {
+            if constexpr (std::is_same_v<T, std::int64_t>) {
+                throw dtype_not_taken("sparse: a float or complex matrix");
+            }
+            else {
+                return f(t);
+            }
+        });
+    }
+
+    // The columns of a right-hand side of `rows` rows, 1 for a vector.
+    template <typename T>
+    std::size_t columns_beside(const numerical::tensor<T>& b, std::size_t rows)
+    {
+        const std::vector<std::size_t>& shape {b.shape()};
+        if (shape.empty() || shape.size() > 2 || shape[0] != rows) {
+            throw numerical::dimension_error("sparse: the right-hand side does not fit the matrix");
+        }
+        return shape.size() == 1 ? 1 : shape[1];
+    }
+
     // The other operand's tensor, of the first one's element type.
     template <typename T>
     const numerical::tensor<T>& of_dtype(PyObject* obj)
@@ -101,6 +126,88 @@ namespace {
         return f();
     }
 } // namespace
+
+PyObject* module_splu(PyObject* /*self*/, PyObject* args)
+{
+    int       natural {0};
+    double    threshold {1.0};
+    PyObject* offsets {nullptr};
+    PyObject* rows {nullptr};
+    PyObject* values {nullptr};
+    if (PyArg_ParseTuple(args, "pdOOO", &natural, &threshold, &offsets, &rows, &values) == 0) {
+        return nullptr;
+    }
+    return by_inexact(values, [&]<typename T>(const numerical::tensor<T>& t) -> PyObject* {
+        const std::span<const std::int64_t>  starts {integers(offsets)};
+        const std::span<const std::int64_t>  places {integers(rows)};
+        const auto                           a {view_of(static_cast<Py_ssize_t>(starts.size()) - 1, offsets, rows, t)};
+        numerical::detail::sparse_factors<T> found {computed(t.size(), [&] {
+            std::vector<std::size_t> order(a.rows);
+            std::iota(order.begin(), order.end(), std::size_t {0});
+            if (natural == 0) {
+                order = numerical::detail::column_ordering {starts, places}.order();
+            }
+            return numerical::detail::sparse_elimination<T> {a, threshold}.factors(order);
+        })};
+        PyObject* const lower {wrap_arrays(std::move(found.lower))};
+        PyObject* const upper {wrap_arrays(std::move(found.upper))};
+        PyObject* const row_places {wrap_vector(std::move(found.row_places))};
+        PyObject* const column_places {wrap_vector(std::move(found.column_places))};
+        const bool      whole {lower != nullptr && upper != nullptr && row_places != nullptr && column_places != nullptr};
+        PyObject* const all {whole ? PyTuple_Pack(4, lower, upper, row_places, column_places) : nullptr};
+        for (PyObject* const part : {lower, upper, row_places, column_places}) {
+            Py_XDECREF(part);
+        }
+        return all;
+    });
+}
+
+PyObject* module_splu_solve(PyObject* /*self*/, PyObject* args)
+{
+    int                      system {0};
+    std::array<PyObject*, 9> given {};
+    if (PyArg_ParseTuple(args, "iOOOOOOOOO", &system, given.data(), &given[1], &given[2], &given[3], &given[4], &given[5], &given[6], &given[7], &given[8]) == 0) {
+        return nullptr;
+    }
+    return by_inexact(given[2], [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto                          n {static_cast<Py_ssize_t>(integers(given[6]).size())};
+        const auto                          l {view_of(n, given[0], given[1], t)};
+        const auto                          u {view_of(n, given[3], given[4], of_dtype<T>(given[5]))};
+        const std::span<const std::int64_t> row_places {integers(given[6])};
+        const std::span<const std::int64_t> column_places {integers(given[7])};
+        const numerical::tensor<T>&         b {of_dtype<T>(given[8])};
+        const std::size_t                   width {columns_beside(b, l.rows)};
+        const T* const                      from {b.data().data()};
+        numerical::buffer<T>                x {computed(t.size() * width, [&] {
+            return numerical::detail::solve_factored(l, u, row_places, column_places, static_cast<numerical::detail::sparse_system>(system), from, width);
+        })};
+        return wrap(any_tensor {numerical::tensor<T> {b.shape(), std::move(x)}});
+    });
+}
+
+PyObject* module_solve_sparse_triangular(PyObject* /*self*/, PyObject* args)
+{
+    int       lower {0};
+    int       across {0};
+    int       unit {0};
+    PyObject* offsets {nullptr};
+    PyObject* columns {nullptr};
+    PyObject* values {nullptr};
+    PyObject* other {nullptr};
+    if (PyArg_ParseTuple(args, "pppOOOO", &lower, &across, &unit, &offsets, &columns, &values, &other) == 0) {
+        return nullptr;
+    }
+    return by_inexact(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto                  a {view_of(static_cast<Py_ssize_t>(integers(offsets).size()) - 1, offsets, columns, t)};
+        const numerical::tensor<T>& b {of_dtype<T>(other)};
+        const std::size_t           width {columns_beside(b, a.rows)};
+        numerical::buffer<T>        x {b.data()};
+        computed(t.size() * width, [&] {
+            numerical::detail::solve_triangular(a, {.lower = lower != 0, .across = across != 0, .unit = unit != 0, .conjugate = false}, x.data(), width);
+        });
+        return wrap(any_tensor {numerical::tensor<T> {b.shape(), std::move(x)}});
+    });
+}
 
 PyObject* module_csr_from_coo(PyObject* /*self*/, PyObject* args)
 {

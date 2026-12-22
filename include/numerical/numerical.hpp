@@ -28,6 +28,7 @@
 #include "memory.hpp"
 #include "quadrature.hpp"
 #include "sparse.hpp"
+#include "sparse_lu.hpp"
 #include "tensor.hpp"
 #include "tensor_ops.hpp"
 #include "vector.hpp"

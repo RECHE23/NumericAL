@@ -12,6 +12,18 @@ from numerical._krylov import qmr as qmr
 from numerical._krylov import tfqmr as tfqmr
 from numerical._linear_operator import LinearOperator as LinearOperator
 from numerical._linear_operator import aslinearoperator as aslinearoperator
+from numerical._sparse_solve import MatrixRankWarning as MatrixRankWarning
+from numerical._sparse_solve import SuperLU as SuperLU
+from numerical._sparse_solve import factorized as factorized
+from numerical._sparse_solve import inv as inv
+from numerical._sparse_solve import is_sptriangular as is_sptriangular
+from numerical._sparse_solve import matrix_power as matrix_power
+from numerical._sparse_solve import norm as norm
+from numerical._sparse_solve import spbandwidth as spbandwidth
+from numerical._sparse_solve import splu as splu
+from numerical._sparse_solve import spsolve as spsolve
+from numerical._sparse_solve import spsolve_triangular as spsolve_triangular
 
-__all__ = ["LinearOperator", "aslinearoperator", "bicg", "bicgstab", "cg", "cgs", "gcrotmk", "gmres", "lgmres", "lsmr",
-           "lsqr", "minres", "qmr", "tfqmr"]
+__all__ = ["LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator", "bicg", "bicgstab", "cg", "cgs", "factorized", "gcrotmk",
+           "gmres", "inv", "is_sptriangular", "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "splu",
+           "spsolve", "spsolve_triangular", "tfqmr"]
