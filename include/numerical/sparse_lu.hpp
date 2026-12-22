@@ -686,7 +686,7 @@ namespace numerical {
       [[nodiscard]] std::size_t allowed(std::size_t count) const
       {
         const double most {rules_.fill * static_cast<double>(count)};
-        return most < 0x1p62 ? static_cast<std::size_t>(most) : std::size_t {1} << 62U;
+        return most < static_cast<double>(unlimited) ? static_cast<std::size_t>(most) : unlimited;
       }
 
       //! \brief Adds \p value at \p row of the column of step \p k, a row met for the first time put with those to eliminate or those below.
