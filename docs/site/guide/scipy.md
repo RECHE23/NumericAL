@@ -88,6 +88,11 @@ soonest near a `sigma`, by one factorisation:
 1.0
 ```
 
+## How they are held
+
+`make fuzz-modules`, and `fuzz-long.yml` every week, draws matrices, systems, integrands and data that break weak code, and holds each
+answer to what defines it: the dense matrix to the bit, a residual, a dense eigenvalue, an exact derivative; SciPy's where nothing does.
+
 ## Where the answers differ
 
 `quad`, the rules over samples and the interpolants give SciPy's bits where its build computes as this one; the iterative
@@ -95,6 +100,8 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 
 - **`splu`, `spilu`**: the factors and permutations are this library's, not SuperLU's; the solutions agree to rounding, and `spilu` leaves
   out other elements.
+- **`eigsh`** looks again from a drawn vector once it has its eigenvalues, so that no copy of a repeated one is missed; the vectors `svds`
+  gives for a singular value of zero are of the null space, where SciPy 1.18's may be a rounding's.
 - **`eigsh`, `eigs`, `svds`**: the first vector is drawn the same at each call where `rng` is not given; the eigenvalues always come in
   one order, a complex matrix's too. The signs, or phases, of the vectors are not SciPy's.
 - **`expm_multiply` over an interval** is accurate for any `start` and `stop`, where SciPy 1.18's answers are wrong for a `start` far from

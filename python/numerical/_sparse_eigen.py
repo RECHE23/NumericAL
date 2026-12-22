@@ -8,7 +8,7 @@ import random as _random
 import warnings as _warnings
 
 import numerical as _nl
-from numerical._krylov import gmres
+from numerical._krylov import gmres, lsmr
 from numerical._linear_operator import LinearOperator, _dtype_name, aslinearoperator
 from numerical._sparse import _foreign, _is_complex, _of_dtype, csc_array, eye_array, sparray
 from numerical._sparse_solve import splu
@@ -69,7 +69,11 @@ class _Lanczos:
         self._basis, self._weighed = [], []  # the vectors, and the inner product's matrix times each
         self._projected = []  # the matrix in the basis, real and symmetric: the rows of its lower triangle
         self._couplings = []  # the next row's elements before the diagonal
+        self._found_before = set()  # the places in the basis of the eigenvectors found before the last restart
         self.converged = 0
+        self._products = 0
+        self._near = 0  # the solutions in a row whose estimates were all within the matrix's rounding
+        self.surveyed = True  # whether the first eigenvalue not asked is told apart, and none before it is still to come
         self.values, self._coordinates = [], None
 
     def _inner(self, x, weighed):
@@ -81,14 +85,14 @@ class _Lanczos:
     def _cleared(self, x, weighed):
         """`x` less its components along the basis, taken twice, with their sum; and its norm. The weighed vector is made again
         after each pass: brought up to date with `x`, its rounding would grow from one step to the next."""
-        found = [0.0] * len(self._basis)
+        rows = _nl.stack(self._basis)
+        duals = _nl.conj(rows if self._weigh is None else _nl.stack(self._weighed))
+        found = _nl.zeros(len(self._basis), dtype=x.dtype)
         for _ in range(2):
-            for place, (v, w) in enumerate(zip(self._basis, self._weighed)):
-                c = self._inner(w, x)
-                found[place] += c
-                x = x - c * v
-            x, weighed = self._pair(x)
-        return x, weighed, found, _math.sqrt(max(self._inner(x, weighed).real, 0.0))
+            c = duals @ x
+            found = found + c
+            x, weighed = self._pair(x - c @ rows)
+        return x, weighed, found.tolist(), _math.sqrt(max(self._inner(x, weighed).real, 0.0))
 
     def _add(self, x, weighed, size):
         self._basis.append(1.0 / size * x)
@@ -118,6 +122,7 @@ class _Lanczos:
         coupling = 0.0
         for step in range(len(rows), self._ncv):
             x, weighed = self._pair(self._apply(self._basis[step]))
+            self._products += 1
             whole = _math.sqrt(max(self._inner(x, weighed).real, 0.0))
             x, weighed, components, size = self._cleared(x, weighed)
             rows.append([*self._couplings, components[step].real])  # the couplings to the steps before, real as the diagonal is
@@ -133,17 +138,51 @@ class _Lanczos:
     def solve(self, coupling):
         """The eigenvalues in the basis, and how many of those asked have converged."""
         size = len(self._projected)
-        whole = [row + [0.0] * (size - len(row)) for row in self._projected]
-        values, vectors = _nl.linalg.eigh(_nl.asarray(whole))  # of the lower triangle
-        self.values = values.tolist()
-        self._coordinates = vectors
-        last = [abs(coupling * c) for c in vectors[-1].tolist()]
+        whole = _nl.asarray([row + [0.0] * (size - len(row)) for row in self._projected])
+        # An eigenvector found is kept apart: among equal eigenvalues it would be mixed again with those not found yet.
+        apart = [i for i in range(size) if i in self._found_before]
+        rest = [i for i in range(size) if i not in self._found_before]
+        values, vectors = _nl.linalg.eigh(whole[_nl.asarray(rest)][:, _nl.asarray(rest)])  # of the lower triangle
+        joined = [*(self._projected[i][i] for i in apart), *values.tolist()]
+        if apart:
+            columns = _nl.concat([_nl.eye(size)[:, _nl.asarray(apart)], _nl.eye(size)[:, _nl.asarray(rest)] @ vectors], axis=1)
+            order = sorted(range(size), key=joined.__getitem__)
+            joined, vectors = [joined[p] for p in order], columns[:, _nl.asarray(order)]
+        rounding = self._eps * max(map(abs, joined))  # the residuals' own: no estimate falls surely below it
+        self.values, self._coordinates = self._parted(joined, vectors, 100 * rounding)
+        last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
         floor = self._eps ** (2 / 3)
-        rounding = self._eps * max(map(abs, self.values))  # the residuals' own: no estimate falls surely below it
         wanted = _chosen(self.values, self._k, self._which)
         self.found = [p for p in wanted if last[p] <= max(rounding, self._tol * max(floor, abs(self.values[p])))]
+        self._near = self._near + 1 if all(last[p] <= 100 * rounding for p in wanted) else 0
+        if self._near > 5:  # they fall no further
+            self.found = wanted
         self.converged = len(self.found)
+        beyond = _chosen(self.values, self._k + 1, self._which)[self._k:]
+        self.surveyed = all(last[p] <= max(1e-3 * min(abs(self.values[p] - self.values[q]) for q in (wanted[0], wanted[-1])), 1e6 * rounding) for p in beyond)
         return self.converged
+
+    @staticmethod
+    def _parted(values, vectors, spread):
+        """The eigenvectors, those of eigenvalues equal within `spread` turned among themselves so that one alone holds what all of them have
+        of the last vector, the last of them: the others are found, whatever copies of that eigenvalue are still to come."""
+        values, turned, first = list(values), [], 0
+        while first < len(values):
+            end = first + 1
+            while end < len(values) and values[end] - values[first] <= spread:
+                end += 1
+            part = vectors[:, first:end]
+            tail = part[-1].tolist()
+            size = _math.hypot(*tail)
+            if end - first > 1 and size > 0:
+                tail = [c / size for c in tail]
+                tail[-1] += _math.copysign(1.0, tail[-1])
+                mirror = _nl.asarray(tail, dtype=part.dtype)
+                part = part - (part @ mirror)[:, None] * (2.0 / float(_nl.vdot(mirror, mirror)) * mirror)
+                values[first:end] = [sum(values[first:end]) / (end - first)] * (end - first)
+            turned.append(part)
+            first = end
+        return values, _nl.concat(turned, axis=1)
 
     def _combined(self, places):
         """The combinations of the basis by the eigenvectors at `places`, a row for each, and the same of the weighed one."""
@@ -155,14 +194,32 @@ class _Lanczos:
     def restart(self, coupling):
         """Keep the wanted eigenvectors, and some more as they converge, with the last vector after them."""
         size = len(self._projected)
-        kept = min(self._k + max(min(self.converged, (size - self._k) // 2), 1), size - 1)
+        kept = min(self._k + max((size - self._k) // 4, min(self.converged, (size - self._k) // 2), 1), size - 1)
         places = _chosen(self.values, kept, self._which)
         vectors, weighed = self._combined(places)
         tail = self._coordinates[-1].tolist()
         self._basis = [vectors[i] for i in range(kept)] + [self._basis[size]]
         self._weighed = [weighed[i] for i in range(kept)] + [self._weighed[size]]
         self._projected = [[0.0] * i + [self.values[p]] for i, p in enumerate(places)]
-        self._couplings = [coupling * tail[p] for p in places]
+        self._found_before = {i for i, p in enumerate(places) if p in self.found}
+        self._couplings = [0.0 if i in self._found_before else coupling * tail[p] for i, p in enumerate(places)]
+
+    @staticmethod
+    def measure(value):
+        """What two answers are compared by: of eigenvalues wanted as much, any will do."""
+        return value
+
+    def rounds(self):
+        """The restarts of ARPACK's that take as many products, what `maxiter` counts: these keep more vectors, and take fewer each."""
+        return (self._products - self._k) // (self._ncv - self._k)
+
+    def renew(self, fresh):
+        """Keep the eigenvectors found, and go on from a drawn vector orthogonal to them."""
+        vectors, weighed = self._combined(self.found)
+        self._basis, self._weighed = ([rows[i] for i in range(len(self.found))] for rows in (vectors, weighed))
+        self._projected = [[0.0] * i + [self.values[p]] for i, p in enumerate(self.found)]
+        self._couplings, self._found_before = [0.0] * len(self.found), set(range(len(self.found)))
+        self._add(*self._another(fresh))
 
     def eigenvectors(self, places):
         """The eigenvectors at `places`, a column for each."""
@@ -260,8 +317,8 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
         which: ``'LM'`` the greatest magnitudes, ``'SM'`` the least, ``'LA'`` the greatest values, ``'SA'`` the least, ``'BE'`` from both
             ends (real matrices).
         v0: The first vector; by default the same drawn one at each call.
-        ncv: The vectors kept, more than `k`; ``max(2 k + 1, 20)`` by default.
-        maxiter: The most restarts, ten times the order by default.
+        ncv: The vectors kept, more than `k`; ``max(2 k + 1, 20)`` by default, ``max(4 k + 2, 50)`` for ``'SM'``.
+        maxiter: The most restarts, each of ``ncv - k`` products as SciPy's, ten times the order by default.
         tol: The relative accuracy, 0 for the machine's.
         return_eigenvectors: Whether to give the eigenvectors too.
         Minv: The operator ``M⁻¹``, in place of a factorisation of `M`, without `sigma`.
@@ -322,13 +379,13 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     maxiter = 10 * n if maxiter is None else maxiter
     if maxiter <= 0:
         raise ValueError(f"maxiter must be positive, maxiter={maxiter}")
-    ncv = min(max(2 * k + 1, 20) if ncv is None else _operator.index(ncv), n)
+    ncv = min(_kept(k, which) if ncv is None else _operator.index(ncv), n)
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
     fresh = _Start(rng, n, dtype)
     process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol)
     process.start(_first(v0, n, dtype, fresh))
-    restarts = _iterated(process, fresh, n, k, maxiter)
+    restarts = _iterated(process, fresh, n, k, maxiter, which)
     values = [back(process.values[p]) for p in process.found]
     order = sorted(range(len(values)), key=values.__getitem__)
     places = [process.found[p] for p in order]
@@ -361,15 +418,16 @@ class _Arnoldi(_Lanczos):
 
     def __init__(self, apply, dtype, k, ncv, which, tol):
         super().__init__(apply, None, dtype, k, ncv, which, tol)
-        self._wanted = _wants(which, not _is_complex(dtype))
+        self.real = not _is_complex(dtype)
+        self._wanted = _wants(which, self.real)
         self._columns = []  # of the matrix in the basis, the rows after those held zero
-        self._near = 0  # the solutions in a row whose estimates were all within the eigenvalues' rounding
 
     def extend(self, fresh, n):
         """Bring the basis to `ncv` vectors, and one more; the last one's coupling to it, 0 where the basis is invariant."""
         coupling = 0.0
         for step in range(len(self._columns), self._ncv):
             x = self._apply(self._basis[step])
+            self._products += 1
             whole = _math.sqrt(self._inner(x, x).real)
             x, _, components, size = self._cleared(x, x)
             coupling = size if size > self._eps * whole * 10 else 0.0
@@ -405,6 +463,9 @@ class _Arnoldi(_Lanczos):
             self.found = asked
         self.converged = len(self.found)
         return self.converged
+
+    def measure(self, value):
+        return self._wanted(value)[0]
 
     def _cut(self):
         """How much an eigenvalue must be wanted for the restart to keep it: those asked and half as many of the others as there is
@@ -461,10 +522,11 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
         sigma: A number near which the eigenvalues are sought, by the systems ``(A - sigma M) x = b``: `which` then speaks of
             ``v = 1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`. For a real `A` and a complex `sigma`, of `OPpart` of it.
         which: ``'LM'`` the greatest magnitudes, ``'SM'`` the least, ``'LR'`` the greatest real parts, ``'SR'`` the least, ``'LI'`` the greatest
-            imaginary parts, ``'SI'`` the least, in magnitude for a real matrix.
+            imaginary parts, ``'SI'`` the least, in magnitude for a real matrix. ``'SM'`` and ``'SI'`` without `sigma` seek inside the spectrum,
+            where the process may end without an answer, or on eigenvalues that are not the least: ``sigma=0`` finds the least surely.
         v0: The first vector; by default the same drawn one at each call.
-        ncv: The vectors kept, more than ``k + 1``; ``max(2 k + 1, 20)`` by default.
-        maxiter: The most restarts, ten times the order by default.
+        ncv: The vectors kept, more than ``k + 1``; ``max(2 k + 1, 20)`` by default, ``max(4 k + 2, 50)`` for ``'SM'`` and ``'SI'``.
+        maxiter: The most restarts, each of ``ncv - k`` products as SciPy's, ten times the order by default.
         tol: The relative accuracy, 0 for the machine's.
         return_eigenvectors: Whether to give the eigenvectors too.
         Minv: The operator ``M⁻¹``, in place of a factorisation of `M`, without `sigma`.
@@ -540,7 +602,7 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
     maxiter = 10 * n if maxiter is None else maxiter
     if maxiter <= 0:
         raise ValueError(f"maxiter must be positive, maxiter={maxiter}")
-    ncv = min(max(2 * k + 1, 20) if ncv is None else _operator.index(ncv), n)
+    ncv = min(_kept(k, which) if ncv is None else _operator.index(ncv), n)
     if ncv <= k + 1:
         raise ValueError(f"ncv must be k+1<ncv<=n, ncv={ncv}")
     fresh = _Start(rng, n, dtype)
@@ -548,7 +610,7 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
     first = _first(v0, n, dtype, fresh)
     # An inverse may be of a norm far over its eigenvalues: a vector already in its range does not meet it, nor leaves its rounding.
     process.start(first if sigma is None or not _nl.any(first != 0) else apply(1.0 / _nl.linalg.norm(first).item() * first))
-    restarts = _iterated(process, fresh, n, k, maxiter)
+    restarts = _iterated(process, fresh, n, k, maxiter, which)
     places = process.found
     vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=_nl.result_type(dtype, "complex64"))
     if aside and places:
@@ -581,6 +643,11 @@ def _of_span(A, M, vectors):
     return values.tolist(), _of_dtype(found / sizes, vectors.dtype)
 
 
+def _kept(k, which):
+    """The vectors kept by default: more inside the spectrum, where few part the eigenvalues ill."""
+    return max(4 * k + 2, 50) if which in ("SM", "SI") else max(2 * k + 1, 20)
+
+
 def _first(v0, n, dtype, fresh):
     """The first vector: `v0`, or a drawn one."""
     if v0 is None:
@@ -591,17 +658,61 @@ def _first(v0, n, dtype, fresh):
     return _of_dtype(first, dtype)
 
 
-def _iterated(process, fresh, n, k, maxiter):
-    """Restart `process` until it has found the `k` eigenvalues asked, `maxiter` times at most; how many times."""
-    restarts = 0
+def _iterated(process, fresh, n, k, maxiter, which):
+    """Restart `process` until it has found the `k` eigenvalues asked, `maxiter` times at most; how many times. They are taken once found
+    again: by Lanczos's process from a vector drawn anew, which has a part along the copies of a repeated eigenvalue the first had not,
+    once the next eigenvalue is told apart; by Arnoldi's, inside the spectrum alone, where estimates come and go, by a few restarts in a
+    row."""
+    lanczos = type(process) is _Lanczos
+    again = 4 if not lanczos and which in ("SM", "SI") else 0
+    seen, same, waited = None, 0, 0
     while True:
         coupling = process.extend(fresh, n)
-        if process.solve(coupling) == k:
-            return restarts
-        restarts += 1
-        if restarts >= maxiter:
-            return restarts
-        process.restart(coupling)
+        done = process.solve(coupling) == k
+        if done:
+            values = sorted(process.measure(process.values[p]) for p in process.found)
+            slack = 1e-6 * max(map(abs, process.values))
+            alike = seen is not None and all(abs(v - w) <= slack for v, w in zip(values, seen))
+            least = which == "SI" and not lanczos and process.real and not any(values)  # no imaginary part is less than none
+            same = same + 1 if alike else 0
+            renewed = lanczos and not alike
+            if len(process.values) == n or least or (alike and (process.surveyed or waited > 20) if lanczos else same >= again):
+                return process.rounds()
+            seen, waited = values, waited + 1 if alike else 0
+        elif not lanczos:
+            seen, same = None, 0
+        if process.rounds() >= maxiter:
+            return process.rounds()
+        if done and renewed:
+            process.renew(fresh)
+        else:
+            process.restart(coupling)
+
+
+def _of_null_space(tall, u, s, vh, fresh):
+    """The left vectors `u` of `tall`, those of a singular value of zero made anew: they came out as the rounding of a zero product. Each is
+    what a drawn vector has outside the range of `tall`, orthogonal to the others."""
+    back = tall.rmatmat(u)
+    apart = _nl.linalg.norm(back - vh.conj().T * s, axis=0).tolist()
+    first = fresh()
+    size = _nl.linalg.norm(tall.rmatvec(first)).item() / _nl.linalg.norm(first).item()
+    slack = _math.sqrt(_nl.finfo(u.dtype).eps) * max(size, *s.tolist())
+    wrong = [j for j, r in enumerate(apart) if r > slack]
+    if not wrong:
+        return u
+    columns = [u[:, j] for j in range(u.shape[1]) if j not in wrong]
+    made = {}
+    eps = _nl.finfo(u.dtype).eps
+    for j in wrong:
+        x = fresh()
+        for _ in range(2):
+            for y in columns:
+                x = x - _nl.vdot(y, x).item() * y
+            x = x - tall.matvec(lsmr(tall, x, atol=eps, btol=eps, conlim=1 / eps, maxiter=10 * min(tall.shape))[0])
+            x = _of_dtype(x / _nl.linalg.norm(x).item(), u.dtype)
+        columns.append(x)
+        made[j] = x
+    return _nl.stack([made.get(j, u[:, j]) for j in range(u.shape[1])], axis=1)
 
 
 def _whole_number(x):
@@ -684,11 +795,12 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
             v0 = tall.rmatvec(v0)  # propack's, of the rows' space
         squares = LinearOperator((least, least), matvec=lambda x: tall.rmatvec(tall.matvec(x)), dtype=dtype)
         _, found = eigsh(squares, k, tol=float(tol) ** 2, maxiter=None if maxiter is None else int(maxiter), ncv=None if ncv is None else int(ncv),
-                         which=which, v0=v0, rng=rng)
+                         which="SA" if which == "SM" else which, v0=v0, rng=rng)  # of no negative eigenvalue: the least lie at an end
         found = _nl.linalg.qr(found)[0]
     u, s, vh = _nl.linalg.svd(_of_dtype(tall.matmat(found), dtype), full_matrices=False)
     if return_singular_vectors is False:
         return s[::-1]
+    u = _of_null_space(tall, u, s, vh @ found.conj().T, _Start(rng, tall.shape[0], dtype))
     u, s, vh = u[:, ::-1], s[::-1], vh[::-1] @ found.conj().T
     if tall is not operator:
         u, vh = vh.conj().T, u.conj().T

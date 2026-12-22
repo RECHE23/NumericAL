@@ -198,7 +198,7 @@ class sparray:
 
     def count_nonzero(self, axis=None):
         """The elements that are not zero, of the whole array or along `axis`."""
-        a = self._one_by_one()
+        a = self._summed()._one_by_one()
         count = csr_array._like(a, a._data != 0).sum(axis=axis)
         return count.item() if axis is None else count
 
@@ -284,7 +284,10 @@ class sparray:
         dtype = _dtype_name(dtype)
         if casting != "unsafe" and not _nl.can_cast(self.dtype, dtype, casting):
             raise TypeError(f"Cannot cast array data from {self.dtype} to {dtype} according to the rule '{casting}'")
-        return self._with(_of_dtype(self._data, dtype))
+        if self.dtype == dtype:
+            return self.copy()
+        a = self._summed()
+        return a._with(_of_dtype(a._data, dtype))
 
     def reshape(self, *shape, order="C", copy=False):
         """The array in another shape, by the position of each element in row-major order (``'F'``: column-major)."""
@@ -343,7 +346,7 @@ class sparray:
 
     def nonzero(self):
         """The positions of the elements that are not zero, row after row, an int64 Tensor for each axis."""
-        whole = self.tocoo() if self.format != "csc" else self.tocsr().tocoo()
+        whole = self._summed().tocoo() if self.format != "csc" else self.tocsr().tocoo()
         kept = whole.data != 0
         return tuple(c[kept] for c in whole.coords)
 
@@ -355,6 +358,10 @@ class sparray:
 
     def _one_by_one(self):
         """This array, or one by compressed rows where its data hold more than its elements, a vector."""
+        return self
+
+    def _summed(self):
+        """This array, each position given once: what a function of the elements, that of a sum not the sum of theirs, is taken of."""
         return self
 
     def _combined(self, operation, other):
@@ -407,10 +414,12 @@ class sparray:
         return self.copy()
 
     def __abs__(self):
-        return self.copy() if self.dtype == "bool" else self._with(_nl.abs(self._data))
+        a = self._summed()
+        return a.copy() if a.dtype == "bool" else a._with(_nl.abs(a._data))
 
     def __round__(self, ndigits=0):
-        return self._with(_nl.round(self._data, ndigits))
+        a = self._summed()
+        return a._with(_nl.round(a._data, ndigits))
 
     def multiply(self, other):
         """The product element by element with a number, a sparse array or a dense one, broadcast."""
@@ -476,7 +485,7 @@ class sparray:
         if not exponent:
             raise NotImplementedError("zero power is not supported as it would densify the matrix.\n"
                                       "Use `np.ones(A.shape, dtype=A.dtype)` for this case.")
-        a = self if dtype is None else self.astype(dtype)
+        a = (self if dtype is None else self.astype(dtype))._summed()
         return a._with(_arithmetic(a._data) ** exponent)
 
     def dot(self, other):
@@ -754,7 +763,8 @@ class sparray:
 
 def _of_data(function):
     def method(self):
-        return self._with(function(_arithmetic(self._data)))
+        a = self._summed()
+        return a._with(function(_arithmetic(a._data)))
     method.__name__ = function.__name__
     method.__doc__ = f"``numerical.{function.__name__}`` of each element."
     return method
@@ -862,6 +872,9 @@ class coo_array(sparray):
         """Whether the positions are in row-major order, none twice."""
         flat = self.row * self._matrix_shape[1] + self.col
         return bool(_nl.all(flat[1:] > flat[:-1]))
+
+    def _summed(self):
+        return self if self.has_canonical_format else coo_array(self.tocsr())
 
     def sum_duplicates(self):
         """Put the elements in row-major order, those of one position summed, in place."""

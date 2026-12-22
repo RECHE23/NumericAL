@@ -359,6 +359,15 @@ class Building(unittest.TestCase):
             with self.assertRaises(TypeError):
                 call()
 
+    def test_a_position_given_twice(self):
+        a = ns.coo_array(([1.0, 1.0, 2.0, -2.0, 1.5, 0.75], ([0, 0, 1, 1, 1, 1], [1, 1, 0, 0, 2, 2])), shape=(2, 3))
+        dense = numerical.asarray([[0.0, 2.0, 0.0], [0.0, 0.0, 2.25]])
+        for found, want in ((a ** 2, dense ** 2), (abs(-a), dense), (a.power(3), dense ** 3), (a.sin(), numerical.sin(dense)), (a.floor(), numerical.floor(dense)), (round(a), numerical.round(dense)),
+                            (a.astype("int64"), dense.astype("int64")), (a.astype(bool), dense != 0), (a * 2, dense * 2), (-a, -dense), (a.maximum(1.0 * a), dense)):
+            self.assertDense(found, want.tolist())
+        self.assertEqual((a.count_nonzero(), a.count_nonzero(axis=1).tolist(), [p.tolist() for p in a.nonzero()]), (2, [1, 1], [[0, 1], [1, 2]]))
+        self.assertEqual((a.nnz, a.astype("float64").nnz), (6, 6))  # as given, until a function asks for their sums
+
     def test_in_place(self):
         for form in FORMATS:
             a = made(form, [[1.0, 2.0, 0.0], [0.0, 3.0, 4.0]])

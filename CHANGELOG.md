@@ -25,8 +25,10 @@ numerical` takes the time it did.
 
 - **`numerical.sparse.linalg.eigs`: some eigenvalues and eigenvectors of any square matrix**, as `scipy.sparse.linalg`'s: `which`, `sigma` with
   its `OPpart`, generalised problems, operators. By Arnoldi's process restarted from a Schur form (Stewart), which draws the subspaces of
-  ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 335, ARPACK in 322, the
-  others for the most part inside the spectrum, where neither converges. The most wanted eigenvalue comes first for a complex matrix too.
+  ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 379, ARPACK in 322; the
+  others lie inside the spectrum. The most wanted eigenvalue comes first for a complex matrix too.
+  Inside the spectrum (`'SM'`, `'SI'`) more vectors are kept by default: of 110 matrices of order 60 to 160 `'SI'` answers right for 102,
+  SciPy's for 20.
 - **`numerical.sparse.linalg.expm_multiply`, the action of a matrix exponential, and `onenormest`**, as `scipy.sparse.linalg`'s, by Al-Mohy
   and Higham's algorithm. An interval may begin anywhere and run backwards: its terms are chosen for each time, where SciPy 1.18 chooses
   them for the length of the interval alone, and answers wrong for a `start` far from zero or after `stop`. A vector of 22 500 elements
@@ -45,9 +47,11 @@ numerical` takes the time it did.
 - **`numerical.sparse.linalg.eigsh` and `svds`: some eigenvalues of a symmetric (Hermitian) matrix, some singular values of any**, as
   `scipy.sparse.linalg`'s: `which`, `sigma` and its three modes, generalised problems, operators, `ArpackNoConvergence`. By the Lanczos
   process restarted thickly, which draws the subspaces of ARPACK's implicit restarts: the values and vectors agree to the tolerance,
-  the signs aside, in about SciPy's time from 10 000 unknowns on. The eigenvalues come in increasing order for a complex matrix too, the
+  the signs aside, in one to two times SciPy's. The eigenvalues come in increasing order for a complex matrix too, the
   same first vector is drawn at each call, the zero matrix has an answer, and a `k` that is no integer or a `v0` of another length is
-  refused, on which SciPy 1.18 may end the process. `norm(a, 2)` of a sparse array is the greatest of `svds`.
+  refused, on which SciPy 1.18 may end the process. `norm(a, 2)` of a sparse array is the greatest of `svds`. An eigenvalue
+  repeated is given as often as it is: the answer is sought again from a drawn vector before it is taken; and the vectors of a singular
+  value of zero are of the null space, where SciPy 1.18's may be a rounding's.
 - **Sparse linear systems: `numerical.sparse.linalg`'s `splu`, `spsolve`, `factorized`, `spsolve_triangular`, `inv`, `matrix_power`,
   `norm`, `spbandwidth` and `is_sptriangular`**, as `scipy.sparse.linalg`'s. The factorisation is Gilbert and Peierls's by blocks of
   columns of one pattern, with partial pivoting, the columns first in an order of minimum degree: its factors and permutations are
@@ -71,6 +75,8 @@ numerical` takes the time it did.
   array-like, an operator, or one of scipy.sparse's matrices, whose own products are taken. `cg` ends on a residual of exactly
   zero, where SciPy's goes on to NaN, and `minres` solves a real symmetric system of complex right-hand side, on which SciPy's
   divides by zero.
+- **`make fuzz-modules`** (`fuzz/scipy_modules.py`), a campaign on these modules, part of `make check-release` and of the weekly long fuzzing:
+  each answer held to what defines it, a dense matrix, a residual, an exact derivative, and to SciPy where nothing does.
 - **`tensor @ x` leaves the product to `x`** where no Tensor is read from it and it defines `__rmatmul__`, as NumPy's arrays do:
   it raised `TypeError`.
 - **`numerical.integrate.solve_ivp`: `scipy.integrate`'s initial value problems**, by its solvers `RK23`, `RK45`, `DOP853`,

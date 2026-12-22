@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       seconds:
-        description: 'Fuzzing time per architecture, in seconds (60-12600)'
+        description: 'Fuzzing time per architecture, in seconds (60-10800)'
         required: false
         default: '3600'
 
@@ -30,8 +30,8 @@ jobs:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    # The fuzzing time is bounded by the input check below (3.5 h at most), and the four campaigns before the last take
-    # a tenth of it each: 4.9 h at the maximum; the build takes minutes. 330 minutes leaves room for both and stays
+    # The fuzzing time is bounded by the input check below (3 h at most), and the seven campaigns before the last take
+    # a tenth of it each: 5.1 h at the maximum; the build takes minutes. 330 minutes leaves room for both and stays
     # under GitHub's 360-minute job limit.
     timeout-minutes: 330
     steps:
@@ -53,8 +53,8 @@ jobs:
           case "$SECONDS_INPUT" in
             ''|*[!0-9]*) echo "::error::seconds must be a whole number, got '$SECONDS_INPUT'"; exit 1 ;;
           esac
-          if [ "$SECONDS_INPUT" -lt 60 ] || [ "$SECONDS_INPUT" -gt 12600 ]; then
-            echo "::error::seconds must be within 60-12600, got $SECONDS_INPUT"; exit 1
+          if [ "$SECONDS_INPUT" -lt 60 ] || [ "$SECONDS_INPUT" -gt 10800 ]; then
+            echo "::error::seconds must be within 60-10800, got $SECONDS_INPUT"; exit 1
           fi
           echo "FUZZ_TIME=$SECONDS_INPUT" >> "$GITHUB_ENV"
       - name: Build the extension with GCC
@@ -156,6 +156,17 @@ jobs:
           while [ "$(date +%s)" -lt "$end" ]; do
             seed=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
             python fuzz/scipy_linalg.py --seed "$seed" --cases 300
+          done
+      # SciPy's modules on Tensors (fuzz/scipy_modules.py: sparse arrays, solvers, eigenvalues, quadrature, initial values,
+      # interpolants, derivatives), a fresh seed each campaign; a tenth of the time.
+      - name: Fuzz numerical.sparse, integrate, interpolate and differentiate
+        env:
+          PYTHONPATH: python
+        run: |
+          end=$(( $(date +%s) + FUZZ_TIME / 10 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            seed=$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')
+            python fuzz/scipy_modules.py --seed "$seed" --cases 1000
           done
       # Campaigns of 100 cases, each from a fresh seed, until the time is spent; the first finding stops the job.
       - name: Fuzz against NumPy

@@ -139,6 +139,28 @@ class Eigenvalues(unittest.TestCase):
         ramp = numerical.diag(numerical.arange(1.0, 21.0))
         self.assertFound(nsl.eigsh(ramp, 3, v0=first), [18.0, 19.0, 20.0], ramp)
 
+    def test_equal_eigenvalues_whose_estimates_vanish(self):
+        from numerical._sparse_eigen import _Lanczos
+        for tail in ([1e-200, 2e-200, -1e-200], [0.0, 0.0, 0.0], [3e-310, 1e-310, 0.0], [0.1, -0.2, 0.3]):
+            vectors = numerical.stack([numerical.asarray([0.6, 0.8, 0.0]), numerical.asarray(tail)])
+            values, turned = _Lanczos._parted([1.0, 1.0, 1.0 + 1e-16], vectors, 1e-15)
+            self.assertEqual(len(set(values)), 1)
+            self.assertTrue(bool(numerical.all(numerical.isfinite(turned))))
+            self.assertLessEqual(float(numerical.max(numerical.abs(turned[1, :2]))), 1e-15 * math.hypot(*tail) + 1e-320)
+
+    def test_every_copy_of_a_repeated_one(self):
+        q = numerical.linalg.qr(drawn((40, 40), 6))[0]
+        for values in ([3.0] * 5 + [1.0] * 30 + [-2.0] * 5, [0.0] * 38 + [1.0, 2.0], [2.0] * 3 + [2.0 - 1e-3] * 3 + [0.5] * 34):
+            a = (q * numerical.asarray(values)) @ q.T
+            a = (a + a.T) / 2
+            for m in (None, positive(40)):
+                whole = numerical.linalg.eigh(a, b=m)[0].tolist()
+                for k in (1, 4, 7):
+                    for options, want in (({"which": "LA"}, asked(whole, k, "LA")), ({"which": "SA"}, asked(whole, k, "SA")), ({"which": "SM"}, asked(whole, k, "SM"))):
+                        for seed in range(3):
+                            with self.subTest(values=values[:6], k=k, options=options, seed=seed, generalised=m is not None):
+                                self.assertFound(nsl.eigsh(a, k, M=m, rng=seed, **options), want, a, m, 1e-7)
+
     def test_arguments(self):
         a = symmetric()
         whole = numerical.linalg.eigh(a)[0].tolist()
@@ -260,6 +282,17 @@ class EigenvaluesOfAny(unittest.TestCase):
         whole = numerical.eig(a)[0].tolist()
         self.assertFound(nsl.eigs(a, 3, sigma=3.1, OPinv=inverse), whole, "LM", a, 3, seen=lambda w: 1 / (w - 3.1))
 
+    def test_any_real_eigenvalue_has_the_least_imaginary_part(self):
+        m = positive(40)
+        for seed in range(6):
+            a = general(seed=seed)
+            real = sum(w.imag == 0 for w in numerical.eig(a)[0].tolist())
+            for options in ({"sigma": 1.4}, {"sigma": 1.4, "M": m}):
+                values, vectors = nsl.eigs(a, min(3, real), which="SI", **options)
+                self.assertTrue(bool(numerical.all(numerical.abs(numerical.imag(values)) < 1e-9)))
+                beside = vectors if "M" not in options else m @ numerical.real(vectors)
+                self.assertTrue(bool(numerical.allclose(numerical.real(a @ numerical.real(vectors)), numerical.real(beside * values), atol=1e-6)))
+
     def test_a_real_matrix_near_a_complex_number(self):
         a, m, sigma = general(), positive(40), 3.0 + 0.8j
 
@@ -362,6 +395,18 @@ class SingularValues(unittest.TestCase):
                             self.assertTrue(bool(numerical.allclose(a @ vh.conj().T, u * s, atol=20 * close)))
                             self.assertTrue(bool(numerical.allclose(u.conj().T @ u, numerical.eye(3), atol=20 * close)))
                             self.assertTrue(bool(numerical.allclose(vh @ vh.conj().T, numerical.eye(3), atol=20 * close)))
+
+    def test_the_vectors_of_a_zero(self):
+        for dtype in ("float64", "complex128"):
+            for shape in ((9, 6), (6, 9), (7, 7)):
+                a = drawn((shape[0], 4), 5, dtype) @ drawn((4, shape[1]), 6, dtype)  # of rank 4
+                for which, k in (("SM", 2), ("SM", 3), ("LM", 5)):
+                    u, s, vh = nsl.svds(a, k, which=which)
+                    with self.subTest(dtype=dtype, shape=shape, which=which, k=k):
+                        self.assertTrue(bool(numerical.allclose(a @ vh.conj().T, u * s, atol=1e-7)))
+                        self.assertTrue(bool(numerical.allclose(a.conj().T @ u, vh.conj().T * s, atol=1e-7)))
+                        for q in (u.conj().T @ u, vh @ vh.conj().T):
+                            self.assertTrue(bool(numerical.allclose(q, numerical.eye(k), atol=1e-10)))
 
     def test_arguments(self):
         a = drawn((30, 12), 6)

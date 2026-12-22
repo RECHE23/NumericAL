@@ -38,7 +38,7 @@ FORMAT_FILES := $(shell find include tests blas -name '*.hpp' -o -name '*.cpp')
 
 .PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone test-cxx23 always actionlint check-pins ci-arm-gcc python-oldest all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
         lint misra doc doc-no-coverage docs-venv doc-xml docs-site docs-site-gate format format-check full-local-gate test-gcc test-gcc-neon lint-gate stubtest-gate bench-diff-selftest \
-        python python-test python-sanitize python-stubtest fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-numpy-push fuzz-scipy bench-diff bench-linalg bench-python bench-fuzz bench-gemm version-check install uninstall release release-bump clean help
+        python python-test python-sanitize python-stubtest fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-numpy-push fuzz-scipy fuzz-modules bench-diff bench-linalg bench-python bench-fuzz bench-gemm version-check install uninstall release release-bump clean help
 
 .DEFAULT_GOAL := help
 
@@ -66,6 +66,7 @@ help:
 	@echo "  make fuzz-views   Views (permutations, slices, reshapes, diagonals) vs their copies, bit for bit (CASES=, SEED=)"
 	@echo "  make fuzz-fft     Fourier transforms vs NumPy over drawn lengths, axes, dtypes and scalings, every path (CASES=, SEED=)"
 	@echo "  make fuzz-scaled  Matrices scaled to 1e±150, and each fast path against its general one (CASES=, SEED=)"
+	@echo "  make fuzz-modules numerical.sparse, integrate, interpolate, differentiate vs what defines each answer, and SciPy (CASES=, SEED=)"
 	@echo "  make fuzz-numpy   Sorting, sets, statistics, histograms, polynomials, shapes… vs NumPy on drawn inputs (CASES=, SEED=)"
 	@echo "  make version-check  Assert pyproject = __init__ = CMake-derived version"
 	@echo "  make check-commit  Before each commit: format, the suite under coverage at 100 % (~2 min)"
@@ -366,6 +367,11 @@ fuzz-scipy: python
 	$(PYRUN) fuzz/scipy_linalg.py --cases $(or $(CASES),600) $(if $(SEED),--seed $(SEED),)
 	$(PYRUN) fuzz/scipy_linalg.py --huge
 
+# numerical.sparse, sparse.linalg, integrate, interpolate and differentiate (fuzz/scipy_modules.py) against the dense matrix, the
+# residual or the exact answer, and SciPy where nothing else defines it: CASES (default 3000) from SEED; SciPy required.
+fuzz-modules: python
+	$(PYRUN) fuzz/scipy_modules.py --cases $(or $(CASES),3000) $(if $(SEED),--seed $(SEED),)
+
 # Version-consistency gate: pyproject.toml is the single source of truth — `make
 # release` bumps __init__.py from it, CMakeLists.txt derives it. Asserts the three
 # agree and that CMake still DERIVES (no hardcoded literal that could drift; the
@@ -533,7 +539,7 @@ SCIFORGE_MAKE    ?= ../sciforge/make
 QUALITY_COMMIT   := format-check actionlint headers-alone doc-no-coverage coverage-gate
 QUALITY_PUSH     := docs-site-gate version-check check-pins misra stubtest-gate lint-gate bench-diff-selftest python-test python-oldest fuzz-numpy-push test test-cxx23 test-gcc test-gcc-neon \
                     ci-arm-gcc sanitize tsan
-QUALITY_RELEASE  := bench-diff fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-scipy
+QUALITY_RELEASE  := bench-diff fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-scipy fuzz-modules
 -include $(SCIFORGE_MAKE)/quality.mk
 
 # The calendar release every SciForge project cuts (the sibling checkout's make/release.mk): bench-diff against the last
