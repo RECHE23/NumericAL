@@ -88,12 +88,18 @@ class SuperLU:
 _ORDERS = (None, "COLAMD", "MMD_ATA", "MMD_AT_PLUS_A", "NATURAL")
 
 
-def _factorised(A, permc_spec, threshold):
-    """The SuperLU of a square matrix whose compressed lines are taken as columns."""
+def _factorised(A, permc_spec, threshold, rules=None):
+    """The SuperLU of a square matrix whose compressed lines are taken as columns; an incomplete one's by `rules`, the arguments of
+    ``_spilu`` about its threshold."""
     if permc_spec not in _ORDERS:
         raise ValueError("invalid value for 'ColPerm' parameter")
+    natural = permc_spec == "NATURAL"
     try:
-        found = _numerical._splu(permc_spec == "NATURAL", 1.0 if threshold is None else float(threshold), *A._numeric())
+        if rules is None:
+            found = _numerical._splu(natural, 1.0 if threshold is None else float(threshold), *A._numeric())
+        else:
+            tolerance, fill, *kinds = rules
+            found = _numerical._spilu(natural, tolerance, fill, 0.1 if threshold is None else float(threshold), *kinds, *A._numeric())
     except _nl.error as singular:
         raise RuntimeError("Factor is exactly singular") from singular
     return SuperLU(*found)
@@ -132,6 +138,80 @@ def splu(A, permc_spec=None, diag_pivot_thresh=None, relax=None, panel_size=None
     A = _inexact(_square(_by_lines(A, "splu converted its input to CSC format", ("csc",)), "can only factor square matrices"))
     given = {"ColPerm": permc_spec, "DiagPivotThresh": diag_pivot_thresh, **(options or {})}
     return _factorised(A, given["ColPerm"], given["DiagPivotThresh"])
+
+
+_DROP_RULES = ("basic", "prows", "column", "area", "secondary", "dynamic", "interp")
+
+
+def _drop_rules(given):
+    """The names in `given`, a string of them between commas or a sequence."""
+    if given is None:
+        return {"basic", "area"}
+    names = given.split(",") if isinstance(given, str) else given
+    try:
+        names = {name.strip().lower() for name in names}
+    except (AttributeError, TypeError):
+        names = {None}
+    if not names <= set(_DROP_RULES):
+        raise ValueError("invalid value for 'ILU_DropRule' parameter")
+    return names
+
+
+def spilu(A, drop_tol=None, fill_factor=None, drop_rule=None, permc_spec=None, diag_pivot_thresh=None, relax=None, panel_size=None,
+          options=None):
+    """An incomplete LU factorisation of a square sparse matrix, as ``scipy.sparse.linalg.spilu``: a preconditioner of the iterative
+    solvers, quicker to make and to apply than :func:`splu`'s.
+
+    :func:`splu`'s elimination, column by column, the small elements left out as they come (Saad's ILUTP). What is left out is this
+    method's, not SuperLU's: the factors differ.
+
+    Args:
+        A: The matrix, by compressed columns (another format is converted, with a warning).
+        drop_tol: The tolerance, 1e-4 by default: an element of `U` under this part of its column's greatest in `A` is left out, and one
+            of `L` (whose diagonal is one) under it.
+        fill_factor: The elements the factors may hold for one of `A`'s, 10 by default; more than 0.
+        drop_rule: The rules, between commas: ``'basic'``, the tolerance; ``'area'``, the fill bounds the factors up to each column, its
+            least elements left out past it; ``'column'`` or ``'prows'``, it bounds each column on its own; ``'secondary'``, both;
+            ``'dynamic'``, the tolerance doubles while the factors exceed the fill; ``'interp'``, accepted, without effect. By default
+            ``'basic,area'``.
+        permc_spec: The columns' order, as :func:`splu`'s.
+        diag_pivot_thresh: The diagonal element is the pivot where its magnitude is at least this part of its column's greatest, 0.1
+            by default.
+        relax: Accepted for SciPy's signature; ignored.
+        panel_size: Accepted for SciPy's signature; ignored.
+        options: The same by SuperLU's names: `ILU_DropTol`, `ILU_FillFactor`, `ILU_DropRule`, `ColPerm` and `DiagPivotThresh`; the
+            others are ignored.
+
+    Returns:
+        SuperLU: as :func:`splu`'s, its `solve` near the inverse of `A`.
+
+    Raises:
+        ValueError: if `A` is not square, or for an argument out of its range.
+        RuntimeError: if it is exactly singular, where the elements left out do not hide it.
+
+    Examples:
+        >>> from numerical.sparse import diags_array
+        >>> from numerical.sparse.linalg import LinearOperator, gmres, spilu
+        >>> a = diags_array([[4.0], [-1.0], [-1.0], [-1.0]], offsets=[0, 1, -1, 10], shape=(100, 100), format="csc")
+        >>> ilu = spilu(a, drop_tol=1e-3)
+        >>> x, info = gmres(a, a @ ([100.0] * 100), M=LinearOperator(a.shape, matvec=ilu.solve))
+        >>> info, round(float(x[50]), 4)
+        (0, 100.0)
+    """
+    del relax, panel_size
+    A = _inexact(_square(_by_lines(A, "spilu converted its input to CSC format", ("csc",)), "can only factor square matrices"))
+    given = {"ColPerm": permc_spec, "DiagPivotThresh": diag_pivot_thresh, "ILU_DropTol": drop_tol, "ILU_FillFactor": fill_factor,
+             "ILU_DropRule": drop_rule, **(options or {})}
+    rules = _drop_rules(given["ILU_DropRule"])
+    tolerance = 1e-4 if given["ILU_DropTol"] is None else _operator.pos(given["ILU_DropTol"])
+    fill = 10.0 if given["ILU_FillFactor"] is None else _operator.pos(given["ILU_FillFactor"])
+    if not tolerance >= 0:
+        raise ValueError(f"drop_tol must not be negative, drop_tol={tolerance}")
+    if not fill > 0:
+        raise ValueError(f"fill_factor must be greater than 0, fill_factor={fill}")
+    return _factorised(A, given["ColPerm"], given["DiagPivotThresh"],
+                       (tolerance if "basic" in rules else 0.0, fill, not rules.isdisjoint({"area", "secondary"}),
+                        not rules.isdisjoint({"column", "prows", "secondary"}), "dynamic" in rules))
 
 
 def factorized(A):

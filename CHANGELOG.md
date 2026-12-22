@@ -28,6 +28,16 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.sparse.bsr_array` and `dia_array`**, the arrays by blocks of compressed rows and by diagonals, as `scipy.sparse`'s, with
+  `tobsr`, `todia` and `blocksize`, and **`random_array`**, whose array for one of NumPy's generators, or a seed, is SciPy's element for
+  element. `eye_array` and `diags_array` answer by diagonals by default, `kron` by blocks for a second operand half full, as SciPy's.
+  On one M1 Pro, against SciPy 1.18.1: the product of 120 000 rows by 3 × 3 blocks with a vector 436 µs for 1756, five diagonals of
+  200 000 with four columns 0.86 ms for 3.7, the conversion to diagonals 1.8 ms for 21.6. The blocks of a row are always in order, an
+  element or a slice is taken of either format, and a product whose diagonals never meet answers zeros, where SciPy raises.
+- **`numerical.sparse.linalg.spilu`**, an incomplete LU factorisation to precondition the iterative solvers with (Saad's ILUTP), and in C++
+  `sparse_lu_decomposition`'s constructor of `incomplete_lu_rules`: SciPy's arguments and rules, the elements left out this method's own. On
+  the five-point operator of a 60 × 60 grid, by default, `gmres` to 1e-10 takes 6 steps where SuperLU's factors, a little larger, take 59.
+  The factorisation itself takes one to three times SuperLU's time. A `fill_factor` of 0, on which SciPy 1.18 does not end, is refused.
 - **`numerical.sparse.linalg.eigsh` and `svds`: some eigenvalues of a symmetric (Hermitian) matrix, some singular values of any**, as
   `scipy.sparse.linalg`'s: `which`, `sigma` and its three modes, generalised problems, operators, `ArpackNoConvergence`. By the Lanczos
   process restarted thickly, which draws the subspaces of ARPACK's implicit restarts: the values and vectors agree to the tolerance,
@@ -38,14 +48,14 @@ A change that can break code is listed under **Breaking** and held for a month's
   `norm`, `spbandwidth` and `is_sptriangular`**, as `scipy.sparse.linalg`'s. The factorisation is Gilbert and Peierls's by blocks of
   columns of one pattern, with partial pivoting, the columns first in an order of minimum degree: its factors and permutations are
   not SuperLU's, the solutions agree to rounding. One M1 Pro: 0.65 to 0.9 of SuperLU's elements on grids and random matrices, in about
-  twice its time (a 300 × 300 grid: 521 ms against 261). `spilu` is not there.
+  twice its time (a 300 × 300 grid: 521 ms against 261). 
 - **In C++, `numerical::sparse_lu_decomposition`** (`sparse_lu.hpp`), of a `csr_matrix`: `solve` for a vector or a matrix.
 - **`numerical.sparse`: `scipy.sparse`'s `csr_array`, `csc_array` and `coo_array`**, of one or two axes: conversions, sums, products
   (with vectors, matrices and one another, shared among the threads by rows, the same bits on any number of them), comparisons,
   reductions, indexing by integers, slices, arrays and masks, and the functions that build them (`eye_array`, `diags_array`,
   `block_array`, `hstack`, `vstack`, `block_diag`, `kron`, `kronsum`, `tril`, `triu`, `find`). The answers, formats, warnings and
   refusals are SciPy's, but: the arrays by compressed lines are always in order and without duplicates, the indices are int64, the
-  elements are not assigned one by one, complex numbers have no order, and the formats `dia`, `bsr`, `lil` and `dok` are not there
+  elements are not assigned one by one, complex numbers have no order, and the formats `lil` and `dok` are not there
   (scipy.sparse's arrays of any format are taken). One M1 Pro, 200 000 rows of 8: a product with a vector 0.34 of SciPy's
   time, with 8 vectors 0.27, with itself 0.62; at 100 rows a product with a vector takes 1.7 times SciPy's (12 µs against 7).
 - **In C++, `numerical::csr_matrix`** (`sparse.hpp`): a sparse matrix by compressed rows, from triplets, arrays or a dense

@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <span>
@@ -25,6 +27,17 @@
 #include "vector.hpp"
 
 namespace numerical {
+
+  //! \brief What an incomplete LU factorisation leaves out (\ref sparse_lu_decomposition), its defaults SuperLU's.
+  struct incomplete_lu_rules
+  {
+    double drop      {1e-4};  //!< The tolerance: an element of U under this part of its column's greatest in A, one of L under it, is left out.
+    double fill      {10.0};  //!< The fill: how many elements the factors may hold for one of A's.
+    double threshold {0.1};   //!< The diagonal element is the pivot where its magnitude is at least this part of its column's greatest.
+    bool   by_area   {true};  //!< Whether the fill bounds the factors up to each column, its least elements left out past it.
+    bool   by_column {false}; //!< Whether it bounds each column on its own.
+    bool   dynamic   {false}; //!< Whether the tolerance doubles while the factors exceed the fill, and halves back.
+  };
 
   namespace detail {
 
@@ -281,6 +294,22 @@ namespace numerical {
       buffer<std::int64_t> column_places; //!< The column of U each column of A became.
     };
 
+    //! \brief Names the rows of the L of \p found by their places, and puts each column of both factors in the order of its rows:
+    //!        transposed twice, in time proportional to its elements.
+    template <typename T>
+    void put_in_order(sparse_factors<T>& found)
+    {
+      for (std::int64_t& row : found.lower.columns) {
+        row = found.row_places[static_cast<std::size_t>(row)];
+      }
+      for (csr_arrays<T>* const factor : {&found.lower, &found.upper}) {
+        for (int turn {0}; turn < 2; ++turn) {
+          const std::size_t n {factor->offsets.size() - 1};
+          *factor = csr_transposed<T>({n, n, factor->offsets.data(), factor->columns.data(), factor->values.data()});
+        }
+      }
+    }
+
     /*!
      * \brief The LU factorisation of a square matrix, column by column, each solved against those before it (Gilbert and Peierls:
      *        only the elements that may differ from zero visited), with row exchanges.
@@ -322,11 +351,7 @@ namespace numerical {
           }
           store(order[k], k);
         }
-        for (std::int64_t& row : out_.lower.columns) {
-          row = out_.row_places[static_cast<std::size_t>(row)];
-        }
-        in_order(out_.lower);
-        in_order(out_.upper);
+        put_in_order(out_);
         return std::move(out_);
       }
 
@@ -336,15 +361,6 @@ namespace numerical {
 
       //! \brief The most columns of a block: past it a block's exchanges cost more than it spares.
       static constexpr std::size_t block_width {128};
-
-      //! \brief Puts each column of \p factor in the order of its rows: transposed twice, in time proportional to its elements.
-      static void in_order(csr_arrays<T>& factor)
-      {
-        for (int turn {0}; turn < 2; ++turn) {
-          const std::size_t n {factor.offsets.size() - 1};
-          factor = csr_transposed<T>({n, n, factor.offsets.data(), factor.columns.data(), factor.values.data()});
-        }
-      }
 
       //! \brief Where column \p k of L starts: at its unit diagonal.
       [[nodiscard]] std::size_t start(std::size_t k) const
@@ -551,6 +567,283 @@ namespace numerical {
       std::vector<T>           solved_; // the elements of U in the block being subtracted
     };
 
+    //! \brief A set of integers below a bound, taken out in increasing order: a bit for each, and one for each word of them that is
+    //!        not zero.
+    class ordered_places
+    {
+    public:
+
+      //! \param[in] bound One past the greatest it may hold.
+      explicit ordered_places(std::size_t bound)
+        : words_((bound / width) + 1, 0), filled_((bound / (width * width)) + 1, 0)
+      {}
+
+      //! \brief Puts \p place in.
+      void insert(std::size_t place)
+      {
+        const std::size_t word {place / width};
+        words_[word]           |= std::uint64_t {1} << (place % width);
+        filled_[word / width]  |= std::uint64_t {1} << (word % width);
+      }
+
+      //! \brief Takes out the least, no less than \p from, under which there is none; \ref none when it is empty.
+      [[nodiscard]] std::size_t take(std::size_t from)
+      {
+        for (std::size_t block {from / (width * width)}; block < filled_.size(); ++block) {
+          if (filled_[block] != 0) {
+            const std::size_t word  {(block * width) + static_cast<std::size_t>(std::countr_zero(filled_[block]))};
+            const std::size_t place {(word * width) + static_cast<std::size_t>(std::countr_zero(words_[word]))};
+            words_[word]            &= words_[word] - 1;
+            if (words_[word] == 0) {
+              filled_[block] &= filled_[block] - 1;
+            }
+            return place;
+          }
+        }
+        return none;
+      }
+
+      static constexpr std::size_t none {std::numeric_limits<std::size_t>::max()}; //!< No place.
+
+    private:
+
+      static constexpr std::size_t width {64};
+
+      std::vector<std::uint64_t> words_;
+      std::vector<std::uint64_t> filled_;
+    };
+
+    /*!
+     * \brief The incomplete LU factorisation of a matrix by columns, with threshold partial pivoting (Saad's ILUTP): the complete
+     *        one's steps, each column's small elements left out as they come (\ref incomplete_lu_rules).
+     */
+    template <typename T>
+    class incomplete_elimination
+    {
+    public:
+
+      /*!
+       * \param[in] a     The matrix, by compressed columns.
+       * \param[in] rules What is left out.
+       */
+      incomplete_elimination(const csr_view<T>&         a,
+                             const incomplete_lu_rules& rules)
+        : a_ {a}, rules_ {rules}, tolerance_ {rules.drop}, x_(a.rows, T {}), mark_(a.rows, 0), pivots_(a.rows, 0), waiting_ {a.rows}
+      {
+        out_.lower.offsets.assign(1, 0);
+        out_.upper.offsets.assign(1, 0);
+        out_.row_places.assign(a.rows, unplaced);
+        out_.column_places.assign(a.rows, 0);
+      }
+
+      //! \brief The factors, the columns eliminated in \p order. \throws singular_matrix_error If a column has no pivot that
+      //!        differs from zero, and nothing was left out before it.
+      [[nodiscard]] sparse_factors<T> factors(const std::vector<std::size_t>& order) &&
+      {
+        std::size_t given {0};
+        for (std::size_t k {0}; k < order.size(); ++k) {
+          const std::size_t column {order[k]};
+          const std::size_t count  {a_.start(column + 1) - a_.start(column)};
+          given                     += count;
+          out_.column_places[column] = static_cast<std::int64_t>(k);
+          eliminate(column, k);
+          choose_pivot(column, k);
+          std::size_t most {unlimited};
+          if (rules_.by_column) {
+            most = allowed(count);
+          }
+          if (rules_.by_area) {
+            const std::size_t all    {allowed(given)};
+            const std::size_t stored {out_.lower.values.size() + out_.upper.values.size() + 2}; // with the two diagonals
+            most = std::min(most, all > stored ? all - stored : 0);
+          }
+          keep_greatest(most);
+          store(k);
+          if (rules_.dynamic) {
+            const bool over {out_.lower.values.size() + out_.upper.values.size() > allowed(given)};
+            tolerance_ = over ? std::min(1.0, std::max(2.0 * tolerance_, std::numeric_limits<double>::epsilon())) : std::max(rules_.drop, tolerance_ / 2.0);
+          }
+        }
+        put_in_order(out_);
+        return std::move(out_);
+      }
+
+    private:
+
+      static constexpr std::int64_t unplaced  {-1};
+      static constexpr std::size_t  unlimited {std::numeric_limits<std::size_t>::max()};
+
+      //! \brief An element of the column being eliminated.
+      struct candidate
+      {
+        double      size;  //!< Its magnitude beside its column's of A (in U) or its pivot's (in L).
+        bool        upper; //!< Whether it is of U.
+        std::size_t place; //!< The place of its row in U, or its row in L.
+        T           value; //!< Itself.
+      };
+
+      //! \brief The elements the fill allows for \p count of A's.
+      [[nodiscard]] std::size_t allowed(std::size_t count) const
+      {
+        const double most {rules_.fill * static_cast<double>(count)};
+        return most < 0x1p62 ? static_cast<std::size_t>(most) : std::size_t {1} << 62U;
+      }
+
+      //! \brief Adds \p value at \p row of the column of step \p k, a row met for the first time put with those to eliminate or those below.
+      void add(std::size_t row,
+               const T&    value,
+               std::size_t k)
+      {
+        if (mark_[row] != k + 1) {
+          mark_[row] = k + 1;
+          if (out_.row_places[row] == unplaced) {
+            below_.push_back(row);
+          }
+          else {
+            waiting_.insert(static_cast<std::size_t>(out_.row_places[row]));
+          }
+        }
+        x_[row] += value;
+      }
+
+      //! \brief Subtracts from \p column the columns of L its elements of U ask for, the first first; one below the tolerance is left
+      //!        out, and its column with it.
+      void eliminate(std::size_t column,
+                     std::size_t k)
+      {
+        kept_.clear();
+        below_.clear();
+        greatest_ = 0.0;
+        for (std::size_t p {a_.start(column)}; p < a_.start(column + 1); ++p) {
+          greatest_ = std::max(greatest_, static_cast<double>(pivot_magnitude(a_.values[p])));
+          add(a_.column(p), a_.values[p], k);
+        }
+        for (std::size_t place {waiting_.take(0)}; place != ordered_places::none; place = waiting_.take(place)) {
+          const T      value {std::exchange(x_[pivots_[place]], T {})};
+          const double size  {static_cast<double>(pivot_magnitude(value))};
+          if (value == T {}) {
+            continue;
+          }
+          if (size < tolerance_ * greatest_) {
+            left_out_ = true;
+            continue;
+          }
+          kept_.push_back({size / greatest_, true, place, value});
+          for (auto p {static_cast<std::size_t>(out_.lower.offsets[place]) + 1}; p < static_cast<std::size_t>(out_.lower.offsets[place + 1]); ++p) {
+            add(static_cast<std::size_t>(out_.lower.columns[p]), -sparse_product(out_.lower.values[p], value), k);
+          }
+        }
+      }
+
+      //! \brief Places the pivot of step \p k, and puts the quotients of the rows below it with the elements kept.
+      void choose_pivot(std::size_t column,
+                        std::size_t k)
+      {
+        std::size_t pivot    {a_.rows};
+        double      greatest {0.0};
+        for (const std::size_t row : below_) {
+          const auto size {static_cast<double>(pivot_magnitude(x_[row]))};
+          if (size > greatest || std::isnan(size)) { // a NaN is kept, for the solutions to show
+            greatest = size;
+            pivot    = row;
+          }
+        }
+        if (pivot == a_.rows) {
+          pivot = substitute(column);
+        }
+        else if (mark_[column] == k + 1 && x_[column] != T {} && // of a row placed, eliminated, x_ holds a zero
+                 static_cast<double>(pivot_magnitude(x_[column])) >= rules_.threshold * greatest) {
+          pivot = column;
+        }
+        diagonal_              = x_[pivot];
+        pivots_[k]             = pivot;
+        out_.row_places[pivot] = static_cast<std::int64_t>(k);
+        for (const std::size_t row : below_) {
+          const T value {std::exchange(x_[row], T {})};
+          if (row == pivot || value == T {}) {
+            continue;
+          }
+          const T      quotient {quotient_of(value, diagonal_)};
+          const double size     {static_cast<double>(pivot_magnitude(quotient))};
+          if (size < tolerance_) {
+            left_out_ = true;
+            continue;
+          }
+          kept_.push_back({size, false, row, quotient});
+        }
+      }
+
+      //! \brief A row for the pivot of a column the elements left out took it from, its element made the greatest of the column of A.
+      //! \throws singular_matrix_error If none was left out, or that column is zero.
+      [[nodiscard]] std::size_t substitute(std::size_t column)
+      {
+        if (!left_out_ || greatest_ == 0.0) {
+          throw singular_matrix_error("sparse: the matrix is exactly singular");
+        }
+        while (out_.row_places[free_] != unplaced) {
+          ++free_;
+        }
+        const std::size_t row {out_.row_places[column] == unplaced ? column : free_};
+        x_[row] = T(static_cast<magnitude_t<T>>(greatest_));
+        return row;
+      }
+
+      //! \brief Leaves out all but the \p most greatest elements kept, those of one size the first of U, then of L by their rows.
+      void keep_greatest(std::size_t most)
+      {
+        if (kept_.size() <= most) {
+          return;
+        }
+        const auto before {[](const candidate& a, const candidate& b) {
+                             const bool a_nan {std::isnan(a.size)};
+                             const bool b_nan {std::isnan(b.size)};
+                             if (a_nan != b_nan) {
+                               return a_nan;
+                             }
+                             if (!a_nan && a.size != b.size) {
+                               return a.size > b.size;
+                             }
+                             return a.upper != b.upper ? a.upper : a.place < b.place;
+                           }};
+        std::nth_element(kept_.begin(), kept_.begin() + static_cast<std::ptrdiff_t>(most), kept_.end(), before);
+        kept_.resize(most);
+        left_out_ = true;
+      }
+
+      //! \brief Stores the elements kept, and the two diagonals.
+      void store(std::size_t k)
+      {
+        csr_arrays<T>& l {out_.lower};
+        csr_arrays<T>& u {out_.upper};
+        l.columns.push_back(static_cast<std::int64_t>(pivots_[k]));
+        l.values.push_back(T(1));
+        for (const candidate& element : kept_) {
+          csr_arrays<T>& factor {element.upper ? u : l};
+          factor.columns.push_back(static_cast<std::int64_t>(element.place));
+          factor.values.push_back(element.value);
+        }
+        u.columns.push_back(static_cast<std::int64_t>(k));
+        u.values.push_back(diagonal_);
+        l.offsets.push_back(static_cast<std::int64_t>(l.values.size()));
+        u.offsets.push_back(static_cast<std::int64_t>(u.values.size()));
+      }
+
+      csr_view<T>              a_;
+      incomplete_lu_rules      rules_;
+      double                   tolerance_;
+      sparse_factors<T>        out_;
+      buffer<T>                x_;                // the column being eliminated, in full
+      std::vector<std::size_t> mark_;             // the step, from 1, that last met each row
+      std::vector<std::size_t> pivots_;           // the row of each pivot
+      ordered_places           waiting_;          // the places in U still to eliminate
+      std::vector<std::size_t> below_;            // the rows met that are not placed
+      std::vector<candidate>   kept_;
+      T                        diagonal_ {};
+      double                   greatest_ {0.0};   // of the column of A
+      std::size_t              free_     {0};     // no row before it is without a place
+      bool                     left_out_ {false}; // whether an element has been
+    };
+
     //! \brief How \ref solve_triangular reads its matrix.
     struct triangular_system
     {
@@ -694,6 +987,22 @@ namespace numerical {
       // A's rows are its transpose's columns: that is the matrix factorised, and A the transpose of the systems solved.
       detail::column_ordering ordering {a.offsets(), a.columns()};
       factors_ = detail::sparse_elimination<T> {{n_, n_, a.offsets().data(), a.columns().data(), a.values().data()}, 1.0}.factors(ordering.order());
+    }
+
+    /*!
+     * \brief Factorises \p a incompletely: the product of the factors is near \p a, and \ref solve a preconditioner.
+     * \throws dimension_error If it is not square.
+     * \throws singular_matrix_error If a column has no pivot that differs from zero, and nothing was left out before it.
+     */
+    sparse_lu_decomposition(const csr_matrix<T>&       a,
+                            const incomplete_lu_rules& rules)
+      : n_ {a.rows()}
+    {
+      if (a.rows() != a.cols()) {
+        throw dimension_error("sparse: the matrix to factorise is not square");
+      }
+      detail::column_ordering ordering {a.offsets(), a.columns()};
+      factors_ = detail::incomplete_elimination<T> {{n_, n_, a.offsets().data(), a.columns().data(), a.values().data()}, rules}.factors(ordering.order());
     }
 
     //! \brief The number of elements of the two factors.

@@ -180,6 +180,24 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_splu(natural, threshold, offsets, rows, values) -> (L, U, perm_r, perm_c)\nThe LU factorisation of a matrix by compressed columns, L and U so too.");
     m.raw("_splu_solve", module_splu_solve, METH_VARARGS,
           "_splu_solve(system, L's three, U's three, perm_r, perm_c, b) -> Tensor\nThe solution by _splu's factors: system 0 A x = b, 1 A.T, 2 A.H.");
+    m.raw("_spilu", module_spilu, METH_VARARGS,
+          "_spilu(natural, drop, fill, threshold, by_area, by_column, dynamic, offsets, rows, values) -> (L, U, perm_r, perm_c)\nAn incomplete LU factorisation, as _splu's.");
+    m.raw("_dia_times", module_dia_times, METH_VARARGS,
+          "_dia_times(rows, cols, offsets, diagonals, x) -> Tensor\nThe product of a matrix by diagonals with a vector or a matrix.");
+    m.raw("_dia_product", module_dia_product, METH_VARARGS,
+          "_dia_product(rows, inner, cols, offsets, diagonals, offsets, diagonals) -> (offsets, diagonals)\nThe product of two matrices by diagonals.");
+    m.raw("_csr_from_dia", module_csr_from_dia, METH_VARARGS,
+          "_csr_from_dia(rows, cols, offsets, diagonals) -> (offsets, columns, values)\nThe elements of a matrix by diagonals that are not zero, by rows.");
+    m.raw("_dia_from_csr", module_dia_from_csr, METH_VARARGS,
+          "_dia_from_csr(cols, offsets, columns, values) -> (offsets, diagonals)\nThe diagonals of a matrix by rows.");
+    m.raw("_csr_blocks", module_csr_blocks, METH_VARARGS,
+          "_csr_blocks(high, wide, cols, offsets, columns, values) -> int\nHow many blocks of a grid hold an element.");
+    m.raw("_bsr_from_csr", module_bsr_from_csr, METH_VARARGS,
+          "_bsr_from_csr(high, wide, cols, offsets, columns, values) -> (offsets, columns, values)\nThe blocks that hold an element, by rows of blocks.");
+    m.raw("_csr_from_bsr", module_csr_from_bsr, METH_VARARGS,
+          "_csr_from_bsr(offsets, columns, blocks) -> (offsets, columns, values)\nEvery element of the blocks, by rows.");
+    m.raw("_bsr_times", module_bsr_times, METH_VARARGS,
+          "_bsr_times(cols, offsets, columns, blocks, x) -> Tensor\nThe product of a matrix by blocks with a vector or a matrix.");
     m.raw("_solve_sparse_triangular", module_solve_sparse_triangular, METH_VARARGS,
           "_solve_sparse_triangular(lower, across, unit, offsets, columns, values, b) -> Tensor\nA triangular system by rows, or by columns (across).");
     m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,

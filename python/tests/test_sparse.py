@@ -20,7 +20,7 @@ try:
 except ImportError:  # pragma: no cover
     ss = None
 
-FORMATS = ("csr", "csc", "coo")
+FORMATS = ("csr", "csc", "coo", "bsr", "dia")
 DTYPES = ("float64", "float32", "complex128", "complex64", "int64", "bool")
 
 
@@ -35,8 +35,14 @@ def drawn(shape, seed, dtype="float64", percent=40):
     return numerical.reshape(numerical.asarray(values, dtype=dtype), shape)
 
 
-def made(form, dense):
-    return getattr(ns, f"{form}_array")(dense)
+def made(form, dense, module=ns):
+    """The array of `dense` in `form`, by blocks of two rows or columns where their number is even."""
+    build = getattr(module, f"{form}_array")
+    return build(dense, blocksize=tuple(1 + (n % 2 == 0) for n in numerical.asarray(dense).shape)) if form == "bsr" else build(dense)
+
+
+# The format of a sum with, or a product by, an array by rows or by columns.
+LINES = {"csr": "csr", "csc": "csc", "coo": "csr", "bsr": "bsr", "dia": "csr"}
 
 
 class AgainstDense(unittest.TestCase):
@@ -59,11 +65,13 @@ class AgainstDense(unittest.TestCase):
     def test_formats_and_shapes(self):
         for form, dtype, dense, a in self.each():
             self.assertEqual((a.shape, a.ndim, a.dtype, a.format), ((4, 6), 2, dtype, form))
-            self.assertEqual(a.nnz, int(numerical.count_nonzero(dense)))
+            self.assertEqual(a.count_nonzero(), int(numerical.count_nonzero(dense)))
+            if form in ("csr", "csc", "coo"):
+                self.assertEqual(a.nnz, a.count_nonzero())
             for other in FORMATS:
                 self.assertSame(a.asformat(other), dense, other)
             self.assertSame(a.tocsr().tocsc().tocoo(), dense, "coo")
-            self.assertSame(a.T, dense.T, {"csr": "csc", "csc": "csr", "coo": "coo"}[form])
+            self.assertSame(a.T, dense.T, {"csr": "csc", "csc": "csr"}.get(form, form))
             self.assertSame(a.transpose((1, 0)).mT, dense)
             self.assertSame(a.reshape(3, -1), numerical.reshape(dense, (3, 8)), "coo")
             self.assertSame(a.reshape((24,)), numerical.reshape(dense, (24,)))
@@ -78,20 +86,20 @@ class AgainstDense(unittest.TestCase):
 
     def test_arithmetic(self):
         for form, dtype, dense, a in self.each(DTYPES[:5]):
-            line = "csr" if form == "coo" else form
+            line = LINES[form]
             other = drawn((4, 6), 2, dtype)
             full = drawn((4, 6), 3, dtype, 100)
             b = made("csc" if form == "csr" else "csr", other)
             self.assertSame(a + b, dense + other, line)
             self.assertSame(a - b, dense - other, line)
             self.assertSame(a * b, dense * other, line)
-            self.assertEqual((a - a).nnz, 0)
+            self.assertEqual((a - a).count_nonzero(), 0)
             self.assertSame(a + other, dense + other)
             self.assertSame(other + a, dense + other)
             self.assertSame(a - other, dense - other)
             self.assertSame(other - a, other - dense)
-            self.assertSame(a * other, dense * other, "coo")
-            self.assertSame(other * a, dense * other, "coo")
+            self.assertSame(a * other, dense * other, "dia" if form == "dia" else "coo")
+            self.assertSame(other * a, dense * other)
             self.assertSame(a * 3, dense * 3, form)
             self.assertSame(2 * a, 2 * dense, form)
             self.assertSame(a.dot(2), 2 * dense)
@@ -121,13 +129,13 @@ class AgainstDense(unittest.TestCase):
             other = drawn((6, 5), 4, dtype)
             c = numerical.asarray(other, dtype=whole)
             x, y = drawn((6,), 5, whole, 100), drawn((4,), 6, whole, 100)
-            line = "csr" if form == "coo" else form
+            line = LINES[form]
 
             def read(product):
                 return product != 0 if dtype == "bool" else product
             self.assertSame(a @ other, read(exact @ c))
             for beside in FORMATS:
-                self.assertSame(a @ made(beside, other), read(exact @ c), line)
+                self.assertSame(a @ made(beside, other), read(exact @ c), "dia" if form == beside == "dia" else line)
             self.assertSame(a @ x, exact @ x)
             self.assertSame(a @ x.tolist(), exact @ x if whole != "float32" and whole != "complex64" else (a @ x.tolist()))
             self.assertSame(a @ x[:, None], (exact @ x)[:, None])
@@ -177,7 +185,7 @@ class AgainstDense(unittest.TestCase):
             self.assertSame(a.sum(axis=0, dtype="complex128"), numerical.sum(numerical.asarray(whole, dtype="complex128"), axis=0))
             self.assertAlmostEqual(complex(a.mean()), complex(numerical.mean(whole)), places=6)
             self.assertEqual(a.mean(dtype="complex128").dtype, "complex128")
-            self.assertEqual(a.count_nonzero(), a.nnz)
+            self.assertEqual(a.count_nonzero(), int(numerical.count_nonzero(dense)))
             for k in (-3, -1, 0, 2, 5):
                 self.assertSame(a.diagonal(k), numerical.diagonal(dense, k))
             self.assertEqual((a.diagonal(6).shape, a.diagonal(-4).shape), ((0,), (0,)))
@@ -204,8 +212,8 @@ class AgainstDense(unittest.TestCase):
                     picked = numerical.asarray(row, dtype="int64") if isinstance(row, list) else row
                     self.assertSame(a[row, col], dense[picked][..., col] if not isinstance(row, int) else dense[row][col])
             for col in ([2, 0, 2], [-1, 5]):
-                self.assertSame(a[:, col], dense[:, numerical.asarray(col)], form)
-                self.assertSame(a[1:, col], dense[1:][:, numerical.asarray(col)], form)
+                self.assertSame(a[:, col], dense[:, numerical.asarray(col)], form if form in ("csr", "csc") else "coo")
+                self.assertSame(a[1:, col], dense[1:][:, numerical.asarray(col)], form if form in ("csr", "csc") else "coo")
                 self.assertSame(a[1, col], dense[1][numerical.asarray(col)])
             self.assertSame(a[[0, 1], [2, -1]], numerical.stack([dense[0, 2], dense[1, 5]]))
             self.assertSame(a[[0, 3], 1], numerical.stack([dense[0, 1], dense[3, 1]]))
@@ -216,8 +224,8 @@ class AgainstDense(unittest.TestCase):
             self.assertSame(a[None, 1], dense[1][None])
             self.assertSame(a[1, None], dense[1][None])
             self.assertSame(a[[True, False, True, False]], dense[::2])
-            self.assertEqual(sorted(a[dense != 0].toarray().tolist() if form == "coo" else a[dense != 0].tolist()), sorted(dense[dense != 0].tolist()))
-            self.assertSame(a[a != 0] if form != "coo" else a[a != 0].toarray(), dense[dense != 0])
+            self.assertEqual(sorted((a[dense != 0].toarray() if ns.issparse(a[dense != 0]) else a[dense != 0]).tolist()), sorted(dense[dense != 0].tolist()))
+            self.assertSame(a[a != 0], dense[dense != 0])
             self.assertSame(numerical.stack([row.toarray() for row in a]), dense)
             for key, message in ((4, "out of range"), ((0, 6), "out of range"), ([4], "out of range"), ([-5], "out of range"), ((0, 0, 0), "Too many"),
                                  (1.5, "invalid index"), ("a", "invalid index"), ([0.5], "invalid index"), ((..., ...), "single ellipsis"),
@@ -321,7 +329,7 @@ class Building(unittest.TestCase):
                                (lambda: ns.csr_array(([1], [0], [0, 1]), shape=(2, 2)), "index pointer size 2 should be 3"),
                                (lambda: ns.csr_array(([1], [3], [0, 1]), shape=(1, 2)), "outside the shape"),
                                (lambda: ns.csr_array(([1, 2], [0], [0, 1])), "differ in length"), (lambda: ns.csr_array(([1], [0], [0, 2])), "must rise from 0"),
-                               (lambda: ns.csr_array((-1, 2)), "cannot be negative"), (lambda: ns.csr_array([[1]]).asformat("dia"), "Format dia is unknown"),
+                               (lambda: ns.csr_array((-1, 2)), "cannot be negative"), (lambda: ns.csr_array([[1]]).asformat("lil"), "Format lil is unknown"),
                                (lambda: ns.csr_array([[1]]).reshape(2, 1), "cannot reshape"), (lambda: ns.csr_array([[1]]).reshape(-1, -1), "one unknown"),
                                (lambda: ns.csr_array([[1]]).reshape(-1, 2), "cannot reshape"), (lambda: ns.csr_array([[1]]).reshape((1, 1), order="A"), "must be 'C' or 'F'"),
                                (lambda: ns.csr_array([[1]]).transpose((0, 1)), "only logical permutation")):
@@ -337,7 +345,7 @@ class Building(unittest.TestCase):
                               (lambda: ns.csr_array((0, 2)).max(), "zero-size array"), (lambda: ns.csr_array((0, 2)).argmax(), "to an empty matrix"),
                               (lambda: ns.csr_array((0, 2)).argmin(axis=0), "along a zero-sized dimension"),
                               (lambda: ns.csr_array((2, 2)).argmax(explicit=True), "to zero matrix when explicit=True"),
-                              (lambda: a.setdiag(1.0, 2), "k exceeds array dimensions"), (lambda: setattr(a, "data", [1.0, 2.0]), "data must be a vector")):
+                              (lambda: a.setdiag(1.0, 2), "k exceeds array dimensions"), (lambda: setattr(a, "data", [1.0, 2.0]), "data must be of the shape")):
             with self.assertRaisesRegex(ValueError, message):
                 call()
         for call in (lambda: a + 1, lambda: a - 1, lambda: 1 - a, lambda: a ** 0, lambda: a.power([1]), lambda: a.maximum("x"), lambda: -ns.csr_array([[True]])):
@@ -354,11 +362,11 @@ class Building(unittest.TestCase):
     def test_in_place(self):
         for form in FORMATS:
             a = made(form, [[1.0, 2.0, 0.0], [0.0, 3.0, 4.0]])
-            a.data = [1.0, 0.0, 3.0, 0.0] if form != "csc" else [1.0, 0.0, 3.0, 0.0]
-            self.assertEqual(a.nnz, 4)
+            a.data = {"bsr": [[[1.0], [0.0]], [[0.0], [3.0]], [[0.0], [0.0]]], "dia": [[1.0, 3.0, 0.0], [0.0, 0.0, 0.0]]}.get(form, [1.0, 0.0, 3.0, 0.0])
+            self.assertEqual(a.nnz, 6 if form == "bsr" else 4)
             self.assertEqual(a.count_nonzero(), 2)
             a.eliminate_zeros()
-            self.assertEqual((a.nnz, a.toarray().tolist()), (2, [[1.0, 0.0, 0.0], [0.0, 3.0, 0.0]]))
+            self.assertEqual((a.nnz, a.toarray().tolist()), (4 if form == "bsr" else 2, [[1.0, 0.0, 0.0], [0.0, 3.0, 0.0]]))
             a.setdiag([7.0, 8.0, 9.0], 1)
             self.assertDense(a, [[1.0, 7.0, 0.0], [0.0, 3.0, 8.0]], form)
             a.setdiag(5.0)
@@ -384,9 +392,9 @@ class Building(unittest.TestCase):
 
     def test_the_functions_that_build(self):
         a, b = ns.csr_array([[1.0, 2.0]]), ns.csr_array([[0.0, 3.0]])
-        self.assertDense(ns.eye_array(2), [[1.0, 0.0], [0.0, 1.0]], "csr")
+        self.assertDense(ns.eye_array(2), [[1.0, 0.0], [0.0, 1.0]], "dia")
         self.assertDense(ns.eye_array(2, 3, k=-1, dtype=int, format="coo"), [[0, 0, 0], [1, 0, 0]], "coo")
-        self.assertDense(ns.diags_array([1, 2]), [[1, 0], [0, 2]], "csr")
+        self.assertDense(ns.diags_array([1, 2]), [[1, 0], [0, 2]], "dia")
         self.assertEqual((ns.diags_array([1, 2]).dtype, ns.diags_array([1, 2], dtype="float32").dtype), ("int64", "float32"))
         self.assertEqual((ns.csr_array([[-1, 2]]).maximum(0).nnz, abs(ns.csr_array([[True, False]])).dtype), (1, "bool"))
         self.assertDense(ns.diags_array([[1.0], [2.0, 5.0]], offsets=[0, -1], shape=(3, 2), format="csc"), [[1.0, 0.0], [2.0, 1.0], [0.0, 5.0]], "csc")
@@ -453,8 +461,7 @@ class BesideScipy(unittest.TestCase):
 
     def answer(self, question, module, read, form, dtype):
         dense = [np.asarray(drawn(shape, seed, dtype)) for shape, seed in (((4, 6), 1), ((4, 6), 2), ((6, 3), 3), ((4, 6), 4))]
-        make = getattr(module, f"{form}_array")
-        names = {"A": make(read(dense[0])), "B": make(read(dense[1])), "C": make(read(dense[2])), "D": read(dense[3]), "s": module}
+        names = {"A": made(form, read(dense[0]), module), "B": made(form, read(dense[1]), module), "C": made(form, read(dense[2]), module), "D": read(dense[3]), "s": module}
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             with np.errstate(all="ignore"):
@@ -471,6 +478,8 @@ class BesideScipy(unittest.TestCase):
                 if dtype == "int64" and "kronsum" in question:
                     continue  # SciPy's of integers is of floats
                 with self.subTest(question=question, format=form, dtype=dtype):
+                    if form in ("bsr", "dia") and any(part in question for part in ("[", "max(", "min(", "argmax")):
+                        continue  # SciPy's take no part of these by index, nor an extreme of a dia_array
                     ours, theirs = (self.answer(question, module, read, form, dtype) for module, read in ((ns, numerical.asarray), (ss, np.asarray)))
                     if question != "A * A[:1]":
                         self.assertEqual(ours[0], theirs[0])

@@ -658,7 +658,7 @@ numerical.differentiate
 numerical.sparse
 ----------------
 
-``scipy.sparse``'s arrays by compressed rows, by compressed columns and by positions, and the functions that build them.
+``scipy.sparse``'s arrays by compressed rows, by compressed columns, by positions, by blocks and by diagonals, and the functions that build them.
 
 .. module:: numerical.sparse
 
@@ -668,9 +668,14 @@ numerical.sparse
 .. autoclass:: numerical.sparse.csc_array
 .. autoclass:: numerical.sparse.coo_array
    :members: row, col, has_canonical_format, sum_duplicates
+.. autoclass:: numerical.sparse.bsr_array
+   :members: blocksize
+.. autoclass:: numerical.sparse.dia_array
+   :members: offsets
 .. autoclass:: numerical.sparse.sparray
 .. autofunction:: numerical.sparse.eye_array
 .. autofunction:: numerical.sparse.diags_array
+.. autofunction:: numerical.sparse.random_array
 .. autofunction:: numerical.sparse.block_array
 .. autofunction:: numerical.sparse.block_diag
 .. autofunction:: numerical.sparse.hstack
@@ -695,6 +700,7 @@ numerical.sparse.linalg
    :members: matvec, rmatvec, matmat, rmatmat, dot, rdot, adjoint, transpose, H, T
 .. autofunction:: numerical.sparse.linalg.aslinearoperator
 .. autofunction:: numerical.sparse.linalg.splu
+.. autofunction:: numerical.sparse.linalg.spilu
 .. autofunction:: numerical.sparse.linalg.factorized
 .. autofunction:: numerical.sparse.linalg.spsolve
 .. autofunction:: numerical.sparse.linalg.spsolve_triangular

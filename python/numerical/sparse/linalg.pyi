@@ -20,6 +20,7 @@ from numerical._sparse_solve import is_sptriangular as is_sptriangular
 from numerical._sparse_solve import matrix_power as matrix_power
 from numerical._sparse_solve import norm as norm
 from numerical._sparse_solve import spbandwidth as spbandwidth
+from numerical._sparse_solve import spilu as spilu
 from numerical._sparse_solve import splu as splu
 from numerical._sparse_solve import spsolve as spsolve
 from numerical._sparse_solve import spsolve_triangular as spsolve_triangular
@@ -30,5 +31,5 @@ from numerical._sparse_eigen import svds as svds
 
 __all__ = ["ArpackError", "ArpackNoConvergence", "LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator",
            "bicg", "bicgstab", "cg", "cgs", "eigsh", "factorized", "gcrotmk", "gmres", "inv", "is_sptriangular",
-           "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "splu", "spsolve",
+           "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "spilu", "splu", "spsolve",
            "spsolve_triangular", "svds", "tfqmr"]

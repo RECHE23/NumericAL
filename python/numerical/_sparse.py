@@ -1,11 +1,12 @@
-"""Sparse arrays: numerical.sparse's coo_array, csr_array and csc_array, and the functions that build them, as
-scipy.sparse's, on Tensors. The arrays by compressed rows or columns are canonical: the indices of each line in order, no
-position twice."""
+"""Sparse arrays: numerical.sparse's coo_array, csr_array, csc_array, bsr_array and dia_array, and the functions that build them, as
+scipy.sparse's, on Tensors. The arrays by compressed rows, columns or rows of blocks are canonical: the indices of each line in
+order, no position twice."""
 
 import itertools as _itertools
 import math as _math
 import numbers as _numbers
 import operator as _operator
+import random as _random
 import types as _types
 import warnings as _warnings
 
@@ -22,7 +23,8 @@ class SparseEfficiencyWarning(SparseWarning):
     """An operation whose answer is mostly not zero."""
 
 
-_NAMES = {"csr": "Compressed Sparse Row", "csc": "Compressed Sparse Column", "coo": "COOrdinate"}
+_NAMES = {"csr": "Compressed Sparse Row", "csc": "Compressed Sparse Column", "coo": "COOrdinate", "bsr": "Block Sparse Row",
+          "dia": "DIAgonal"}
 _PLUS, _MINUS, _TIMES, _MAXIMUM, _MINIMUM, _UNEQUAL, _LESS, _GREATER = range(8)  # numerical::sparse_operation's
 
 
@@ -184,7 +186,7 @@ class sparray:
     def data(self, values):
         values = _nl.asarray(values)
         if values.shape != self._data.shape:
-            raise ValueError(f"data must be a vector of the {self._data.shape[0]} elements stored, not of shape {values.shape}")
+            raise ValueError(f"data must be of the shape of the elements stored, {self._data.shape}, not {values.shape}")
         self._data = values
 
     @property
@@ -196,7 +198,8 @@ class sparray:
 
     def count_nonzero(self, axis=None):
         """The elements that are not zero, of the whole array or along `axis`."""
-        count = csr_array._like(self, self._data != 0).sum(axis=axis)
+        a = self._one_by_one()
+        count = csr_array._like(a, a._data != 0).sum(axis=axis)
         return count.item() if axis is None else count
 
     def __len__(self):
@@ -212,7 +215,11 @@ class sparray:
 
     def __repr__(self):
         return (f"<{_NAMES[self.format]} sparse array of dtype '{self.dtype}'\n"
-                f"\twith {self.nnz} stored elements and shape {self.shape}>")
+                f"\twith {self.nnz} stored elements{self._layout()} and shape {self.shape}>")
+
+    def _layout(self):
+        """What the format says of itself beside the number of elements."""
+        return ""
 
     def __str__(self):
         if not self.nnz:
@@ -230,7 +237,7 @@ class sparray:
     # -- formats -----------------------------------------------------------------------------------------------------
 
     def asformat(self, format, copy=False):
-        """The array in `format`, ``'csr'``, ``'csc'`` or ``'coo'``; itself for its own or None."""
+        """The array in `format`, ``'csr'``, ``'csc'``, ``'coo'``, ``'bsr'`` or ``'dia'``; itself for its own or None."""
         if format is None or format == self.format:
             return self.copy() if copy else self
         if format not in _FORMATS:
@@ -248,6 +255,14 @@ class sparray:
     def tocoo(self, copy=False):
         """The array by the position of each element."""
         return self.asformat("coo", copy)
+
+    def todia(self, copy=False):
+        """The array by diagonals."""
+        return self.asformat("dia", copy)
+
+    def tobsr(self, blocksize=None, copy=False):
+        """The array by compressed rows of blocks of `blocksize`, by default one the elements fill well."""
+        return self.asformat("bsr", copy) if blocksize is None else bsr_array(self, blocksize=blocksize)
 
     def copy(self):
         """Another array of the same elements."""
@@ -293,7 +308,7 @@ class sparray:
             return self
         whole = self.tocoo()
         axes = range(self.ndim) if order == "C" else reversed(range(self.ndim))
-        flat = _nl.zeros(self.nnz, dtype="int64")
+        flat = _nl.zeros(whole.nnz, dtype="int64")
         for axis in axes:
             flat = flat * self.shape[axis] + whole.coords[axis]
         coords = [None] * len(extents)
@@ -337,6 +352,10 @@ class sparray:
     def _lines(self):
         """This array by compressed rows, or columns where it is by those."""
         return self if self.format in ("csr", "csc") else self.tocsr()
+
+    def _one_by_one(self):
+        """This array, or one by compressed rows where its data hold more than its elements, a vector."""
+        return self
 
     def _combined(self, operation, other):
         """`self op other` for two sparse arrays of one shape, in the format of this one."""
@@ -479,12 +498,8 @@ class sparray:
         dtype = _nl.result_type(self.dtype, other.dtype)
         if isinstance(other, sparray):
             return self._times_sparse(other, dtype)
-        a = self._lines()
-        values, x = (_arithmetic(_of_dtype(v, dtype)) for v in (a._data, other))
-        by_columns = a.format == "csc"
-        minor = a._minor
-        y = _native(_numerical._csr_times, by_columns, minor, a._offsets, a._indices, values, x)
-        y = _of_dtype(y, dtype)
+        a = self._lines() if self.format == "coo" else self
+        y = _of_dtype(a._times(*(_arithmetic(_of_dtype(v, dtype)) for v in (a._data, other))), dtype)
         return y if self.ndim == 2 else y[0]
 
     def _times_sparse(self, other, dtype):
@@ -609,7 +624,7 @@ class sparray:
         """The sum of every element, or along `axis`, a Tensor; the integers' and bools' in int64."""
         if out is not None:
             raise TypeError("a Tensor is immutable: sum answers a new one, `out` is not taken")
-        a = self if dtype is None else self.astype(dtype)
+        a = (self if dtype is None else self.astype(dtype))._one_by_one()
         axis = a._axis(axis)
         values = _arithmetic(a._data)
         if axis is None:
@@ -755,7 +770,11 @@ _OPPOSITE = {"==": "!=", "!=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">"}
 
 
 def _from_scipy(x):
-    """One of scipy.sparse's arrays or matrices as a coo_array."""
+    """One of scipy.sparse's arrays or matrices as an array by blocks or by diagonals where it is, else as a coo_array."""
+    form = getattr(x, "format", None)
+    if form in ("bsr", "dia") and hasattr(x, "data"):
+        data = _nl.asarray(x.data, dtype=_dtype_name(x.dtype))
+        return dia_array((data, x.offsets), shape=x.shape) if form == "dia" else bsr_array((data, x.indices, x.indptr), shape=x.shape)
     whole = x.tocoo()
     coords = whole.coords if hasattr(whole, "coords") else (whole.row, whole.col)
     if len(whole.shape) > 2:
@@ -856,8 +875,8 @@ class coo_array(sparray):
         return coo_array._of(self.coords[::-1], self._data, self._shape[::-1])
 
 
-class _Compressed(sparray):
-    """The arrays by compressed lines: `_offsets`, `_indices` and `_data`, canonical."""
+class _Indexed(sparray):
+    """The arrays by lines, of elements or of blocks: `_offsets`, `_indices` and `_data`, canonical."""
 
     @classmethod
     def _canonical(cls, offsets, indices, data, shape):
@@ -870,11 +889,44 @@ class _Compressed(sparray):
     def _with(self, data):
         return type(self)._canonical(self._offsets, self._indices, data, self._shape)
 
+    @property
+    def indptr(self):
+        """Where each line starts among the elements (or the blocks), and the last one ends, an int64 Tensor."""
+        return self._offsets
+
+    @property
+    def indices(self):
+        """The index of each element (or block) in its line, an int64 Tensor."""
+        return self._indices
+
+    has_sorted_indices = True
+    has_canonical_format = True
+
+    def sort_indices(self):
+        """Nothing to do: the indices are in order."""
+
+    def sum_duplicates(self):
+        """Nothing to do: no position is stored twice."""
+
+    def sorted_indices(self):
+        """The array itself: its indices are in order."""
+        return self
+
+
+class _Compressed(_Indexed):
+    """The arrays by compressed lines of elements."""
+
+    def _times(self, values, x):
+        """The product of the matrix of `values` in the places of this one's elements with `x`."""
+        return _native(_numerical._csr_times, self.format == "csc", self._minor, self._offsets, self._indices, values, x)
+
     def _numeric(self):
         """The three parts as the extension takes them."""
         return self._offsets, self._indices, _arithmetic(self._data)
 
     def _take(self, other):
+        if other.format in ("bsr", "dia"):
+            other = other._by_rows()
         if other.format != self.format:
             other = other._compressed(type(self)) if other.format == "coo" else other._other()
         self._offsets, self._indices, self._data, self._shape = other._offsets, other._indices, other._data, other._shape
@@ -900,29 +952,6 @@ class _Compressed(sparray):
     def _minor(self):
         """The extent of the axis the indices are of."""
         return self._swapped(self._matrix_shape)[1]
-
-    @property
-    def indptr(self):
-        """Where each line starts among the elements, and the last one ends, an int64 Tensor."""
-        return self._offsets
-
-    @property
-    def indices(self):
-        """The index of each element in its line, an int64 Tensor."""
-        return self._indices
-
-    has_sorted_indices = True
-    has_canonical_format = True
-
-    def sort_indices(self):
-        """Nothing to do: the indices are in order."""
-
-    def sum_duplicates(self):
-        """Nothing to do: no position is stored twice."""
-
-    def sorted_indices(self):
-        """The array itself: its indices are in order."""
-        return self
 
     def _majors(self):
         """The line of each element."""
@@ -1126,7 +1155,343 @@ class csc_array(_Compressed):
         return pair[::-1]
 
 
-_FORMATS = {"csr": csr_array, "csc": csc_array, "coo": coo_array}
+def _matrix_of(other, name):
+    """`other`, for the conversion to a format of matrices only, by compressed rows."""
+    if other.ndim != 2:
+        raise ValueError(f"Cannot convert a {other.ndim}d sparse array to {name} format")
+    return other.tocsr()
+
+
+def _block_size(a):
+    """The block of greatest size, up to 6 × 6, that the elements of `a`, by compressed rows, fill well, by scipy.sparse's rule."""
+    def filled(side):
+        if any(n % side for n in a.shape):
+            return 0.0
+        return a.nnz / (side * side * _numerical._csr_blocks(side, side, a._minor, *a._numeric()))
+
+    if not a.nnz:
+        return 1, 1
+    two, three = filled(2), filled(3)
+    if two > 0.85 and three > 0.85:
+        side = 6 if filled(6) > 0.7 else 3
+    else:
+        side = 4 if filled(4) > 0.7 else 3 if three > 0.7 else 2 if two > 0.7 else 1
+    return side, side
+
+
+class bsr_array(_Indexed):
+    """A sparse array by compressed rows of dense blocks, as ``scipy.sparse.bsr_array``, of two axes: quick products where the elements
+    come in blocks of one size.
+
+    Args:
+        arg1: ``(data, indices, indptr)``, the blocks (a Tensor of three axes), the column of blocks of each and where each row of
+            blocks starts; ``(data, (row, col))``, the elements and their positions; a shape, for an array of zeros; a dense array; or
+            another sparse array, scipy.sparse's too.
+        shape: The extents, multiples of the block's.
+        dtype: The elements' dtype; by default their own.
+        copy: Accepted for SciPy's signature; ignored.
+        blocksize: The extents of a block; by default the data's, or one the elements fill well.
+        maxprint: The most elements ``str`` shows.
+
+    The blocks of a row are always in order, none twice. A slice or an element is taken as of a csr_array.
+
+    Examples:
+        >>> from numerical.sparse import bsr_array
+        >>> a = bsr_array([[1.0, 2.0, 0.0, 0.0], [3.0, 4.0, 0.0, 0.0], [0.0, 0.0, 5.0, 6.0], [0.0, 0.0, 7.0, 8.0]])
+        >>> a.blocksize, a.indices.tolist(), a.data[1].tolist()
+        ((2, 2), [0, 1], [[5.0, 6.0], [7.0, 8.0]])
+        >>> a @ [1.0, 1.0, 1.0, 1.0]
+        numerical.Tensor([3.0, 7.0, 11.0, 15.0], dtype=float64)
+    """
+
+    format = "bsr"
+    _ranks = (2,)
+
+    def __init__(self, arg1, shape=None, dtype=None, copy=False, blocksize=None, *, maxprint=None):
+        if blocksize is not None:
+            try:
+                sides = tuple(_operator.index(n) for n in blocksize)
+            except TypeError:
+                sides = ()
+            if len(sides) != 2 or min(sides) < 1:
+                raise ValueError(f"invalid blocksize {blocksize}")
+            blocksize = sides
+        self._sides = blocksize
+        super().__init__(arg1, shape, dtype, copy, maxprint=maxprint)
+
+    @classmethod
+    def _canonical(cls, offsets, indices, data, shape):
+        self = super()._canonical(offsets, indices, data, shape)
+        self._sides = data.shape[1:]
+        return self
+
+    @property
+    def blocksize(self):
+        """The extents of a block."""
+        return self._data.shape[1:]
+
+    @property
+    def nnz(self):
+        """The number of elements stored, the zeros of the blocks included."""
+        return self._data.size
+
+    size = nnz
+
+    def _layout(self):
+        return " (blocksize={}x{})".format(*self.blocksize)
+
+    def _empty(self, shape, dtype):
+        high, wide = self._sides or (1, 1)
+        if shape[0] % high or shape[1] % wide:
+            raise ValueError("shape must be multiple of blocksize")
+        self._offsets, self._indices = _nl.zeros(shape[0] // high + 1, dtype="int64"), _nl.zeros(0, dtype="int64")
+        self._data, self._shape, self._sides = _nl.zeros((0, high, wide), dtype=dtype), shape, (high, wide)
+
+    def _from_parts(self, parts, shape):
+        if len(parts) == 2:
+            self._take(coo_array(parts, shape))
+            return
+        data, indices, offsets = parts
+        data, indices, offsets = _nl.asarray(data), _integers(indices), _integers(offsets)
+        if data.ndim != 3:
+            raise ValueError(f"BSR data must be 3-dimensional, got shape={data.shape}")
+        high, wide = data.shape[1:]
+        if self._sides not in (None, (high, wide)):
+            raise ValueError(f"mismatching blocksize={self._sides} vs {(high, wide)}")
+        if not high or not wide:
+            raise ValueError(f"invalid blocksize {(high, wide)}")
+        if shape is None:
+            shape = ((offsets.shape[0] - 1) * high, (_nl.max(indices).item() + 1 if indices.shape[0] else 0) * wide)
+        shape = _extents(shape, self._ranks)
+        if shape[0] % high or shape[1] % wide:
+            raise ValueError("shape must be multiple of blocksize")
+        if offsets.shape[0] != shape[0] // high + 1:
+            raise ValueError(f"index pointer size ({offsets.shape[0]}) should be ({shape[0] // high + 1})")
+        if indices.shape[0] != data.shape[0]:
+            raise ValueError("indices and data should have the same size")
+        places = _nl.arange(data.shape[0])
+        starts, columns, order = _native(_numerical._csr_from_arrays, shape[1] // wide, offsets, indices, places)
+        self._sides = (high, wide)
+        if columns.shape[0] == indices.shape[0]:
+            self._offsets, self._indices, self._data, self._shape = starts, columns, data[order], shape
+            return
+        # Blocks given twice are summed, element by element.
+        lines = _nl.repeat(_nl.arange(offsets.shape[0] - 1), _nl.diff(offsets))
+        row = _nl.reshape(lines, (-1, 1, 1)) * high + _nl.reshape(_nl.arange(high), (1, -1, 1))
+        col = _nl.reshape(indices, (-1, 1, 1)) * wide + _nl.reshape(_nl.arange(wide), (1, 1, -1))
+        coords = tuple(_nl.reshape(_nl.broadcast_to(c, data.shape), (-1,)) for c in (row, col))
+        self._take(coo_array._of(coords, _nl.reshape(data, (-1,)), shape))
+
+    def _take(self, other):
+        if other.format != "bsr" or self._sides not in (None, other.blocksize):
+            a = _matrix_of(other, "bsr")
+            high, wide = self._sides or _block_size(a)
+            if a.shape[0] % high or a.shape[1] % wide:
+                raise ValueError(f"invalid blocksize {(high, wide)}")
+            offsets, indices, values = _native(_numerical._bsr_from_csr, high, wide, a._minor, *a._numeric())
+            other = bsr_array._canonical(offsets, indices, _of_dtype(_nl.reshape(values, (-1, high, wide)), a.dtype), a.shape)
+        self._offsets, self._indices, self._data, self._shape = other._offsets, other._indices, other._data, other._shape
+        self._sides = other._sides
+
+    def _by_rows(self):
+        offsets, indices, values = _native(_numerical._csr_from_bsr, self._offsets, self._indices, _arithmetic(self._data))
+        return csr_array._canonical(offsets, indices, _of_dtype(values, self.dtype), self._shape)
+
+    _one_by_one = _by_rows
+
+    def _by_position(self):
+        return self._by_rows()._by_position()
+
+    def _pruned(self):
+        kept = _nl.any(self._data != 0, axis=(1, 2))
+        before = _nl.concat([_nl.zeros(1, dtype="int64"), _nl.cumsum(_nl.asarray(kept, dtype="int64"))])
+        return bsr_array._canonical(before[self._offsets], self._indices[kept], self._data[kept], self._shape)
+
+    def _turned(self):
+        places = _nl.arange(self._indices.shape[0])
+        offsets, indices, order = _native(_numerical._csr_transposed, self._shape[1] // self.blocksize[1], self._offsets, self._indices, places)
+        return bsr_array._canonical(offsets, indices, _nl.permute_dims(self._data[order], (0, 2, 1)), self._shape[::-1])
+
+    def _combined(self, operation, other):
+        found = super()._combined(operation, other)
+        return found.tobsr(self.blocksize) if operation <= _TIMES else found
+
+    def _times(self, values, x):
+        return _native(_numerical._bsr_times, self._shape[1], self._offsets, self._indices, values, x)
+
+    def _times_sparse(self, other, dtype):
+        found = self._by_rows()._times_sparse(other, dtype)
+        return found.tobsr((self.blocksize[0], other.blocksize[1] if other.format == "bsr" else 1)) if other.ndim == 2 else found
+
+
+class dia_array(sparray):
+    """A sparse array by diagonals, as ``scipy.sparse.dia_array``, of two axes: the least memory and the quickest products where the elements
+    lie on a few diagonals.
+
+    Args:
+        arg1: ``(data, offsets)``, a row of `data` for each diagonal and the place of each (0 the main one, above it positive): the
+            element of column ``j`` on diagonal ``offsets[d]`` is ``data[d, j]``; a shape, for an array of zeros; a dense array; or
+            another sparse array, scipy.sparse's too.
+        shape: The extents, asked beside ``(data, offsets)``.
+        dtype: The elements' dtype; by default their own.
+        copy: Accepted for SciPy's signature; ignored.
+        maxprint: The most elements ``str`` shows.
+
+    A slice or an element is taken as of a csr_array.
+
+    Examples:
+        >>> from numerical.sparse import dia_array
+        >>> a = dia_array(([[1.0, 2.0, 3.0], [0.0, 4.0, 5.0]], [0, 1]), shape=(3, 3))
+        >>> a.toarray()
+        numerical.Tensor([[1.0, 4.0, 0.0],
+                          [0.0, 2.0, 5.0],
+                          [0.0, 0.0, 3.0]], dtype=float64)
+        >>> a @ [1.0, 1.0, 1.0]
+        numerical.Tensor([5.0, 7.0, 3.0], dtype=float64)
+    """
+
+    format = "dia"
+    _ranks = (2,)
+
+    @classmethod
+    def _of(cls, offsets, data, shape):
+        """The array of these int64 offsets and rows of diagonals, trusted."""
+        self = cls.__new__(cls)
+        self.maxprint = 50
+        self._offsets, self._data, self._shape = offsets, data, shape
+        return self
+
+    @property
+    def offsets(self):
+        """The place of each diagonal, an int64 Tensor."""
+        return self._offsets
+
+    @property
+    def nnz(self):
+        """The number of elements stored inside the matrix, zeros included."""
+        rows, cols = self._shape
+        last = _nl.minimum(self._offsets + rows, min(self._data.shape[1], cols))
+        return _nl.sum(_nl.maximum(last - _nl.maximum(self._offsets, 0), 0)).item()
+
+    size = nnz
+
+    def _layout(self):
+        return f" ({self._data.shape[0]} diagonals)"
+
+    def _with(self, data):
+        return dia_array._of(self._offsets, data, self._shape)
+
+    def _empty(self, shape, dtype):
+        self._offsets, self._data, self._shape = _nl.zeros(0, dtype="int64"), _nl.zeros((0, 0), dtype=dtype), shape
+
+    def _from_parts(self, parts, shape):
+        if len(parts) != 2:
+            raise ValueError("unrecognized form for dia_array constructor")
+        if shape is None:
+            raise ValueError("expected a shape argument")
+        data, offsets = (_nl.asarray(part) for part in parts)
+        data = _nl.reshape(data, (1, -1)) if data.ndim < 2 else data
+        if offsets.ndim > 1:
+            raise ValueError("offsets array must have rank 1")
+        if data.ndim != 2:
+            raise ValueError("data array must have rank 2")
+        offsets = _integers(offsets)
+        if data.shape[0] != offsets.shape[0]:
+            raise ValueError(f"number of diagonals ({data.shape[0]}) does not match the number of offsets ({offsets.shape[0]})")
+        if len(set(offsets.tolist())) != offsets.shape[0]:
+            raise ValueError("offset array contains duplicate values")
+        self._offsets, self._data, self._shape = offsets, data, _extents(shape, self._ranks)
+
+    def _take(self, other):
+        if other.format != "dia":
+            a = _matrix_of(other, "dia")
+            offsets, data = _native(_numerical._dia_from_csr, a._minor, *a._numeric())
+            if offsets.shape[0] > 100:
+                _warnings.warn(f"Constructing a DIA matrix with {offsets.shape[0]} diagonals is inefficient", SparseEfficiencyWarning, stacklevel=5)
+            other = dia_array._of(offsets, _of_dtype(data, a.dtype), a.shape)
+        self._offsets, self._data, self._shape = other._offsets, other._data, other._shape
+
+    def _by_rows(self):
+        offsets, indices, values = _native(_numerical._csr_from_dia, *self._shape, self._offsets, _arithmetic(self._data))
+        return csr_array._canonical(offsets, indices, _of_dtype(values, self.dtype), self._shape)
+
+    _one_by_one = _by_rows
+
+    def _by_position(self):
+        return self._by_rows()._by_position()
+
+    def _pruned(self):
+        return self._by_rows().todia()
+
+    def _turned(self):
+        rows, cols = self._shape
+        data = self._wide(max(rows, cols, self._data.shape[1]))
+        width = data.shape[1]
+        columns = _nl.arange(rows) + _nl.reshape(self._offsets, (-1, 1))
+        inside = (columns >= 0) & (columns < cols)
+        found = _nl.take_along_axis(data, _nl.where(inside, columns, 0), axis=1) if width else data
+        return dia_array._of(-self._offsets, _nl.where(inside, found, _nl.zeros((), dtype=self.dtype)), (cols, rows))
+
+    def _wide(self, width):
+        """The diagonals cut to `width` columns, or stretched with zeros."""
+        have = self._data.shape[1]
+        if have >= width:
+            return self._data[:, :width]
+        return _nl.concat([self._data, _nl.zeros((self._data.shape[0], width - have), dtype=self.dtype)], axis=1)
+
+    def _spread(self, offsets, width):
+        """The diagonals `offsets`, in increasing order, of `width` columns each, zero where this array has none."""
+        data = _nl.concat([self._wide(width), _nl.zeros((1, width), dtype=self.dtype)])
+        place = {k: d for d, k in enumerate(self._offsets.tolist())}
+        return data[_nl.asarray([place.get(k, data.shape[0] - 1) for k in offsets], dtype="int64")]
+
+    def _combined(self, operation, other):
+        if other.format in ("bsr", "csc") and operation == _PLUS:
+            return other._combined(operation, self)
+        if other.format != "dia" or operation > _TIMES:
+            return super()._combined(operation, other)
+        mine, theirs = set(self._offsets.tolist()), set(other._offsets.tolist())
+        dtype = _nl.result_type(self.dtype, other.dtype)
+        a, b = self.astype(dtype), other.astype(dtype)
+        if operation == _TIMES:
+            offsets, width = sorted(mine & theirs), min(self._data.shape[1], other._data.shape[1])
+        elif self._offsets.tolist() == other._offsets.tolist() and self._data.shape == other._data.shape:
+            offsets, width = None, None
+        else:
+            offsets = sorted(mine | theirs)
+            width = max(self._data.shape[1], other._data.shape[1])
+        x, y = (_arithmetic(m._data if offsets is None else m._spread(offsets, width)) for m in (a, b))
+        data = x + y if operation == _PLUS else x - y if operation == _MINUS else x * y
+        offsets = self._offsets if offsets is None else _nl.asarray(offsets, dtype="int64")
+        return dia_array._of(offsets, _of_dtype(data, dtype), self._shape)
+
+    def multiply(self, other):
+        """The product element by element with a number, a sparse array or a dense one, broadcast."""
+        found = super().multiply(other)
+        dense = found is not NotImplemented and _number(other) is None and not isinstance(other, sparray) and not _foreign(other)
+        return found.todia() if dense and found.shape == self._shape else found
+
+    def _times(self, values, x):
+        return _native(_numerical._dia_times, *self._shape, self._offsets, values, x)
+
+    def _times_sparse(self, other, dtype):
+        if other.format != "dia":
+            return super()._times_sparse(other, dtype)
+        parts = (_arithmetic(_of_dtype(m._data, dtype)) for m in (self, other))
+        shape = (self._shape[0], other._shape[1])
+        offsets, data = _native(_numerical._dia_product, self._shape[0], *other._shape, self._offsets, next(parts), other._offsets, next(parts))
+        return dia_array._of(offsets, _of_dtype(data, dtype), shape)
+
+    def diagonal(self, k=0):
+        """The diagonal `k` above the main one, a Tensor."""
+        rows, cols = self._shape
+        if k <= -rows or k >= cols:
+            return _nl.zeros(0, dtype=self.dtype)
+        first, last = max(k, 0), min(rows + k, cols)
+        return self._spread([k], max(last, self._data.shape[1]))[0][first:last]
+
+
+_FORMATS = {"csr": csr_array, "csc": csc_array, "coo": coo_array, "bsr": bsr_array, "dia": dia_array}
 
 
 def _compressed(self, kind):
@@ -1150,7 +1515,7 @@ def _as_sparse(x):
 
 
 def eye_array(m, n=None, *, k=0, dtype=float, format=None):
-    """Ones on the diagonal `k` of an ``m × n`` array, as ``scipy.sparse.eye_array``, by compressed rows by default.
+    """Ones on the diagonal `k` of an ``m × n`` array, as ``scipy.sparse.eye_array``, by diagonals by default.
 
     Examples:
         >>> from numerical.sparse import eye_array
@@ -1160,22 +1525,17 @@ def eye_array(m, n=None, *, k=0, dtype=float, format=None):
     """
     m = _operator.index(m)
     n = m if n is None else _operator.index(n)
-    shape = _extents((m, n), (2,))
-    count = min(m + min(k, 0), n - max(k, 0))
-    if count < 0:
-        raise ValueError(f"Offset {k} (index 0) out of bounds")
-    steps = _nl.arange(count)
-    return coo_array._of((steps + max(-k, 0), steps + max(k, 0)), _nl.ones(count, dtype=_dtype_name(dtype)), shape).asformat(format or "csr")
+    return diags_array(_nl.ones(1, dtype=_dtype_name(dtype)), offsets=[k], shape=(m, n), format=format)
 
 
 def diags_array(diagonals, /, *, offsets=0, shape=None, format=None, dtype=None):
-    """The array of these diagonals, as ``scipy.sparse.diags_array``, by compressed rows by default (SciPy's by diagonals).
+    """The array of these diagonals, as ``scipy.sparse.diags_array``, by diagonals by default.
 
     Args:
         diagonals: One vector, or a list of them beside a list of `offsets`; a single element fills its diagonal.
         offsets: The diagonal of each, 0 the main one, above it positive.
         shape: The extents; by default the square the first diagonal fits.
-        format: ``'csr'``, ``'csc'`` or ``'coo'``.
+        format: As :meth:`sparray.asformat`'s.
         dtype: The elements' dtype; by default the diagonals' (at least float64 where SciPy warns that it casts integers).
 
     Examples:
@@ -1188,6 +1548,8 @@ def diags_array(diagonals, /, *, offsets=0, shape=None, format=None, dtype=None)
         if len(diagonals) and _number(diagonals[0]) is None:
             raise ValueError("Different number of diagonals and offsets.")
         diagonals, offsets = [diagonals], [offsets]
+    elif len(offsets) == 1 and len(diagonals) and _number(diagonals[0]) is not None:
+        diagonals = [diagonals]
     diagonals = [_nl.atleast_1d(_nl.asarray(d)) for d in diagonals]
     offsets = [_operator.index(_number(k)) for k in (offsets.tolist() if hasattr(offsets, "tolist") else offsets)]
     if len(diagonals) != len(offsets):
@@ -1199,18 +1561,101 @@ def diags_array(diagonals, /, *, offsets=0, shape=None, format=None, dtype=None)
         shape = (side, side)
     m, n = _extents(shape, (2,))
     dtype = _nl.result_type(*(d.dtype for d in diagonals)) if dtype is None else _dtype_name(dtype)
-    rows, cols, data = [], [], []
-    for place, (diagonal, k) in enumerate(zip(diagonals, offsets)):
-        count = min(m + min(k, 0), n - max(k, 0))
+    counts = [min(m + min(k, 0), n - max(k, 0)) for k in offsets]
+    width = max([0, *(count + max(k, 0) for count, k in zip(counts, offsets))])
+    lines = []
+    for place, (diagonal, k, count) in enumerate(zip(diagonals, offsets, counts)):
         if count < 0:
             raise ValueError(f"Offset {k} (index {place}) out of bounds")
         if diagonal.shape[0] < count and diagonal.shape[0] != 1:
             raise ValueError(f"Diagonal length (index {place}: {diagonal.shape[0]} at offset {k}) does not agree with array size ({m}, {n}).")
-        steps = _nl.arange(count)
-        rows.append(steps + max(-k, 0))
-        cols.append(steps + max(k, 0))
-        data.append(_of_dtype(_nl.broadcast_to(diagonal, (count,)) if diagonal.shape[0] == 1 else diagonal[:count], dtype))
-    return coo_array._of((_nl.concat(rows), _nl.concat(cols)), _nl.concat(data), (m, n)).asformat(format or "csr")
+        diagonal = _of_dtype(_nl.broadcast_to(diagonal, (count,)) if diagonal.shape[0] == 1 else diagonal[:count], dtype)
+        first = max(k, 0)
+        lines.append(_nl.concat([_nl.zeros(first, dtype=dtype), diagonal, _nl.zeros(width - first - count, dtype=dtype)]))
+    return dia_array._of(_nl.asarray(offsets, dtype="int64"), _nl.stack(lines), (m, n)).asformat(format)
+
+
+def random_array(shape, *, density=0.01, format="coo", dtype=None, rng=None, data_sampler=None):
+    """An array of drawn elements at drawn positions, as ``scipy.sparse.random_array``: of one or two axes.
+
+    Args:
+        shape: The extents.
+        density: The part of the elements stored, from 0 to 1.
+        format: As :meth:`sparray.asformat`'s.
+        dtype: The elements' dtype, float64 by default.
+        rng: A ``numpy.random.Generator``, or a seed: SciPy's array then, element for element. Without NumPy, a ``random.Random`` or its
+            seed. None draws another array at each call.
+        data_sampler: A function ``f(size=n)`` that answers the elements; by default they are uniform in [0, 1), over the unit square
+            for a complex dtype, over every integer for int64.
+
+    Examples:
+        >>> from numerical.sparse import random_array
+        >>> a = random_array((100, 50), density=0.1, rng=7, format="csr")
+        >>> a.shape, a.nnz
+        ((100, 50), 500)
+    """
+    if not 0 <= density <= 1:
+        raise ValueError("density expected to be 0 <= density <= 1")
+    shape = _extents(shape)
+    dtype = "float64" if dtype is None else _dtype_name(dtype)
+    count = _math.prod(shape)
+    size = round(density * count)
+    draw = _drawer(rng)
+    places = draw.places(count, size)
+    if data_sampler is None:
+        values = draw.integers(size) if dtype == "int64" else draw.uniform(size)
+        if _is_complex(dtype):
+            values = values + draw.uniform(size) * 1j
+    else:
+        values = _nl.asarray(data_sampler(size=size))
+    coords = (places,) if len(shape) == 1 else (places % max(shape[0], 1), places // max(shape[0], 1))
+    return coo_array._of(coords, _of_dtype(values, dtype), shape).asformat(format)
+
+
+_LEAST, _GREATEST = -(1 << 63), (1 << 63) - 1  # int64's
+
+
+class _NumPyDraw:
+    """Positions and elements by one of NumPy's generators, drawn as scipy.sparse draws them."""
+
+    def __init__(self, rng):
+        self._rng = rng
+
+    def places(self, count, size):
+        return _nl.asarray(self._rng.choice(count, size=size, replace=False), dtype="int64")
+
+    def uniform(self, size):
+        return _nl.asarray(self._rng.uniform(size=size))
+
+    def integers(self, size):
+        return _nl.asarray(self._rng.integers(_LEAST, _GREATEST, size, dtype="int64"))
+
+
+class _PythonDraw:
+    """The same by Python's generator."""
+
+    def __init__(self, rng):
+        self._rng = rng
+
+    def places(self, count, size):
+        return _nl.asarray(self._rng.sample(range(count), size), dtype="int64")
+
+    def uniform(self, size):
+        return _nl.asarray([self._rng.random() for _ in range(size)], dtype="float64")
+
+    def integers(self, size):
+        return _nl.asarray([self._rng.randrange(_LEAST, _GREATEST) for _ in range(size)], dtype="int64")
+
+
+def _drawer(rng):
+    if not isinstance(rng, _random.Random):
+        try:
+            from numpy.random import default_rng
+        except ImportError:
+            rng = _random.Random(rng)
+        else:
+            return _NumPyDraw(default_rng(rng))  # a Generator itself
+    return _PythonDraw(rng)
 
 
 def block_array(blocks, *, format=None, dtype=None):
@@ -1218,7 +1663,7 @@ def block_array(blocks, *, format=None, dtype=None):
 
     Args:
         blocks: The rows of blocks, sparse or dense, as many in each.
-        format: ``'csr'``, ``'csc'`` or ``'coo'``; by default the blocks' own where they share one, else ``'coo'``.
+        format: As :meth:`sparray.asformat`'s; by default the blocks' own where they share one, else ``'coo'``.
         dtype: The elements' dtype; by default the one the blocks' promote to.
 
     Examples:
@@ -1251,7 +1696,7 @@ def block_array(blocks, *, format=None, dtype=None):
     dtype = _nl.result_type(*(b.dtype for b, _, _ in placed)) if dtype is None else _dtype_name(dtype)
     shared = {None if b is None else b.format for line in blocks for b in line if b is None or isinstance(b, sparray)}
     whole = all(isinstance(b, sparray) for line in blocks for b in line)
-    if format is None and whole and len(shared) == 1:
+    if format is None and whole and shared in ({"csr"}, {"csc"}):
         format = shared.pop()
     return coo_array._of((_nl.concat([b.row + top for b, top, _ in placed]), _nl.concat([b.col + left for b, _, left in placed])),
                          _nl.concat([_of_dtype(b.data, dtype) for b, _, _ in placed]), shape).asformat(format)
@@ -1297,7 +1742,8 @@ def block_diag(mats, format=None, dtype=None):
 
 
 def kron(A, B, format=None):
-    """The Kronecker product, as ``scipy.sparse.kron``, by the position of each element by default.
+    """The Kronecker product, as ``scipy.sparse.kron``: by default by blocks where half of `B`'s elements are not zero, else by the
+    position of each.
 
     Examples:
         >>> from numerical.sparse import eye_array, kron
@@ -1306,6 +1752,10 @@ def kron(A, B, format=None):
                           [0.0, 0.0, 1.0, 2.0]], dtype=float64)
     """
     a, b = _as_sparse(A).tocoo(), _as_sparse(B).tocoo()
+    if format in (None, "bsr") and a.ndim == b.ndim == 2 and a.nnz and b.nnz and 2 * b.nnz >= _math.prod(b.shape):
+        a, dtype = a.tocsr(), _nl.result_type(a.dtype, b.dtype)
+        blocks = _nl.reshape(_arithmetic(a.data), (-1, 1, 1)) * _arithmetic(b.toarray())
+        return bsr_array._canonical(a.indptr, a.indices, _of_dtype(blocks, dtype), (a.shape[0] * b.shape[0], a.shape[1] * b.shape[1]))
     rank = max(a.ndim, b.ndim)
     a, b = (m.reshape((1,) * (rank - m.ndim) + m.shape) for m in (a, b))
     coords = tuple(_nl.repeat(p, b.nnz) * extent + _nl.tile(q, a.nnz) for p, q, extent in zip(a.coords, b.coords, b.shape))
@@ -1329,7 +1779,7 @@ def kronsum(A, B, format=None):
         if m.shape[0] != m.shape[1]:
             raise ValueError(f"{name} is not square")
     dtype = _nl.result_type(a.dtype, b.dtype)
-    return (kron(eye_array(b.shape[0], dtype=dtype), a) + kron(b, eye_array(a.shape[0], dtype=dtype))).asformat(format)
+    return (kron(eye_array(b.shape[0], dtype=dtype), a, "coo") + kron(b, eye_array(a.shape[0], dtype=dtype), "coo")).asformat(format)
 
 
 def find(A):

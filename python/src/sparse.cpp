@@ -125,6 +125,88 @@ namespace {
         const sb::scoped_gil_release unlocked {releases_gil(work)};
         return f();
     }
+
+    // (L, U, perm_r, perm_c) by `eliminate(matrix, order)`, the matrix by compressed columns, its columns in their own order where
+    // `natural`, else in the one that keeps the factors sparse.
+    template <typename F>
+    PyObject* by_factors(bool natural, PyObject* offsets, PyObject* rows, PyObject* values, const F& eliminate)
+    {
+        return by_inexact(values, [&]<typename T>(const numerical::tensor<T>& t) -> PyObject* {
+            const std::span<const std::int64_t>  starts {integers(offsets)};
+            const std::span<const std::int64_t>  places {integers(rows)};
+            const auto                           a {view_of(static_cast<Py_ssize_t>(starts.size()) - 1, offsets, rows, t)};
+            numerical::detail::sparse_factors<T> found {computed(t.size(), [&] {
+                std::vector<std::size_t> order(a.rows);
+                std::iota(order.begin(), order.end(), std::size_t {0});
+                if (!natural) {
+                    order = numerical::detail::column_ordering {starts, places}.order();
+                }
+                return eliminate(a, order);
+            })};
+            PyObject* const lower {wrap_arrays(std::move(found.lower))};
+            PyObject* const upper {wrap_arrays(std::move(found.upper))};
+            PyObject* const row_places {wrap_vector(std::move(found.row_places))};
+            PyObject* const column_places {wrap_vector(std::move(found.column_places))};
+            const bool      whole {lower != nullptr && upper != nullptr && row_places != nullptr && column_places != nullptr};
+            PyObject* const all {whole ? PyTuple_Pack(4, lower, upper, row_places, column_places) : nullptr};
+            for (PyObject* const part : {lower, upper, row_places, column_places}) {
+                Py_XDECREF(part);
+            }
+            return all;
+        });
+    }
+
+    // A matrix by diagonals read where its Tensors lie: `values` a row for each diagonal.
+    template <typename T>
+    numerical::detail::dia_view<T> diagonals_of(Py_ssize_t rows, Py_ssize_t cols, PyObject* offsets, const numerical::tensor<T>& values)
+    {
+        const std::span<const std::int64_t> places {integers(offsets)};
+        if (values.shape().size() != 2 || values.shape()[0] != places.size()) {
+            throw numerical::dimension_error("sparse: the arrays do not fit one another");
+        }
+        return {static_cast<std::size_t>(rows), static_cast<std::size_t>(cols), places, values.shape()[1], values.data().data()};
+    }
+
+    // (offsets, values), the values a matrix of a row for each diagonal.
+    template <typename T>
+    PyObject* wrap_diagonals(numerical::detail::dia_arrays<T> found)
+    {
+        const std::size_t count {found.offsets.size()};
+        const std::size_t width {count == 0 ? 0 : found.values.size() / count};
+        PyObject* const   offsets {wrap_vector(std::move(found.offsets))};
+        PyObject* const   values {wrap(any_tensor {numerical::tensor<T> {{count, width}, std::move(found.values)}})};
+        PyObject* const   both {offsets == nullptr || values == nullptr ? nullptr : PyTuple_Pack(2, offsets, values)};
+        Py_XDECREF(offsets);
+        Py_XDECREF(values);
+        return both;
+    }
+
+    // A matrix by rows of blocks read where its Tensors lie: `values` of rank 3, a block after the other.
+    template <typename T>
+    numerical::detail::bsr_view<T> blocks_of(PyObject* offsets, PyObject* columns, const numerical::tensor<T>& values)
+    {
+        const std::span<const std::int64_t> starts {integers(offsets)};
+        const std::span<const std::int64_t> places {integers(columns)};
+        const std::vector<std::size_t>&     shape {values.shape()};
+        if (shape.size() != 3 || starts.empty() || places.size() != shape[0] || static_cast<std::size_t>(starts.back()) != shape[0] || shape[1] == 0 || shape[2] == 0) {
+            throw numerical::dimension_error("sparse: the arrays do not fit one another");
+        }
+        return {starts.size() - 1, {shape[1], shape[2]}, starts.data(), places.data(), values.data().data()};
+    }
+
+    // `times(x, width, y)` for a matrix of `rows` × `cols`, x a vector or a matrix of `cols` rows: a Tensor.
+    template <typename T, typename F>
+    PyObject* product_with(PyObject* other, std::size_t rows, std::size_t cols, std::size_t work, const F& times)
+    {
+        const numerical::tensor<T>& x {of_dtype<T>(other)};
+        const std::size_t           width {columns_beside(x, cols)};
+        std::vector<std::size_t>    shape {x.shape()};
+        shape[0] = rows;
+        numerical::buffer<T> y(rows * width);
+        const T* const       from {x.data().data()};
+        computed(work * width, [&] { times(from, width, y.data()); });
+        return wrap(any_tensor {numerical::tensor<T> {std::move(shape), std::move(y)}});
+    }
 } // namespace
 
 PyObject* module_splu(PyObject* /*self*/, PyObject* args)
@@ -137,28 +219,29 @@ PyObject* module_splu(PyObject* /*self*/, PyObject* args)
     if (PyArg_ParseTuple(args, "pdOOO", &natural, &threshold, &offsets, &rows, &values) == 0) {
         return nullptr;
     }
-    return by_inexact(values, [&]<typename T>(const numerical::tensor<T>& t) -> PyObject* {
-        const std::span<const std::int64_t>  starts {integers(offsets)};
-        const std::span<const std::int64_t>  places {integers(rows)};
-        const auto                           a {view_of(static_cast<Py_ssize_t>(starts.size()) - 1, offsets, rows, t)};
-        numerical::detail::sparse_factors<T> found {computed(t.size(), [&] {
-            std::vector<std::size_t> order(a.rows);
-            std::iota(order.begin(), order.end(), std::size_t {0});
-            if (natural == 0) {
-                order = numerical::detail::column_ordering {starts, places}.order();
-            }
-            return numerical::detail::sparse_elimination<T> {a, threshold}.factors(order);
-        })};
-        PyObject* const lower {wrap_arrays(std::move(found.lower))};
-        PyObject* const upper {wrap_arrays(std::move(found.upper))};
-        PyObject* const row_places {wrap_vector(std::move(found.row_places))};
-        PyObject* const column_places {wrap_vector(std::move(found.column_places))};
-        const bool      whole {lower != nullptr && upper != nullptr && row_places != nullptr && column_places != nullptr};
-        PyObject* const all {whole ? PyTuple_Pack(4, lower, upper, row_places, column_places) : nullptr};
-        for (PyObject* const part : {lower, upper, row_places, column_places}) {
-            Py_XDECREF(part);
-        }
-        return all;
+    return by_factors(natural != 0, offsets, rows, values, [&]<typename T>(const numerical::detail::csr_view<T>& a, const std::vector<std::size_t>& order) {
+        return numerical::detail::sparse_elimination<T> {a, threshold}.factors(order);
+    });
+}
+
+PyObject* module_spilu(PyObject* /*self*/, PyObject* args)
+{
+    int                            natural {0};
+    numerical::incomplete_lu_rules rules;
+    int                            by_area {0};
+    int                            by_column {0};
+    int                            dynamic {0};
+    PyObject*                      offsets {nullptr};
+    PyObject*                      rows {nullptr};
+    PyObject*                      values {nullptr};
+    if (PyArg_ParseTuple(args, "pdddpppOOO", &natural, &rules.drop, &rules.fill, &rules.threshold, &by_area, &by_column, &dynamic, &offsets, &rows, &values) == 0) {
+        return nullptr;
+    }
+    rules.by_area = by_area != 0;
+    rules.by_column = by_column != 0;
+    rules.dynamic = dynamic != 0;
+    return by_factors(natural != 0, offsets, rows, values, [&]<typename T>(const numerical::detail::csr_view<T>& a, const std::vector<std::size_t>& order) {
+        return numerical::detail::incomplete_elimination<T> {a, rules}.factors(order);
     });
 }
 
@@ -405,4 +488,138 @@ PyObject* module_csr_dense(PyObject* /*self*/, PyObject* args)
         return wrap(any_tensor {numerical::tensor<T> {std::move(shape), computed(t.size(), [&] { return numerical::detail::csr_dense(a); })}});
     });
 }
+PyObject* module_dia_times(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t rows {0};
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  values {nullptr};
+    PyObject*  other {nullptr};
+    if (PyArg_ParseTuple(args, "nnOOO", &rows, &cols, &offsets, &values, &other) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {diagonals_of(rows, cols, offsets, t)};
+        return product_with<T>(other, a.rows, a.cols, t.size(), [&](const T* x, std::size_t width, T* y) { numerical::detail::dia_times(a, x, width, y); });
+    });
+}
+
+PyObject* module_dia_product(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t rows {0};
+    Py_ssize_t inner {0};
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  values {nullptr};
+    PyObject*  other_offsets {nullptr};
+    PyObject*  other_values {nullptr};
+    if (PyArg_ParseTuple(args, "nnnOOOO", &rows, &inner, &cols, &offsets, &values, &other_offsets, &other_values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {diagonals_of(rows, inner, offsets, t)};
+        const auto b {diagonals_of(inner, cols, other_offsets, of_dtype<T>(other_values))};
+        return wrap_diagonals(computed(t.size() * b.offsets.size(), [&] { return numerical::detail::dia_product(a, b); }));
+    });
+}
+
+PyObject* module_csr_from_dia(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t rows {0};
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  values {nullptr};
+    if (PyArg_ParseTuple(args, "nnOO", &rows, &cols, &offsets, &values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {diagonals_of(rows, cols, offsets, t)};
+        return wrap_arrays(computed(t.size(), [&] { return numerical::detail::csr_from_dia(a); }));
+    });
+}
+
+PyObject* module_dia_from_csr(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  columns {nullptr};
+    PyObject*  values {nullptr};
+    if (PyArg_ParseTuple(args, "nOOO", &cols, &offsets, &columns, &values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {view_of(cols, offsets, columns, t)};
+        return wrap_diagonals(computed(t.size(), [&] { return numerical::detail::dia_from_csr(a); }));
+    });
+}
+
+PyObject* module_csr_blocks(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t high {0};
+    Py_ssize_t wide {0};
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  columns {nullptr};
+    PyObject*  values {nullptr};
+    if (PyArg_ParseTuple(args, "nnnOOO", &high, &wide, &cols, &offsets, &columns, &values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {view_of(cols, offsets, columns, t)};
+        return PyLong_FromSize_t(computed(t.size(), [&] { return numerical::detail::csr_blocks(a, {static_cast<std::size_t>(high), static_cast<std::size_t>(wide)}); }));
+    });
+}
+
+PyObject* module_bsr_from_csr(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t high {0};
+    Py_ssize_t wide {0};
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  columns {nullptr};
+    PyObject*  values {nullptr};
+    if (PyArg_ParseTuple(args, "nnnOOO", &high, &wide, &cols, &offsets, &columns, &values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto                           a {view_of(cols, offsets, columns, t)};
+        const numerical::detail::block_shape shape {static_cast<std::size_t>(high), static_cast<std::size_t>(wide)};
+        if (shape.rows == 0 || shape.cols == 0 || a.rows % shape.rows != 0 || a.cols % shape.cols != 0) {
+            throw numerical::dimension_error("sparse: the blocks do not fit the matrix");
+        }
+        return wrap_arrays(computed(t.size(), [&] { return numerical::detail::bsr_from_csr(a, shape); }));
+    });
+}
+
+PyObject* module_csr_from_bsr(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* offsets {nullptr};
+    PyObject* columns {nullptr};
+    PyObject* values {nullptr};
+    if (PyArg_ParseTuple(args, "OOO", &offsets, &columns, &values) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {blocks_of(offsets, columns, t)};
+        return wrap_arrays(computed(t.size(), [&] { return numerical::detail::csr_from_bsr(a); }));
+    });
+}
+
+PyObject* module_bsr_times(PyObject* /*self*/, PyObject* args)
+{
+    Py_ssize_t cols {0};
+    PyObject*  offsets {nullptr};
+    PyObject*  columns {nullptr};
+    PyObject*  values {nullptr};
+    PyObject*  other {nullptr};
+    if (PyArg_ParseTuple(args, "nOOOO", &cols, &offsets, &columns, &values, &other) == 0) {
+        return nullptr;
+    }
+    return by_values(values, [&]<typename T>(const numerical::tensor<T>& t) {
+        const auto a {blocks_of(offsets, columns, t)};
+        return product_with<T>(other, a.rows * a.shape.rows, static_cast<std::size_t>(cols), t.size(),
+                               [&](const T* x, std::size_t width, T* y) { numerical::detail::bsr_times(a, x, width, y); });
+    });
+}
+
 } // namespace numerical_binding

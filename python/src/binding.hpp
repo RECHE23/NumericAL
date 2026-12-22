@@ -2348,6 +2348,15 @@ any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int no
 // The sparse matrices of numerical.sparse, by compressed rows.
 PyObject* module_splu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu_solve(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_spilu(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_dia_times(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_dia_product(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_from_dia(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_dia_from_csr(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_blocks(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_bsr_from_csr(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_csr_from_bsr(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_bsr_times(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_solve_sparse_triangular(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_csr_from_coo(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_csr_from_arrays(PyObject* self, PyObject* args); // in sparse.cpp

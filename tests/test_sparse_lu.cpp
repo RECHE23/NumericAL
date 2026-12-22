@@ -19,10 +19,12 @@ namespace {
 
   using numerical::buffer;
   using numerical::csr_matrix;
+  using numerical::incomplete_lu_rules;
   using numerical::matrix;
   using numerical::sparse_lu_decomposition;
   using numerical::vector;
   using numerical::detail::column_ordering;
+  using numerical::detail::incomplete_elimination;
   using numerical::detail::csr_arrays;
   using numerical::detail::csr_view;
   using numerical::detail::sparse_elimination;
@@ -358,4 +360,177 @@ TEST(sparse_lu_chooses_its_pivots)
   EXPECT(chooses_its_pivots<float>());
   EXPECT(chooses_its_pivots<std::complex<double>>());
   EXPECT(chooses_its_pivots<std::complex<float>>());
+}
+
+namespace {
+
+  //! \brief The order of the columns as they come.
+  std::vector<std::size_t> as_they_come(std::size_t n)
+  {
+    std::vector<std::size_t> order(n);
+    std::iota(order.begin(), order.end(), std::size_t {0});
+    return order;
+  }
+
+  template <typename T>
+  std::size_t stored(const sparse_factors<T>& f)
+  {
+    return f.lower.values.size() + f.upper.values.size();
+  }
+
+  //! \brief Whether the incomplete factors solve \p a's systems where nothing is left out, and are two triangles whatever is.
+  template <typename T>
+  bool factorises_incompletely(double tolerance)
+  {
+    bool ok {true};
+    for (const std::size_t n : {std::size_t {1}, std::size_t {9}, std::size_t {40}, std::size_t {150}}) {
+      const csr_matrix<T>       a     {scrambled<T>(n, 10, static_cast<std::uint32_t>(n))};
+      const incomplete_lu_rules none  {.drop = 0.0, .by_area = false};
+      const sparse_factors<T>   f     {incomplete_elimination<T> {view_of(a), none}.factors(as_they_come(n))};
+      std::uint32_t             state {7};
+      buffer<T>                 x(n);
+      std::generate(x.begin(), x.end(), [&] { return entry<T>(state); });
+      buffer<T> b(n);
+      numerical::detail::csr_transposed_times(view_of(a), x.data(), 1, b.data()); // the lines are columns
+      const buffer<T> y {numerical::detail::solve_factored<T>(view_of(f.lower), view_of(f.upper), f.row_places, f.column_places, sparse_system::plain, b.data(), 1)};
+      for (std::size_t i {0}; i < n; ++i) {
+        ok = ok && size_of(y[i] - x[i]) < tolerance;
+      }
+      for (const incomplete_lu_rules& rules : {none, incomplete_lu_rules {}, incomplete_lu_rules {.drop = 0.1, .fill = 1.5, .by_column = true}, incomplete_lu_rules {.fill = 1.0, .by_area = false, .dynamic = true}}) {
+        const sparse_factors<T> g {incomplete_elimination<T> {view_of(a), rules}.factors(column_ordering {a.offsets(), a.columns()}.order())};
+        ok = ok && permutes(g.row_places) && permutes(g.column_places) && in_order(g.lower) && in_order(g.upper);
+        for (std::size_t j {0}; j < n; ++j) { // L from its diagonal of ones on, U up to its own
+          const auto first {static_cast<std::size_t>(g.lower.offsets[j])};
+          const auto last  {static_cast<std::size_t>(g.upper.offsets[j + 1]) - 1};
+          ok = ok && g.lower.columns[first] == static_cast<std::int64_t>(j) && g.lower.values[first] == T(1) && g.upper.columns[last] == static_cast<std::int64_t>(j);
+        }
+      }
+    }
+    return ok;
+  }
+} // namespace
+
+// What an incomplete factorisation leaves out: small elements, those past the fill, and with them the time and memory of the complete one.
+TEST(sparse_lu_leaves_out_what_its_rules_say)
+{
+  EXPECT(factorises_incompletely<double>(1e-9));
+  EXPECT(factorises_incompletely<float>(0.05));
+  EXPECT(factorises_incompletely<std::complex<double>>(1e-9));
+  EXPECT(factorises_incompletely<std::complex<float>>(0.05));
+  const csr_matrix<double> a     {grid(40)};
+  const std::size_t        given {a.stored()};
+  const auto               order {column_ordering {a.offsets(), a.columns()}.order()};
+  const auto               made  {[&](const incomplete_lu_rules& rules) { return stored(incomplete_elimination<double> {view_of(a), rules}.factors(order)); }};
+  const std::size_t        whole {made({.drop = 0.0, .by_area = false})};
+  EXPECT(whole == made({.drop = 0.0, .fill = 1e300}));
+  EXPECT(made({.drop          = 1e-2}) < whole);
+  EXPECT(made({.drop          = 1e-1}) < made({.drop = 1e-2}));
+  EXPECT(made({.drop          = 0.0, .fill = 2.0}) <= 2 * given);
+  EXPECT(made({.drop          = 0.0, .fill = 0.1}) == 2 * a.rows()); // the diagonals always
+  EXPECT(made({.drop          = 0.0, .fill = 2.0, .by_area = false, .by_column = true}) <= (2 * given) + (2 * a.rows()));
+  EXPECT(made({.drop          = 1e-9, .fill = 2.0, .by_area = false, .dynamic = true}) < made({.drop = 1e-9, .by_area = false}));
+}
+
+namespace {
+
+  //! \brief Whether a zero stored is left out, a pivot lost replaced, and a NaN kept.
+  template <typename T>
+  bool keeps_its_edges()
+  {
+    using R = numerical::detail::magnitude_t<T>;
+    const auto zero   {csr_matrix<T>::from_triplets(3, 3, {0, 0, 0, 1, 1, 2}, {0, 1, 2, 0, 1, 2}, {T(2), T(1), T(0), T(0), T(2), T(1)})};
+    const auto hidden {csr_matrix<T>::from_triplets(2, 2, {0, 0, 1}, {0, 1, 0}, {T(1), T(static_cast<R>(0.01)), T(1)})};
+    const auto lost   {csr_matrix<T>::from_triplets(2, 2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T(std::numeric_limits<R>::quiet_NaN()), T(1), T(1), T(1)})};
+    const auto two    {incomplete_elimination<T> {view_of(hidden), incomplete_lu_rules {.drop = 0.1}}.factors(as_they_come(2))};
+    const auto none   {incomplete_elimination<T> {view_of(lost), incomplete_lu_rules {}}.factors(as_they_come(2))};
+    return stored(incomplete_elimination<T> {view_of(zero), incomplete_lu_rules {}}.factors(as_they_come(3))) == 7 && two.upper.values.back() == T(1) &&
+           std::ranges::any_of(none.upper.values, [](const T& v) { return std::isnan(std::abs(v)); });
+  }
+} // namespace
+
+TEST(sparse_lu_incomplete_keeps_its_edges_in_each_type)
+{
+  EXPECT(keeps_its_edges<double>());
+  EXPECT(keeps_its_edges<float>());
+  EXPECT(keeps_its_edges<std::complex<double>>());
+  EXPECT(keeps_its_edges<std::complex<float>>());
+}
+
+// A solution near the system's by the class, the refusals, a pivot what was left out took away, and a NaN kept.
+TEST(sparse_lu_incomplete_solves)
+{
+  const csr_matrix<double> a   {grid(12)};
+  const vector<double>     x(buffer<double>(a.rows(), 1.0));
+  const vector<double>     b   {a * x};
+  double                   far {0.0};
+  for (const double drop : {0.0, 1e-3}) {
+    const vector<double> y     {sparse_lu_decomposition<double> {a, incomplete_lu_rules {.drop = drop}}.solve(b)};
+    double               error {0.0};
+    for (std::size_t i {0}; i < y.size(); ++i) {
+      error = std::max(error, std::abs(y[i] - 1.0));
+    }
+    EXPECT(error < (drop == 0.0 ? 1e-12 : 0.1));
+    EXPECT(error >= far);
+    far = error;
+  }
+  EXPECT_THROWS(sparse_lu_decomposition<double>(csr_matrix<double>::from_dense(matrix<double> {{1.0, 2.0}}), incomplete_lu_rules {}), numerical::dimension_error);
+  const auto ones {csr_matrix<double>::from_dense(matrix<double> {{1.0, 1.0}, {1.0, 1.0}})};
+  EXPECT_THROWS(sparse_lu_decomposition<double>(ones, incomplete_lu_rules {}), numerical::singular_matrix_error);
+  // Lines are columns: the second reaches row 1 by the element of L left out alone.
+  const auto                hidden {csr_matrix<double>::from_dense(matrix<double> {{1.0, 0.01, 0.0}, {1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}})};
+  const incomplete_lu_rules coarse {.drop = 0.1};
+  const auto                f      {incomplete_elimination<double> {view_of(hidden), coarse}.factors(as_they_come(3))};
+  EXPECT(f.row_places[1] == 1 && f.upper.values[static_cast<std::size_t>(f.upper.offsets[2]) - 1] == 1.0);
+  // The same where the row of its own number has its place already: the first without one is taken.
+  const auto taken {csr_matrix<double>::from_dense(matrix<double> {{0.01, 1.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}})};
+  const auto g     {incomplete_elimination<double> {view_of(taken), coarse}.factors(as_they_come(3))};
+  EXPECT(g.row_places[1] == 0 && g.row_places[0] == 1);
+  // A column of zeros is singular whatever was left out before it.
+  const auto empty {csr_matrix<double>::from_dense(matrix<double> {{1.0, 0.01}, {0.0, 0.0}})};
+  EXPECT_THROWS((incomplete_elimination<double> {view_of(empty), coarse}.factors(as_they_come(2))), numerical::singular_matrix_error);
+  // Its own row before the first without a place.
+  const auto                     own    {csr_matrix<double>::from_dense(matrix<double> {{1.0, 0.0, 0.01}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}})};
+  const std::vector<std::size_t> second {0, 2, 1};
+  EXPECT((incomplete_elimination<double> {view_of(own), coarse}.factors(second).row_places == buffer<std::int64_t> {0, 2, 1}));
+  // The diagonal from a tenth of the greatest on, or the part asked.
+  const auto pivots {csr_matrix<double>::from_dense(matrix<double> {{1.0, 5.0}, {2.0, 1.0}})};
+  EXPECT((incomplete_elimination<double> {view_of(pivots), incomplete_lu_rules {}}.factors(as_they_come(2)).row_places == buffer<std::int64_t> {0, 1}));
+  EXPECT((incomplete_elimination<double> {view_of(pivots), incomplete_lu_rules {.threshold = 0.5}}.factors(as_they_come(2)).row_places == buffer<std::int64_t> {1, 0}));
+  // Past the fill, the greatest are kept.
+  const auto tall {csr_matrix<double>::from_dense(matrix<double> {{10.0, 1.0, 3.0, 2.0}, {0.0, 1.0, 0.0, 0.0}, {0.0, 0.0, 1.0, 0.0}, {0.0, 0.0, 0.0, 1.0}})};
+  const auto cut  {incomplete_elimination<double> {view_of(tall), incomplete_lu_rules {.fill = 0.75}}.factors(as_they_come(4))};
+  EXPECT(cut.lower.offsets[1] == 2 && cut.lower.columns[1] == 2 && cut.lower.values[1] == 3.0 / 10.0);
+  const auto even {csr_matrix<double>::from_dense(matrix<double> {{2.0, 0.0, 0.0}, {0.5, 1.0, 0.5}, {0.0, 0.0, 1.0}})};
+  const auto one  {incomplete_elimination<double> {view_of(even), incomplete_lu_rules {.fill = 1.25}}.factors(as_they_come(3))};
+  EXPECT(one.upper.offsets[2] == 3 && one.lower.offsets[2] == 2); // of two of one size, U's
+  // The tolerance is of the column's greatest: a scale changes nothing.
+  std::vector<double> scaled(a.values().begin(), a.values().end());
+  std::ranges::transform(scaled, scaled.begin(), [](double v) { return v * 0x1p-30; });
+  const csr_matrix<double>  less   {csr_matrix<double>::from_arrays(a.cols(), {a.offsets().begin(), a.offsets().end()}, {a.columns().begin(), a.columns().end()}, scaled)};
+  const incomplete_lu_rules medium {.drop = 0.01};
+  EXPECT(sparse_lu_decomposition<double>(less, medium).stored() == sparse_lu_decomposition<double>(a, medium).stored());
+  // A zero stored is not of the factors.
+  const auto zero       {csr_matrix<double>::from_triplets(3, 3, {0, 0, 0, 1, 1, 2}, {0, 1, 2, 0, 1, 2}, {2.0, 1.0, 0.0, 0.0, 2.0, 1.0})};
+  EXPECT(stored(incomplete_elimination<double> {view_of(zero), incomplete_lu_rules {}}.factors(as_they_come(3))) == 7);
+  constexpr double nan  {std::numeric_limits<double>::quiet_NaN()};
+  const auto       lost {csr_matrix<double>::from_dense(matrix<double> {{nan, 1.0, 1.0}, {1.0, 1.0, 0.5}, {1.0, 0.5, 2.0}})};
+  const auto       h    {incomplete_elimination<double> {view_of(lost), incomplete_lu_rules {.fill = 1.2}}.factors(as_they_come(3))};
+  EXPECT(std::ranges::any_of(h.upper.values, [](double v) { return std::isnan(v); }));
+}
+
+// The least of the places waiting, whichever word of bits holds it.
+TEST(sparse_lu_takes_places_in_order)
+{
+  numerical::detail::ordered_places waiting {10000};
+  for (const std::size_t place : {std::size_t {9999}, std::size_t {0}, std::size_t {64}, std::size_t {63}, std::size_t {4096}, std::size_t {5000}, std::size_t {64}}) {
+    waiting.insert(place);
+  }
+  std::vector<std::size_t> taken;
+  for (std::size_t place {waiting.take(0)}; place != numerical::detail::ordered_places::none; place = waiting.take(place)) {
+    taken.push_back(place);
+    if (place == 64) {
+      waiting.insert(65);
+    }
+  }
+  EXPECT(taken == (std::vector<std::size_t> {0, 63, 64, 65, 4096, 5000, 9999}));
 }
