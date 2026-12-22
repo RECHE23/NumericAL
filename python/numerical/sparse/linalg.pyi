@@ -28,8 +28,11 @@ from numerical._sparse_eigen import ArpackError as ArpackError
 from numerical._sparse_eigen import ArpackNoConvergence as ArpackNoConvergence
 from numerical._sparse_eigen import eigsh as eigsh
 from numerical._sparse_eigen import svds as svds
+from numerical._sparse_expm import expm_multiply as expm_multiply
+from numerical._sparse_expm import onenormest as onenormest
+from numerical._sparse_eigen import eigs as eigs
 
 __all__ = ["ArpackError", "ArpackNoConvergence", "LinearOperator", "MatrixRankWarning", "SuperLU", "aslinearoperator",
-           "bicg", "bicgstab", "cg", "cgs", "eigsh", "factorized", "gcrotmk", "gmres", "inv", "is_sptriangular",
-           "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "qmr", "spbandwidth", "spilu", "splu", "spsolve",
-           "spsolve_triangular", "svds", "tfqmr"]
+           "bicg", "bicgstab", "cg", "cgs", "eigs", "eigsh", "expm_multiply", "factorized", "gcrotmk", "gmres", "inv",
+           "is_sptriangular", "lgmres", "lsmr", "lsqr", "matrix_power", "minres", "norm", "onenormest", "qmr",
+           "spbandwidth", "spilu", "splu", "spsolve", "spsolve_triangular", "svds", "tfqmr"]

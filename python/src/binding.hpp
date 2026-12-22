@@ -2346,6 +2346,7 @@ any_tensor do_eigvalsh(const numerical::tensor<T>& a, bool upper)
 any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int norm, bool inverse); // in fft.cpp
 
 // The sparse matrices of numerical.sparse, by compressed rows.
+PyObject* module_from_bytes(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu_solve(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_spilu(PyObject* self, PyObject* args); // in sparse.cpp

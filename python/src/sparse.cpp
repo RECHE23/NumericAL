@@ -4,6 +4,12 @@
 
 #include "binding.hpp"
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <complex>
+#include <string_view>
+
 namespace numerical_binding {
 
 namespace {
@@ -207,7 +213,98 @@ namespace {
         computed(work * width, [&] { times(from, width, y.data()); });
         return wrap(any_tensor {numerical::tensor<T> {std::move(shape), std::move(y)}});
     }
+
+    // The numbers of `size` bytes each at `from`, of the type F, their bytes reversed where `swapped`, as T's.
+    template <typename F, typename T>
+    void read_numbers(const char* from, bool swapped, std::span<T> to)
+    {
+        for (T& value : to) {
+            std::array<char, sizeof(F)> bytes {};
+            std::copy_n(from, bytes.size(), bytes.begin());
+            if (swapped) {
+                std::reverse(bytes.begin(), bytes.end());
+            }
+            value = static_cast<T>(std::bit_cast<F>(bytes));
+            from += sizeof(F);
+        }
+    }
+
+    // A tensor of one axis of the `count` numbers of the type F at `from`.
+    template <typename F, typename T>
+    PyObject* numbers_of(const char* from, bool swapped, std::size_t count)
+    {
+        numerical::buffer<T> out(count);
+        read_numbers<F>(from, swapped, std::span<T> {out.data(), count});
+        return wrap_vector(std::move(out));
+    }
+
+    // The same of complex numbers of the parts F.
+    template <typename F>
+    PyObject* pairs_of(const char* from, bool swapped, std::size_t count)
+    {
+        numerical::buffer<F> parts(2 * count);
+        read_numbers<F>(from, swapped, std::span<F> {parts.data(), 2 * count});
+        numerical::buffer<std::complex<F>> out(count);
+        for (std::size_t k {0}; k < count; ++k) {
+            out[k] = {parts[2 * k], parts[(2 * k) + 1]};
+        }
+        return wrap_vector(std::move(out));
+    }
 } // namespace
+
+PyObject* module_from_bytes(PyObject* /*self*/, PyObject* args)
+{
+    const char* kind {nullptr};
+    int         swapped {0};
+    PyObject*   data {nullptr};
+    if (PyArg_ParseTuple(args, "spO!", &kind, &swapped, &PyBytes_Type, &data) == 0) {
+        return nullptr;
+    }
+    const std::string_view name {kind};
+    const char* const      from {PyBytes_AsString(data)};
+    const auto             size {static_cast<std::size_t>(PyBytes_Size(data))};
+    const bool             turned {swapped != 0};
+    try {
+        if (name == "i1") {
+            return numbers_of<std::int8_t, std::int64_t>(from, turned, size);
+        }
+        if (name == "u1") {
+            return numbers_of<std::uint8_t, std::int64_t>(from, turned, size);
+        }
+        if (name == "i2") {
+            return numbers_of<std::int16_t, std::int64_t>(from, turned, size / 2);
+        }
+        if (name == "u2") {
+            return numbers_of<std::uint16_t, std::int64_t>(from, turned, size / 2);
+        }
+        if (name == "i4") {
+            return numbers_of<std::int32_t, std::int64_t>(from, turned, size / 4);
+        }
+        if (name == "u4") {
+            return numbers_of<std::uint32_t, std::int64_t>(from, turned, size / 4);
+        }
+        if (name == "i8") {
+            return numbers_of<std::int64_t, std::int64_t>(from, turned, size / 8);
+        }
+        if (name == "f4") {
+            return numbers_of<float, float>(from, turned, size / 4);
+        }
+        if (name == "f8") {
+            return numbers_of<double, double>(from, turned, size / 8);
+        }
+        if (name == "c8") {
+            return pairs_of<float>(from, turned, size / 8);
+        }
+        if (name == "c16") {
+            return pairs_of<double>(from, turned, size / 16);
+        }
+    }
+    catch (...) {
+        return set_cpp_error();
+    }
+    PyErr_Format(PyExc_ValueError, "_from_bytes: no numbers of kind %s", kind);
+    return nullptr;
+}
 
 PyObject* module_splu(PyObject* /*self*/, PyObject* args)
 {

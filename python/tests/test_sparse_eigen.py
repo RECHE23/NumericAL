@@ -1,7 +1,8 @@
-"""numerical.sparse.linalg's eigsh and svds against the dense decompositions, over every `which`, mode, dtype and kind of matrix, and
+"""numerical.sparse.linalg's eigsh, eigs and svds against the dense decompositions, over every `which`, mode, dtype and kind of matrix, and
 beside scipy.sparse.linalg's where SciPy is installed."""
 
 import inspect
+import itertools
 import math
 import random
 import unittest
@@ -198,6 +199,152 @@ class Eigenvalues(unittest.TestCase):
         self.assertEqual(warned.filename, __file__)
 
 
+def general(n=40, dtype="float64", seed=3):
+    """A matrix of eigenvalues apart from one another, some of them conjugate pairs."""
+    return drawn((n, n), seed, dtype) + numerical.diag(numerical.asarray(numerical.arange(n) / 4.0, dtype=dtype))
+
+
+def ranked(values, k, which, real, seen=lambda w: w):
+    """The `k` of `values` that `which` wants most, those of `seen` of them, as sorted keys."""
+    sign = -1.0 if which[0] == "L" else 1.0
+    size = {"M": abs, "R": lambda v: v.real, "I": lambda v: abs(v.imag) if real else v.imag}[which[1]]
+    return sorted(sign * size(seen(v)) for v in values)[:k]
+
+
+class EigenvaluesOfAny(unittest.TestCase):
+
+    def assertFound(self, found, whole, which, a, k, m=None, close=1e-8, seen=lambda w: w):
+        """As many eigenvalues as asked, those `which` wants most first, with eigenvectors ``a x = w m x`` of norm one."""
+        values, vectors = found
+        real = not a.dtype.startswith("complex")
+        self.assertEqual((values.shape, vectors.shape, vectors.dtype), ((k,), (a.shape[0], k), numerical.result_type(a.dtype, "complex64")))
+        want = ranked(whole, k, which, real, seen)
+        self.assertTrue(bool(numerical.allclose(ranked(values.tolist(), k, which, real, seen), want, rtol=close, atol=close)), f"{values.tolist()}: {want}")
+        first = [ranked([v], 1, which, real, seen)[0] for v in values.tolist()]
+        self.assertTrue(all(p <= q + close * (1 + abs(q)) for p, q in zip(first, first[1:])))
+        a = numerical.asarray(a, dtype=vectors.dtype)
+        beside = vectors if m is None else numerical.asarray(m, dtype=vectors.dtype) @ vectors
+        self.assertLess(float(numerical.max(numerical.abs(a @ vectors - beside * values))), 1e3 * close)
+        self.assertTrue(bool(numerical.allclose(numerical.sum(numerical.real(numerical.conj(vectors) * beside), axis=0), 1.0, atol=1e2 * close)))
+
+    def test_every_order_dtype_and_kind(self):
+        for dtype, close in (("float64", 1e-8), ("complex128", 1e-8), ("float32", 1e-3), ("complex64", 1e-3)):
+            a = general(dtype=dtype)
+            whole = numerical.eig(a)[0].tolist()
+            kinds = (a, ns.csr_array(a), ns.dia_array(a), nsl.aslinearoperator(a), nsl.LinearOperator(a.shape, matvec=lambda x, a=a: a @ x, dtype=dtype))
+            for which in ("LM", "LR", "SR", "LI"):
+                for k in (1, 2, 5):
+                    for held in kinds if k == 2 else kinds[:2]:
+                        with self.subTest(dtype=dtype, which=which, k=k, held=type(held).__name__):
+                            self.assertFound(nsl.eigs(held, k, which=which), whole, which, a, k, close=close)
+        a = general()
+        whole = numerical.eig(a)[0].tolist()
+        for which in ("SM", "SI"):
+            self.assertFound(nsl.eigs(a, 3, which=which), whole, which, a, 3)
+        self.assertEqual(nsl.eigs(ns.csr_array(numerical.eye(9, dtype="int64") * 3), 2)[0].tolist(), [3.0, 3.0])
+
+    def test_near_a_number(self):
+        m = positive(40)
+        for dtype in ("float64", "complex128"):
+            a = general(dtype=dtype)
+            for beside in (None, m if dtype == "float64" else numerical.asarray(m, dtype=dtype)):
+                whole = numerical.eig(a, b=beside)[0].tolist()
+                for sigma in (0.0, 3.1, *(() if dtype == "float64" else (3.1 + 0.5j,))):
+                    for which in ("LM", "LR", "SR", "LI"):
+                        for held in (lambda x: x, ns.csc_array):
+                            with self.subTest(dtype=dtype, sigma=sigma, which=which, generalised=beside is not None):
+                                found = nsl.eigs(held(a), 4, M=None if beside is None else held(beside), sigma=sigma, which=which)
+                                self.assertFound(found, whole, which, a, 4, beside, seen=lambda w, sigma=sigma: 1 / (w - sigma))
+        inverse = numerical.linalg.inv(a - 3.1 * numerical.eye(40))
+        whole = numerical.eig(a)[0].tolist()
+        self.assertFound(nsl.eigs(a, 3, sigma=3.1, OPinv=inverse), whole, "LM", a, 3, seen=lambda w: 1 / (w - 3.1))
+
+    def test_a_real_matrix_near_a_complex_number(self):
+        a, m, sigma = general(), positive(40), 3.0 + 0.8j
+
+        def near(w):
+            return 1 / (w - sigma), 1 / (w - sigma.conjugate())
+        for beside in (None, m):
+            whole = numerical.eig(a, b=beside)[0].tolist()
+            for part, seen in ((None, lambda w: sum(near(w)) / 2), ("r", lambda w: sum(near(w)) / 2), ("I", lambda w: (near(w)[0] - near(w)[1]) / 2j)):
+                for k in (1, 4):
+                    with self.subTest(part=part, k=k, generalised=beside is not None):
+                        found = nsl.eigs(ns.csc_array(a), k, M=beside, sigma=sigma, OPpart=part)
+                        self.assertFound(found, whole, "LM", a, k, beside, seen=seen)
+        self.assertEqual(nsl.eigs(numerical.asarray(a, dtype="float32"), 2, sigma=sigma)[0].dtype, "complex64")
+        same = nsl.eigs(a, 2, sigma=3.1 + 0j)
+        self.assertTrue(numerical.array_equal(same[0], nsl.eigs(a, 2, sigma=3.1)[0]))
+
+    def test_generalised_problems(self):
+        a, m = general(), positive(40)
+        whole = numerical.eig(a, b=m)[0].tolist()
+        for options in ({}, {"Minv": numerical.linalg.inv(m)}):
+            for held, beside in ((a, m), (ns.csr_array(a), ns.csc_array(m)), (nsl.aslinearoperator(a), nsl.aslinearoperator(m))):
+                self.assertFound(nsl.eigs(held, 3, M=beside, **options), whole, "LM", a, 3, m)
+
+    def test_degenerate(self):
+        n = 20
+        for a, want in ((numerical.eye(n), [1.0] * 3), (numerical.zeros((n, n)), [0.0] * 3)):
+            values, vectors = nsl.eigs(a, 3)
+            self.assertTrue(bool(numerical.allclose(values, want)))
+            self.assertTrue(bool(numerical.allclose(a @ numerical.real(vectors), numerical.real(vectors) * want[0])))
+        turn = numerical.roll(numerical.eye(n), 1, axis=0)  # every eigenvalue of magnitude one: nothing parts them
+        for options in ({"ncv": 8, "maxiter": 5}, {"ncv": 20}):
+            try:
+                values = nsl.eigs(turn, 3, **options)[0]
+            except nsl.ArpackNoConvergence as ended:
+                values = ended.eigenvalues
+            self.assertTrue(bool(numerical.allclose(values ** n, 1.0)))
+        self.assertTrue(bool(numerical.allclose(numerical.abs(nsl.eigs(numerical.asarray(turn, dtype="complex128"), 3, ncv=20)[0]), 1.0)))
+        first = numerical.asarray(numerical.arange(n) == 0, dtype="float64")  # an eigenvector to begin with
+        self.assertTrue(bool(numerical.allclose(nsl.eigs(numerical.diag(numerical.arange(1.0, 21.0)), 3, v0=first)[0], [20.0, 19.0, 18.0])))
+
+    def test_an_inverse_far_over_its_eigenvalues(self):
+        a = numerical.triu(drawn((60, 60), 5)) * 2
+        values, vectors = nsl.eigs(a, 4, sigma=0.5)
+        self.assertLess(float(numerical.max(numerical.abs(a @ numerical.real(vectors) - numerical.real(vectors * values)))), 1e-9)
+
+    def test_arguments(self):
+        a = general()
+        whole = numerical.eig(a)[0].tolist()
+        for options in ({"ncv": 7}, {"ncv": 90}, {"v0": numerical.ones(40)}, {"rng": 5}, {"tol": 1e-12}):
+            self.assertFound(nsl.eigs(a, 3, **options), whole, "LM", a, 3)
+        self.assertTrue(numerical.array_equal(nsl.eigs(a, 3)[1], nsl.eigs(a, 3)[1]))
+        self.assertTrue(numerical.array_equal(nsl.eigs(a, 3, return_eigenvectors=False), nsl.eigs(a, 3)[0]))
+        with self.assertRaisesRegex(nsl.ArpackNoConvergence, r"No convergence \(2 iterations, 0/4 eigenvectors converged\)") as ended:
+            nsl.eigs(ns.diags_array([[2.0], [-1.0], [-0.9]], offsets=[0, 1, -1], shape=(400, 400)), 4, which="SR", maxiter=2)
+        self.assertEqual((ended.exception.eigenvalues.shape, ended.exception.eigenvectors.shape), ((0,), (400, 0)))
+
+    def test_as_many_as_the_order(self):
+        a, m = general(5), positive(5)
+        with self.assertWarnsRegex(RuntimeWarning, "k >= N - 1"):
+            self.assertTrue(bool(numerical.allclose(nsl.eigs(a, 4)[0], numerical.eig(a)[0])))
+        with self.assertWarnsRegex(RuntimeWarning, "k >= N - 1"):
+            self.assertTrue(bool(numerical.allclose(nsl.eigs(a, 5, M=ns.csc_array(m), return_eigenvectors=False), numerical.eig(a, b=m)[0])))
+        for held, beside, name in ((ns.csr_array(a), None, "sparse A"), (nsl.aslinearoperator(a), None, "LinearOperator A"), (a, nsl.aslinearoperator(m), "LinearOperator M")):
+            with self.assertWarns(RuntimeWarning), self.assertRaisesRegex(TypeError, f"Cannot use scipy.linalg.eig for {name}"):
+                nsl.eigs(held, 4, M=beside)
+
+    def test_refusals(self):
+        a, z = general(12), general(12, "complex128")
+        for call, kind, message in (
+                (lambda: nsl.eigs(a[:3], 2), ValueError, r"expected square matrix \(shape=\(3, 12\)\)"), (lambda: nsl.eigs(a[None], 2), ValueError, "3-dimensional"),
+                (lambda: nsl.eigs(a, 0), ValueError, "k=0 must be greater than 0"), (lambda: nsl.eigs(a, 2.0), TypeError, "integer"),
+                (lambda: nsl.eigs(a, 2, which="LA"), ValueError, "which must be one of LM SM LR SR LI SI"), (lambda: nsl.eigs(a, 2, M=a[:2]), ValueError, "wrong M dimensions"),
+                (lambda: nsl.eigs(a, 2, Minv=a), ValueError, "Minv should not be specified with M"), (lambda: nsl.eigs(a, 2, OPinv=a), ValueError, "OPinv should not be specified"),
+                (lambda: nsl.eigs(a, 2, sigma=1.0, Minv=a), ValueError, "Minv should not be specified when sigma"), (lambda: nsl.eigs(a, 2, OPpart="r"), ValueError, "OPpart should not be"),
+                (lambda: nsl.eigs(z, 2, sigma=1j, OPpart="r"), ValueError, "OPpart should not be"), (lambda: nsl.eigs(a, 2, sigma=1j, OPpart="z"), ValueError, "OPpart must be one of"),
+                (lambda: nsl.eigs(a, 2, sigma=1.0, OPpart="i"), ValueError, "OPpart cannot be 'i'"), (lambda: nsl.eigs(a, 2, maxiter=0), ValueError, "maxiter must be positive"),
+                (lambda: nsl.eigs(a, 2, ncv=3), ValueError, "ncv must be"), (lambda: nsl.eigs(a, 2, v0=[1.0]), ValueError, "v0 must be a vector of 12"),
+                (lambda: nsl.eigs(a, 2, v0=numerical.zeros(12)), nsl.ArpackError, "Starting vector is zero"),
+                (lambda: nsl.eigs(a, 2, sigma=1.0, v0=numerical.zeros(12)), nsl.ArpackError, "Starting vector is zero")):
+            with self.assertRaisesRegex(kind, message):
+                call()
+        with self.assertWarnsRegex(UserWarning, "M does not have the same type precision as A") as warned:
+            self.assertEqual(nsl.eigs(numerical.asarray(a, dtype="float32"), 2, M=positive(12))[0].dtype, "complex128")
+        self.assertEqual(warned.filename, __file__)
+
+
 class SingularValues(unittest.TestCase):
 
     def test_values_and_vectors(self):
@@ -283,6 +430,18 @@ class BesideScipy(unittest.TestCase):
                         self.assertEqual((x.shape, x.dtype), (y.shape, y.dtype))
                         np.testing.assert_allclose(np.abs(x), np.abs(y), atol=1e-7)
 
+    def test_the_same_eigenvalues_of_any(self):
+        a, m = np.asarray(general()), np.asarray(positive(40))
+        z = a + 1j * np.asarray(drawn((40, 40), 8))
+        for held, options in itertools.product((a, z), ({}, {"which": "LR"}, {"which": "LI"}, {"sigma": 2.0}, {"M": m}, {"M": m, "sigma": 2.0}, {"sigma": 2.0 + 1.0j})):
+            options = {**options, **({"M": m.astype(held.dtype)} if "M" in options else {})}
+            ours, theirs = nsl.eigs(ss.csr_array(held), 4, **options), sl.eigs(ss.csr_array(held), 4, **options)
+            for x, y in zip(ours, theirs):
+                self.assertEqual((np.asarray(x).shape, x.dtype), (y.shape, y.dtype.name))
+            for x, y in ((ours[0].tolist(), theirs[0].tolist()), (theirs[0].tolist(), ours[0].tolist())):  # one of a pair may stand for the other
+                for value in x:
+                    self.assertLess(min(min(abs(value - w), abs(value - w.conjugate()) if held is a else math.inf) for w in y), 1e-8, options)
+
     def test_scipy_s_matrices_and_numpy_s_generators(self):
         a = np.asarray(symmetric())
         want = np.sort(sorted(np.linalg.eigvalsh(a), key=lambda w: -abs(w))[:3])
@@ -291,7 +450,7 @@ class BesideScipy(unittest.TestCase):
         np.testing.assert_allclose(np.asarray(nsl.svds(ss.csr_array(a), 3)[1]), np.sort(np.linalg.svd(a)[1])[-3:])
 
     def test_the_signatures(self):
-        for name in ("eigsh", "svds"):
+        for name in ("eigsh", "eigs", "svds"):
             self.assertEqual(list(inspect.signature(getattr(nsl, name)).parameters)[:8], list(inspect.signature(getattr(sl, name)).parameters)[:8], name)
 
 

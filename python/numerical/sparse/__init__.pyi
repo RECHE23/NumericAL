@@ -19,8 +19,10 @@ from numerical._sparse import sparray as sparray
 from numerical._sparse import tril as tril
 from numerical._sparse import triu as triu
 from numerical._sparse import vstack as vstack
+from numerical._sparse_io import load_npz as load_npz
+from numerical._sparse_io import save_npz as save_npz
 from numerical.sparse import linalg as linalg
 
-__all__ = ["SparseEfficiencyWarning", "SparseWarning", "block_array", "block_diag", "bsr_array", "coo_array", "csc_array",
-           "csr_array", "dia_array", "diags_array", "eye_array", "find", "hstack", "issparse", "kron", "kronsum", "linalg", "random_array",
-           "sparray", "tril", "triu", "vstack"]
+__all__ = ["SparseEfficiencyWarning", "SparseWarning", "block_array", "block_diag", "bsr_array", "coo_array",
+           "csc_array", "csr_array", "dia_array", "diags_array", "eye_array", "find", "hstack", "issparse", "kron",
+           "kronsum", "linalg", "load_npz", "random_array", "save_npz", "sparray", "tril", "triu", "vstack"]

@@ -28,6 +28,15 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Added
 
+- **`numerical.sparse.linalg.eigs`: some eigenvalues and eigenvectors of any square matrix**, as `scipy.sparse.linalg`'s: `which`, `sigma` with
+  its `OPpart`, generalised problems, operators. By Arnoldi's process restarted from a Schur form (Stewart), which draws the subspaces of
+  ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 329, ARPACK in 321, the
+  others for the most part inside the spectrum, where neither converges. The most wanted eigenvalue comes first for a complex matrix too.
+- **`numerical.sparse.linalg.expm_multiply`, the action of a matrix exponential, and `onenormest`**, as `scipy.sparse.linalg`'s, by Al-Mohy
+  and Higham's algorithm. An interval may begin anywhere and run backwards: its terms are chosen for each time, where SciPy 1.18 chooses
+  them for the length of the interval alone, and answers wrong for a `start` far from zero or after `stop`. A vector of 22 500 elements
+  moved over 40 times on one M1 Pro: 45 ms, SciPy 146.
+- **`numerical.sparse.save_npz` and `load_npz`**, in `scipy.sparse`'s files, each reading the other's, without NumPy and without pickle.
 - **`numerical.sparse.bsr_array` and `dia_array`**, the arrays by blocks of compressed rows and by diagonals, as `scipy.sparse`'s, with
   `tobsr`, `todia` and `blocksize`, and **`random_array`**, whose array for one of NumPy's generators, or a seed, is SciPy's element for
   element. `eye_array` and `diags_array` answer by diagonals by default, `kron` by blocks for a second operand half full, as SciPy's.

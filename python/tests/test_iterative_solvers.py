@@ -544,7 +544,7 @@ class BesideScipy(unittest.TestCase):
 
     def test_the_signatures(self):
         for name in ns.__all__:
-            if inspect.isclass(getattr(ns, name)) and name != "LinearOperator" or name in ("eigsh", "svds"):  # not called, or theirs to test
+            if inspect.isclass(getattr(ns, name)) and name != "LinearOperator" or name in ("eigs", "eigsh", "expm_multiply", "onenormest", "svds"):  # not called, or theirs to test
                 continue
             self.assertEqual(str(inspect.signature(getattr(ns, name))), str(inspect.signature(getattr(sl, name))), name)
 

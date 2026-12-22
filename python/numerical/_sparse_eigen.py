@@ -1,6 +1,6 @@
-"""Some eigenvalues and singular values of large matrices known by their products: numerical.sparse.linalg's eigsh and svds, with
-scipy.sparse.linalg's names, arguments, answers and refusals, by the Lanczos process restarted thickly (Wu and Simon), which draws the
-same subspaces as ARPACK's implicit restarts."""
+"""Some eigenvalues and singular values of large matrices known by their products: numerical.sparse.linalg's eigsh, eigs and svds, with
+scipy.sparse.linalg's names, arguments, answers and refusals, by the Lanczos process restarted thickly (Wu and Simon) and Arnoldi's by
+Krylov and Schur's (Stewart), which draw the same subspaces as ARPACK's implicit restarts."""
 
 import math as _math
 import operator as _operator
@@ -15,7 +15,7 @@ from numerical._sparse_solve import splu
 
 
 class ArpackError(RuntimeError):
-    """A failure of :func:`eigsh`, by the number and the words of ARPACK's."""
+    """A failure of :func:`eigsh` or :func:`eigs`, by the number and the words of ARPACK's."""
 
     def __init__(self, info, infodict=None):
         super().__init__(f"ARPACK error {info}: {(infodict or {}).get(info, 'Unknown error')}")
@@ -326,24 +326,9 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
     fresh = _Start(rng, n, dtype)
-    if v0 is None:
-        first = fresh()
-    else:
-        first = _nl.asarray(v0)
-        if first.shape != (n,):
-            raise ValueError(f"v0 must be a vector of {n} elements, not of shape {first.shape}")
-        first = _of_dtype(first, dtype)
     process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol)
-    process.start(first)
-    restarts = 0
-    while True:
-        coupling = process.extend(fresh, n)
-        if process.solve(coupling) == k:
-            break
-        restarts += 1
-        if restarts >= maxiter:
-            break
-        process.restart(coupling)
+    process.start(_first(v0, n, dtype, fresh))
+    restarts = _iterated(process, fresh, n, k, maxiter)
     values = [back(process.values[p]) for p in process.found]
     order = sorted(range(len(values)), key=values.__getitem__)
     places = [process.found[p] for p in order]
@@ -355,6 +340,262 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if len(places) < k:
         raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
     return (values, vectors) if return_eigenvectors else values
+
+
+_WHICH_OF_ANY = ("LM", "SM", "LR", "SR", "LI", "SI")
+
+
+def _wants(which, real):
+    """The function from an eigenvalue to how much `which` wants it, two numbers to compare in turn, a conjugate pair's of a `real`
+    matrix the same."""
+    sign = 1.0 if which[0] == "L" else -1.0
+    if which[1] == "M":
+        return lambda v: (sign * abs(v), sign * v.real)
+    if which[1] == "R":
+        return lambda v: (sign * v.real, sign * abs(v))
+    return lambda v: (sign * (abs(v.imag) if real else v.imag), sign * abs(v))
+
+
+class _Arnoldi(_Lanczos):
+    """The eigenvalues of `apply` asked by `which`, Arnoldi's process restarted from the leading part of a Schur form."""
+
+    def __init__(self, apply, dtype, k, ncv, which, tol):
+        super().__init__(apply, None, dtype, k, ncv, which, tol)
+        self._wanted = _wants(which, not _is_complex(dtype))
+        self._columns = []  # of the matrix in the basis, the rows after those held zero
+        self._near = 0  # the solutions in a row whose estimates were all within the eigenvalues' rounding
+
+    def extend(self, fresh, n):
+        """Bring the basis to `ncv` vectors, and one more; the last one's coupling to it, 0 where the basis is invariant."""
+        coupling = 0.0
+        for step in range(len(self._columns), self._ncv):
+            x = self._apply(self._basis[step])
+            whole = _math.sqrt(self._inner(x, x).real)
+            x, _, components, size = self._cleared(x, x)
+            coupling = size if size > self._eps * whole * 10 else 0.0
+            self._columns.append([*components, coupling])
+            if len(self._basis) == n:
+                return 0.0
+            if coupling == 0.0:
+                x, _, size = self._another(fresh)
+            self._add(x, x, size)
+        return coupling
+
+    def solve(self, coupling):
+        """The eigenvalues in the basis, and how many of those asked have converged."""
+        size = len(self._columns)
+        rows = [[c[i] if i < len(c) else 0.0 for c in self._columns] for i in range(size)]
+        self._small = _nl.asarray(rows, dtype="complex128" if _is_complex(self._dtype) else "float64")
+        values, self._coordinates = _nl.eig(self._small)
+        self.values = values.tolist()
+        self._ranked = sorted(range(size), key=lambda p: (*self._wanted(self.values[p]), self.values[p].imag), reverse=True)
+        last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
+        floor = self._eps ** (2 / 3)
+        rounding = 10 * self._eps * max(map(abs, self.values))
+        asked = self._ranked[:self._k]
+        self.found = [p for p in asked if last[p] <= self._tol * max(floor, abs(self.values[p]))]
+        self._near = self._near + 1 if all(last[p] <= rounding for p in asked) else 0
+        if self._near > 5:  # they fall no further
+            self.found = asked
+        self.converged = len(self.found)
+        return self.converged
+
+    def _cut(self):
+        """How much an eigenvalue must be wanted for the restart to keep it: those asked and half as many of the others as there is
+        room for, or the nearest number that parts no conjugate pair; None where all are wanted as much."""
+        size = len(self._ranked)
+        wants = [self._wanted(self.values[p]) for p in self._ranked]
+        kept = min(self._k + max((size - self._k) // 2, 1), size - 1)
+        for count in (*range(kept, self._k - 1, -1), *range(kept + 1, size), *range(self._k - 1, 0, -1)):
+            (a, b), (c, d) = wants[count - 1], wants[count]
+            if a != c:
+                return (a + c) / 2, -_math.inf
+            if b != d:
+                return a, (b + d) / 2
+        return None
+
+    def restart(self, coupling):
+        """Keep the invariant subspace of the wanted eigenvalues, and some more as they converge, with the last vector after it."""
+        size, cut, kept = len(self._columns), self._cut(), 0
+        rows = _nl.stack(self._basis[:size])
+        if cut is not None:
+            form = "complex" if _is_complex(self._dtype) else "real"
+            schur, turn, kept = _nl.schur(self._small, output=form, sort=lambda *v: self._wanted(complex(*v)) > cut)
+        if not 0 < kept < size:  # nothing parts them: begin again from what the wanted ones add up to
+            mixed = _nl.sum(self._coordinates[:, _nl.asarray(self._ranked[:self._k])], axis=1)
+            mixed = mixed if _is_complex(self._dtype) else _nl.real(mixed) + _nl.imag(mixed)
+            self._basis, self._weighed, self._columns = [], [], []
+            self.start(_of_dtype(mixed, self._dtype) @ rows)
+            return
+        found = _of_dtype(_nl.transpose(turn[:, :kept]), self._dtype) @ rows
+        self._basis = [found[i] for i in range(kept)] + [self._basis[size]]
+        self._weighed = list(self._basis)
+        tail = turn[-1].tolist()
+        self._columns = [[*column[:kept], coupling * tail[j]] for j, column in enumerate(_nl.transpose(schur[:, :kept]).tolist())]
+
+    def _combined(self, places):
+        """The combinations of the basis by the eigenvectors at `places`, a row for each."""
+        wide = "complex64" if self._dtype in ("float32", "complex64") else "complex128"
+        turned = _of_dtype(_nl.transpose(self._coordinates[:, _nl.asarray(places)]), wide)
+        found = turned @ _of_dtype(_nl.stack(self._basis[:len(self._columns)]), wide)
+        return found, found
+
+
+def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None, tol=0, return_eigenvectors=True, Minv=None,
+         OPinv=None, OPpart=None, rng=None):
+    """`k` eigenvalues and eigenvectors of any square matrix, as ``scipy.sparse.linalg.eigs``: ``A x = w x``, or ``A x = w M x``.
+
+    Arnoldi's process, restarted from the leading part of a Schur form (Stewart). :func:`eigsh` is quicker for a symmetric or
+    Hermitian matrix.
+
+    Args:
+        A: The matrix: a sparse array, scipy.sparse's too, a dense one, or a :class:`LinearOperator`.
+        k: The number of eigenvalues, less than the order minus one.
+        M: The matrix of a generalised problem, symmetric positive definite.
+        sigma: A number near which the eigenvalues are sought, by the systems ``(A - sigma M) x = b``: `which` then speaks of
+            ``v = 1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`. For a real `A` and a complex `sigma`, of `OPpart` of it.
+        which: ``'LM'`` the greatest magnitudes, ``'SM'`` the least, ``'LR'`` the greatest real parts, ``'SR'`` the least, ``'LI'`` the greatest
+            imaginary parts, ``'SI'`` the least, in magnitude for a real matrix.
+        v0: The first vector; by default the same drawn one at each call.
+        ncv: The vectors kept, more than ``k + 1``; ``max(2 k + 1, 20)`` by default.
+        maxiter: The most restarts, ten times the order by default.
+        tol: The relative accuracy, 0 for the machine's.
+        return_eigenvectors: Whether to give the eigenvectors too.
+        Minv: The operator ``M⁻¹``, in place of a factorisation of `M`, without `sigma`.
+        OPinv: The operator ``(A - sigma M)⁻¹``, in place of a factorisation, with `sigma`.
+        OPpart: For a real `A` and a complex `sigma`, ``'r'`` (the default) or ``'i'``: `which` speaks of ``(v + v') / 2`` or of
+            ``(v - v') / 2i``, ``v' = 1 / (w - conj(sigma))``. The eigenvalues nearest to `sigma` are those of `A` made complex.
+        rng: The seed, or the generator with a method `uniform`, of the vectors drawn.
+
+    Returns:
+        The eigenvalues, complex, the most wanted first, and a matrix of an eigenvector a column, of norm one (``xᴴ M x = 1`` with `M`);
+        or the eigenvalues alone. Of a conjugate pair the last place parts, the one above the real axis.
+
+    Raises:
+        ArpackNoConvergence: where `maxiter` restarts do not find them all; it holds those found.
+        ValueError: for shapes or arguments that do not fit.
+
+    Examples:
+        >>> from numerical.sparse import diags_array
+        >>> from numerical.sparse.linalg import eigs
+        >>> a = diags_array([[2.0], [-1.0], [-0.9]], offsets=[0, 1, -1], shape=(30, 30))
+        >>> [round(w.real, 6) for w in eigs(a, 2, which="LR", return_eigenvectors=False).tolist()]
+        [3.887632, 3.858527]
+        >>> [round(w.real, 6) for w in eigs(a, 2, sigma=0.0, return_eigenvectors=False).tolist()]
+        [0.112368, 0.141473]
+    """
+    A = _matrix(A)
+    if len(A.shape) != 2:
+        raise ValueError(f"{len(A.shape)}-dimensional `A` is unsupported, expected 2-D.")
+    if A.shape[0] != A.shape[1]:
+        raise ValueError(f"expected square matrix (shape={A.shape})")
+    dtype = A.dtype if A.dtype in ("float32", "float64", "complex64", "complex128") else "float64"
+    if M is not None:
+        M = _matrix(M)
+        if M.shape != A.shape:
+            raise ValueError(f"wrong M dimensions {M.shape}, should be {A.shape}")
+        if M.dtype != A.dtype:
+            _warnings.warn("M does not have the same type precision as A. This may adversely affect ARPACK convergence", stacklevel=2)
+            dtype = _nl.result_type(dtype, M.dtype)
+    n, k = A.shape[0], _operator.index(k)
+    if k <= 0:
+        raise ValueError(f"k={k} must be greater than 0.")
+    if k >= n - 1:
+        _warnings.warn("k >= N - 1 for N * N square matrix. Attempting to use scipy.linalg.eig instead.", RuntimeWarning, stacklevel=2)
+        if isinstance(A, sparray):
+            raise TypeError("Cannot use scipy.linalg.eig for sparse A with k >= N - 1. Use scipy.linalg.eig(A.toarray()) or reduce k.")
+        for name, matrix in (("A", A), ("M", M)):
+            if isinstance(matrix, LinearOperator):
+                raise TypeError(f"Cannot use scipy.linalg.eig for LinearOperator {name} with k >= N - 1.")
+        return _nl.eig(A, b=M.toarray() if isinstance(M, sparray) else M, right=return_eigenvectors)
+    tol, complex_a = float(tol), _is_complex(dtype)
+    if OPpart is not None:
+        if sigma is None or complex_a:
+            raise ValueError("OPpart should not be specified with sigma = None or complex A")
+        OPpart = str(OPpart).lower()
+        if OPpart not in ("r", "i"):
+            raise ValueError("OPpart must be one of ('r','i')")
+        if OPpart == "i" and complex(sigma).imag == 0:
+            raise ValueError("OPpart cannot be 'i' if sigma is real")
+    aside = sigma is not None and not complex_a and complex(sigma).imag != 0  # a real operator from a complex shift
+    if aside:
+        wide = "complex64" if dtype == "float32" else "complex128"
+        solve, weigh, _ = _operators(A, M, sigma, "normal", Minv, OPinv, wide, tol)
+        part = _nl.imag if OPpart == "i" else _nl.real
+
+        def apply(x):
+            return part(solve(_of_dtype(x, wide)))
+    else:
+        if sigma is not None and not complex_a:
+            sigma = complex(sigma).real
+        apply, weigh, back = _operators(A, M, sigma, "normal", Minv, OPinv, dtype, tol)
+    if which not in _WHICH_OF_ANY:
+        raise ValueError(f"Parameter which must be one of {' '.join(_WHICH_OF_ANY)}")
+    maxiter = 10 * n if maxiter is None else maxiter
+    if maxiter <= 0:
+        raise ValueError(f"maxiter must be positive, maxiter={maxiter}")
+    ncv = min(max(2 * k + 1, 20) if ncv is None else _operator.index(ncv), n)
+    if ncv <= k + 1:
+        raise ValueError(f"ncv must be k+1<ncv<=n, ncv={ncv}")
+    fresh = _Start(rng, n, dtype)
+    process = _Arnoldi(apply, dtype, k, ncv, which, tol)
+    first = _first(v0, n, dtype, fresh)
+    # An inverse may be of a norm far over its eigenvalues: a vector already in its range does not meet it, nor leaves its rounding.
+    process.start(first if sigma is None or not _nl.any(first != 0) else apply(1.0 / _nl.linalg.norm(first).item() * first))
+    restarts = _iterated(process, fresh, n, k, maxiter)
+    places = process.found
+    vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=_nl.result_type(dtype, "complex64"))
+    if aside and places:
+        values, vectors = _of_span(A, M, vectors)
+        near, far = (lambda w: 1 / (w - sigma)), (lambda w: 1 / (w - complex(sigma).conjugate()))
+        seen = (lambda w: (near(w) - far(w)) / 2j) if OPpart == "i" else (lambda w: (near(w) + far(w)) / 2)
+        wanted = _wants(which, True)
+        order = sorted(range(len(values)), key=lambda p: (*wanted(seen(values[p])), values[p].imag), reverse=True)
+        values, vectors = [values[p] for p in order], vectors[:, _nl.asarray(order)]
+    else:
+        values = [back(process.values[p]) for p in places]
+        if weigh is not None and places:
+            sizes = _nl.sum(_nl.real(_nl.conj(vectors) * aslinearoperator(M).matmat(vectors)), axis=0)
+            vectors = _of_dtype(vectors / _nl.sqrt(sizes), vectors.dtype)
+    values = _nl.asarray(values, dtype=vectors.dtype) if places else _nl.zeros(0, dtype=vectors.dtype)
+    if len(places) < k:
+        raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
+    return (values, vectors) if return_eigenvectors else values
+
+
+def _of_span(A, M, vectors):
+    """The eigenvalues of `A` and `M` in the span of `vectors`, invariant, and their eigenvectors, of norm one for `M`: those of a
+    transformation may each mix two of `A`'s it takes to one number."""
+    images = aslinearoperator(A).matmat(vectors)
+    beside = vectors if M is None else aslinearoperator(M).matmat(vectors)
+    turned = vectors.conj().T
+    values, mixes = _nl.eig(turned @ images, b=turned @ beside)
+    found, beside = vectors @ _of_dtype(mixes, vectors.dtype), beside @ _of_dtype(mixes, vectors.dtype)
+    sizes = _nl.sqrt(_nl.sum(_nl.real(_nl.conj(found) * beside), axis=0))
+    return values.tolist(), _of_dtype(found / sizes, vectors.dtype)
+
+
+def _first(v0, n, dtype, fresh):
+    """The first vector: `v0`, or a drawn one."""
+    if v0 is None:
+        return fresh()
+    first = _nl.asarray(v0)
+    if first.shape != (n,):
+        raise ValueError(f"v0 must be a vector of {n} elements, not of shape {first.shape}")
+    return _of_dtype(first, dtype)
+
+
+def _iterated(process, fresh, n, k, maxiter):
+    """Restart `process` until it has found the `k` eigenvalues asked, `maxiter` times at most; how many times."""
+    restarts = 0
+    while True:
+        coupling = process.extend(fresh, n)
+        if process.solve(coupling) == k:
+            return restarts
+        restarts += 1
+        if restarts >= maxiter:
+            return restarts
+        process.restart(coupling)
 
 
 def _whole_number(x):

@@ -176,6 +176,8 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&eigvals>("_eigvals", "_eigvals(a) -> w\nThe eigenvalues alone of a general square matrix (or stack), as numpy.linalg.eigvals: complex.");
     m.def<&eig_left>("_eig_left", "_eig_left(a) -> (w, vl, vr)\nThe eigenvalues and the left and right eigenvectors of a square matrix, as scipy.linalg.eig(a, left=True): complex.");
     m.def<&geneig>("_geneig", "_geneig(a, b, left, right) -> (alpha, beta, vl, vr)\nThe generalized eigenvalues (alpha, beta) of a pencil by the complex QZ and its left and right eigenvectors as asked (unit 2-norm; 0 x 0 otherwise), as scipy.linalg.eig(a, b).");
+    m.raw("_from_bytes", module_from_bytes, METH_VARARGS,
+          "_from_bytes(kind, swapped, data) -> Tensor\nThe numbers these bytes hold, of NumPy's kinds i1 to i8, u1 to u4, f4, f8, c8 and c16.");
     m.raw("_splu", module_splu, METH_VARARGS,
           "_splu(natural, threshold, offsets, rows, values) -> (L, U, perm_r, perm_c)\nThe LU factorisation of a matrix by compressed columns, L and U so too.");
     m.raw("_splu_solve", module_splu_solve, METH_VARARGS,

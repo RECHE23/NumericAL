@@ -686,6 +686,8 @@ numerical.sparse
 .. autofunction:: numerical.sparse.tril
 .. autofunction:: numerical.sparse.triu
 .. autofunction:: numerical.sparse.issparse
+.. autofunction:: numerical.sparse.save_npz
+.. autofunction:: numerical.sparse.load_npz
 .. autoexception:: numerical.sparse.SparseWarning
 .. autoexception:: numerical.sparse.SparseEfficiencyWarning
 
@@ -713,7 +715,10 @@ numerical.sparse.linalg
    :members: L, U, solve
 .. autoexception:: numerical.sparse.linalg.MatrixRankWarning
 .. autofunction:: numerical.sparse.linalg.eigsh
+.. autofunction:: numerical.sparse.linalg.eigs
 .. autofunction:: numerical.sparse.linalg.svds
+.. autofunction:: numerical.sparse.linalg.expm_multiply
+.. autofunction:: numerical.sparse.linalg.onenormest
 .. autoexception:: numerical.sparse.linalg.ArpackError
 .. autoexception:: numerical.sparse.linalg.ArpackNoConvergence
 .. autofunction:: numerical.sparse.linalg.cg
