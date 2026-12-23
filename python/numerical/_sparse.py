@@ -1,7 +1,9 @@
-"""Sparse arrays: numerical.sparse's coo_array, csr_array, csc_array, bsr_array and dia_array, and the functions that build them, as
-scipy.sparse's, on Tensors. The arrays by compressed rows, columns or rows of blocks are canonical: the indices of each line in
-order, no position twice."""
+"""Sparse arrays: numerical.sparse's coo_array, csr_array, csc_array, bsr_array, dia_array, lil_array and dok_array, and the functions that
+build them, as scipy.sparse's, on Tensors. The arrays by compressed rows, columns or rows of blocks are canonical: the indices of each
+line in order, no position twice. A lil_array and a dok_array hold Python's numbers in lists and a dict of their own, and alone change."""
 
+import bisect as _bisect
+import functools as _functools
 import itertools as _itertools
 import math as _math
 import numbers as _numbers
@@ -24,7 +26,7 @@ class SparseEfficiencyWarning(SparseWarning):
 
 
 _NAMES = {"csr": "Compressed Sparse Row", "csc": "Compressed Sparse Column", "coo": "COOrdinate", "bsr": "Block Sparse Row",
-          "dia": "DIAgonal"}
+          "dia": "DIAgonal", "lil": "List of Lists", "dok": "Dictionary Of Keys"}
 _PLUS, _MINUS, _TIMES, _MAXIMUM, _MINIMUM, _UNEQUAL, _LESS, _GREATER = range(8)  # numerical::sparse_operation's
 
 
@@ -153,12 +155,16 @@ class sparray:
             places = _nl.nonzero(dense)
             self._take(coo_array._of(places, dense[places] if dense.size else _nl.zeros(0, dtype=dense.dtype), dense.shape))
         if dtype is not None and self.dtype != dtype:
-            self.data = _of_dtype(self.data, dtype)
+            self._cast(dtype)
 
     # -- what each format defines ------------------------------------------------------------------------------------
 
     def _empty(self, shape, dtype):
         self._take(coo_array._of(tuple(_nl.zeros(0, dtype="int64") for _ in shape), _nl.zeros(0, dtype=dtype), shape))
+
+    def _cast(self, dtype):
+        """Put the elements in `dtype`, in place."""
+        self._data = _of_dtype(self._data, dtype)
 
     # -- the array itself --------------------------------------------------------------------------------------------
 
@@ -232,12 +238,14 @@ class sparray:
         return "\n".join([repr(self), "  Coords\tValues", *lines])
 
     def __setitem__(self, key, value):
-        raise TypeError("a sparse array's elements are not assigned one by one: build it from its triplets (coo_array), or combine arrays")
+        raise TypeError(f"a {self.format}_array's elements are not assigned one by one: assign a lil_array's or a dok_array's, or build it from its "
+                        "triplets (coo_array)")
 
     # -- formats -----------------------------------------------------------------------------------------------------
 
     def asformat(self, format, copy=False):
-        """The array in `format`, ``'csr'``, ``'csc'``, ``'coo'``, ``'bsr'`` or ``'dia'``; itself for its own or None."""
+        """The array in `format`, ``'csr'``, ``'csc'``, ``'coo'``, ``'bsr'``, ``'dia'``, ``'lil'`` or ``'dok'``; itself for its own or
+        None."""
         if format is None or format == self.format:
             return self.copy() if copy else self
         if format not in _FORMATS:
@@ -263,6 +271,14 @@ class sparray:
     def tobsr(self, blocksize=None, copy=False):
         """The array by compressed rows of blocks of `blocksize`, by default one the elements fill well."""
         return self.asformat("bsr", copy) if blocksize is None else bsr_array(self, blocksize=blocksize)
+
+    def tolil(self, copy=False):
+        """The array by a list for each row, whose elements can be assigned."""
+        return self.asformat("lil", copy)
+
+    def todok(self, copy=False):
+        """The array by a dictionary of its elements, which can be assigned."""
+        return self.asformat("dok", copy)
 
     def copy(self):
         """Another array of the same elements."""
@@ -355,6 +371,10 @@ class sparray:
     def _lines(self):
         """This array by compressed rows, or columns where it is by those."""
         return self if self.format in ("csr", "csc") else self.tocsr()
+
+    def _multiplier(self):
+        """This array, or one by compressed rows where its format has no product of its own."""
+        return self
 
     def _one_by_one(self):
         """This array, or one by compressed rows where its data hold more than its elements, a vector."""
@@ -507,7 +527,7 @@ class sparray:
         dtype = _nl.result_type(self.dtype, other.dtype)
         if isinstance(other, sparray):
             return self._times_sparse(other, dtype)
-        a = self._lines() if self.format == "coo" else self
+        a = self._multiplier()
         y = _of_dtype(a._times(*(_arithmetic(_of_dtype(v, dtype)) for v in (a._data, other))), dtype)
         return y if self.ndim == 2 else y[0]
 
@@ -663,7 +683,7 @@ class sparray:
                              if axis is None else f"Cannot apply {name} along a zero-sized dimension.")
         if place and stored_only and axis is None and not self.nnz:
             raise ValueError(f"Cannot apply {name} to zero matrix when explicit=True.")
-        a = self.reshape((1, -1)).tocsr() if axis is None or self.ndim == 1 else self.tocsc() if axis == 0 else self.tocsr()
+        a = self._one_by_one().reshape((1, -1)).tocsr() if axis is None or self.ndim == 1 else self.tocsc() if axis == 0 else self.tocsr()
         return axis, *_numerical._csr_extremes(largest, stored_only, skip_nan, a._minor, *a._numeric())
 
     def _extreme_values(self, axis, out, name, largest, explicit, skip_nan=False):
@@ -740,8 +760,8 @@ class sparray:
         """Take the elements that are zero out of those stored, in place."""
         self._take(self._pruned())
 
-    def setdiag(self, values, k=0):
-        """Put `values`, a number or a vector, on the diagonal `k`, in place."""
+    def _diagonal_places(self, values, k):
+        """The rows and the columns of the diagonal `k` that `values`, a number or a vector, are put on, and those values."""
         rows, cols = self.shape
         if (k > 0 and k >= cols) or (k < 0 and -k >= rows):
             raise ValueError("k exceeds array dimensions")
@@ -749,11 +769,16 @@ class sparray:
         values = _of_dtype(_nl.asarray(values), self.dtype)
         values = _nl.broadcast_to(values, (count,)) if not values.shape else values[:count]
         steps = _nl.arange(values.shape[0])
+        return steps + max(-k, 0), steps + max(k, 0), values
+
+    def setdiag(self, values, k=0):
+        """Put `values`, a number or a vector, on the diagonal `k`, in place."""
+        down, across, values = self._diagonal_places(values, k)
         whole = self.tocoo()
         row, col = whole.coords
         kept = (col - row != k) | (_nl.minimum(row, col) >= values.shape[0])
-        self._take(coo_array._of((_nl.concat([row[kept], steps + max(-k, 0)]), _nl.concat([col[kept], steps + max(k, 0)])),
-                                 _nl.concat([whole.data[kept], values]), self.shape))
+        self._take(coo_array._of((_nl.concat([row[kept], down]), _nl.concat([col[kept], across])), _nl.concat([whole.data[kept], values]),
+                                 self.shape))
 
     # -- indexing ----------------------------------------------------------------------------------------------------
 
@@ -811,7 +836,7 @@ class coo_array(sparray):
         >>> a = coo_array(([1.0, 2.0, 3.0], ([0, 1, 1], [2, 0, 0])), shape=(2, 3))
         >>> a.nnz, a.toarray()
         (3, numerical.Tensor([[0.0, 0.0, 1.0],
-                             [5.0, 0.0, 0.0]], dtype=float64))
+                          [5.0, 0.0, 0.0]], dtype=float64))
     """
 
     format = "coo"
@@ -872,6 +897,9 @@ class coo_array(sparray):
         """Whether the positions are in row-major order, none twice."""
         flat = self.row * self._matrix_shape[1] + self.col
         return bool(_nl.all(flat[1:] > flat[:-1]))
+
+    def _multiplier(self):
+        return self.tocsr()
 
     def _summed(self):
         return self if self.has_canonical_format else coo_array(self.tocsr())
@@ -938,7 +966,7 @@ class _Compressed(_Indexed):
         return self._offsets, self._indices, _arithmetic(self._data)
 
     def _take(self, other):
-        if other.format in ("bsr", "dia"):
+        if other.format in ("bsr", "dia", "lil", "dok"):
             other = other._by_rows()
         if other.format != self.format:
             other = other._compressed(type(self)) if other.format == "coo" else other._other()
@@ -1029,7 +1057,7 @@ class _Compressed(_Indexed):
             found = _nl.reshape(self._sampled(_nl.reshape(row, (-1,)), _nl.reshape(col, (-1,))), row.shape)
             if len(row.shape) > 1:
                 return kind(found)
-            return found if kinds == ["array", "array"] and kind is not coo_array else coo_array(found)
+            return found if kinds == ["array", "array"] and kind in (csr_array, csc_array) else coo_array(found)
         picked, shape = [], []
         for entry, sort, extent in zip(entries, kinds, extents):
             if sort == "slice":
@@ -1049,7 +1077,8 @@ class _Compressed(_Indexed):
             raise IndexError(f"Indexing that leads to >2D is not supported by {self.format} format. Try converting to COO format")
         if tuple(shape) != found.shape:
             found = found.reshape(tuple(shape))
-        return found.asformat(kind.format if self.ndim == 2 and len(shape) == 2 else "coo" if self.ndim == 2 or news else "csr")
+        return found.asformat(kind.format if self.ndim == 2 and len(shape) == 2 else "coo" if self.ndim == 2 or news
+                              else "dok" if kind is dok_array else "csr")
 
 
 def _kind(entry):
@@ -1127,7 +1156,7 @@ _COMPRESSED = """
         maxprint: The most elements ``str`` shows.
 
     The indices are always in order and no position is stored twice, where SciPy's leaves either to ``sort_indices`` and
-    ``sum_duplicates``. The elements are not assigned one by one.
+    ``sum_duplicates``. The elements are not assigned one by one: a lil_array's and a dok_array's are.
 
     Examples:
         >>> from numerical.sparse import {name}
@@ -1504,7 +1533,603 @@ class dia_array(sparray):
         return self._spread([k], max(last, self._data.shape[1]))[0][first:last]
 
 
-_FORMATS = {"csr": csr_array, "csc": csc_array, "coo": coo_array, "bsr": bsr_array, "dia": dia_array}
+class _Editable(sparray):
+    """The arrays whose elements are assigned: Python's numbers in lists or a dict, which no Tensor shares; what is computed is computed
+    by compressed rows."""
+
+    # -- what each of the two formats defines: `_put` one element, `_merge` some of a row's, `_clear` a block, a zero taking out ----
+
+    @property
+    def dtype(self):
+        """The dtype of the elements."""
+        return self._dtype
+
+    def _from_parts(self, parts, shape):
+        raise TypeError(f"unrecognized {self.format}_array constructor usage: a coo_array is built from triplets, then .to{self.format}()")
+
+    def _cast(self, dtype):
+        self._take(self.tocsr().astype(dtype))
+
+    def _by_position(self):
+        return self._by_rows()._by_position()
+
+    def _pruned(self):
+        return self.tocsr()._pruned()
+
+    def _turned(self):
+        return self.tocsr()._turned().asformat(self.format)
+
+    def _multiplier(self):
+        return self.tocsr()
+
+    _summed = _one_by_one = _multiplier
+
+    # -- answers by compressed rows ----------------------------------------------------------------------------------
+
+    def __neg__(self):
+        return -self.tocsr()
+
+    @property
+    def real(self):
+        """The array of the elements' real parts."""
+        return self.tocsr().real
+
+    @property
+    def imag(self):
+        """The array of the elements' imaginary parts."""
+        return self.tocsr().imag
+
+    def sum(self, axis=None, dtype=None, out=None):
+        """The sum of every element, or along `axis`, a Tensor; the integers' and bools' in int64."""
+        return self.tocsr().sum(axis, dtype, out)
+
+    def mean(self, axis=None, dtype=None, out=None):
+        """The mean of every element, or along `axis`, the zeros counted."""
+        return self.tocsr().mean(axis, dtype, out)
+
+    # -- answers in this format --------------------------------------------------------------------------------------
+
+    def __copy__(self):
+        return self.copy()
+
+    def astype(self, dtype, casting="unsafe", copy=True):
+        """The array in `dtype`."""
+        return self.tocsr().astype(dtype, casting, copy).asformat(self.format)
+
+    def conjugate(self, copy=True):
+        """The array of the elements' conjugates."""
+        return self.tocsr().conjugate(copy).asformat(self.format)
+
+    conj = conjugate
+
+    def transpose(self, axes=None, copy=False):
+        """The transpose; of an array of one axis, a copy."""
+        found = super().transpose(axes, copy)
+        return self.copy() if found is self else found
+
+    def reshape(self, *shape, order="C", copy=False):
+        """The array in another shape, by the position of each element in row-major order (``'F'``: column-major)."""
+        found = super().reshape(*shape, order=order)
+        if found is self:
+            return self.copy() if copy else self
+        return found.tolil() if self.format == "lil" else found
+
+    def multiply(self, other):
+        """The product element by element with a number, a sparse array or a dense one, broadcast."""
+        found = self.tocsr().multiply(other)
+        return found if _number(other) is None else found.asformat(self.format)
+
+    def __truediv__(self, other):
+        found = self.tocsr() / other
+        return found if _number(other) is None else found.asformat(self.format)
+
+    # -- changes in place --------------------------------------------------------------------------------------------
+
+    def __iadd__(self, other):
+        self[...] = self + other
+        return self
+
+    def __isub__(self, other):
+        self[...] = self - other
+        return self
+
+    def __imul__(self, other):
+        if _number(other) is None:
+            return NotImplemented
+        self[...] = self * other
+        return self
+
+    def __itruediv__(self, other):
+        if _number(other) is None:
+            return NotImplemented
+        self[...] = self / other
+        return self
+
+    def setdiag(self, values, k=0):
+        """Put `values`, a number or a vector, on the diagonal `k`, in place."""
+        down, across, values = self._diagonal_places(values, k)
+        self[down, across] = values
+
+    def _element(self, x):
+        """`x`, one number, as Python's of this array's dtype."""
+        if self._dtype == "float64" and isinstance(x, (float, int)):
+            return float(x)
+        if isinstance(x, _nl.Tensor) and x.dtype == "float64" == self._dtype and not x.shape:
+            return float(x)
+        x = x.toarray() if isinstance(x, sparray) or _foreign(x) else x
+        x = _of_dtype(_nl.asarray(x), self._dtype)
+        if x.size != 1:
+            raise ValueError("Trying to assign a sequence to an item")
+        return _nl.reshape(x, ()).item()
+
+    def _position(self, key):
+        """`key` as a row and a column from 0 where it is two integers inside the array, else None."""
+        if type(key) is not tuple or len(key) != 2 or len(self._shape) != 2:
+            return None
+        (row, col), (rows, cols) = key, self._shape
+        if type(row) is not int or type(col) is not int:
+            if not all(isinstance(k, _numbers.Integral) and not isinstance(k, bool) for k in key):
+                return None
+            row, col = int(row), int(col)
+        return (row % rows, col % cols) if -rows <= row < rows and -cols <= col < cols else None
+
+    def __setitem__(self, key, value):
+        """Assign the elements at `key`, integers, slices, arrays of integers or a mask, from a number, or a dense or sparse array of their
+        shape or broadcast to it; one assigned zero is no longer stored, and of a position given twice the last is kept."""
+        place = self._position(key)
+        if place is None:
+            entries, _ = _index_entries(key, self._shape)
+            row, col = entries if self.ndim == 2 else (0, *entries)
+            if isinstance(row, slice) or isinstance(col, slice):
+                self._assign_block(row, col, value)
+                return
+            if not (isinstance(row, int) and isinstance(col, int)):
+                self._assign_places(row, col, value)
+                return
+            place = row, col
+        self._put(*place, self._element(value))
+
+    def _assign_places(self, row, col, value):
+        """Assign the elements at each pair of the arrays `row` and `col`, broadcast."""
+        row, col = _nl.broadcast_arrays(_nl.asarray(row), _nl.asarray(col))
+        value = _operand(value)
+        if isinstance(value, sparray):
+            have, want = value._matrix_shape, row.shape if len(row.shape) == 2 else (1, row.size)
+            if any(m not in (1, n) for m, n in zip(have, want)):
+                raise ValueError("shape mismatch in assignment")
+            value = _nl.reshape(_nl.broadcast_to(_nl.reshape(value.toarray(), have), want), row.shape)
+        value = _fitted(_of_dtype(_nl.asarray(value), self._dtype), row.shape)
+        lines = {}
+        for i, j, x in zip(*(_nl.reshape(part, (-1,)).tolist() for part in (row, col, value))):
+            lines.setdefault(i, {})[j] = x
+        for i, new in lines.items():
+            self._merge(i, new)
+
+    def _assign_block(self, row, col, value):
+        """Assign the elements at every row of `row` by every column of `col`, one of them a slice."""
+        rows, cols = (_steps(entry, extent) for entry, extent in zip((row, col), self._matrix_shape))
+        shape = (len(rows), len(cols))
+        value = _operand(value)
+        if isinstance(value, sparray):
+            have = value._matrix_shape
+            if any(m not in (1, n) for m, n in zip(have, shape)):
+                raise ValueError("shape mismatch in assignment")
+            self._assign_sparse(rows, cols, value.tocsr(), have[1])
+            return
+        value = _of_dtype(_nl.asarray(value), self._dtype)
+        if not value.shape:
+            value = value.item()
+            if not value:
+                self._clear(_held_once(rows), _held_once(cols))
+                return
+            new = dict.fromkeys(cols, value)
+            for i in dict.fromkeys(rows):
+                self._merge(i, new)
+            return
+        lines = _fitted(value, shape).tolist()
+        for i, k in zip(rows, range(shape[0])) if isinstance(rows, range) else dict(zip(rows, range(shape[0]))).items():
+            self._merge(i, dict(zip(cols, lines[k])))
+
+    def _assign_sparse(self, rows, cols, value, width):
+        """:meth:`_assign_block` of a csr_array of `width` columns, its elements alone gone through."""
+        starts, places, values = value.indptr.tolist(), value.indices.tolist(), _of_dtype(value.data, self._dtype).tolist()
+        self._clear(_held_once(rows), _held_once(cols))
+        last = None if isinstance(cols, range) else dict(zip(cols, range(len(cols))))
+        for i, k in zip(rows, range(len(rows))) if isinstance(rows, range) else dict(zip(rows, range(len(rows)))).items():
+            first, end = starts[k:k + 2] if len(starts) > 2 else starts
+            if first == end:
+                continue
+            if width != len(cols):
+                self._merge(i, dict.fromkeys(cols, values[first]))
+                continue
+            self._merge(i, {cols[j]: x for j, x in zip(places[first:end], values[first:end]) if last is None or last[cols[j]] == j})
+
+    # -- elements read -----------------------------------------------------------------------------------------------
+
+    def __getitem__(self, key):
+        place = self._position(key)
+        if place is not None:
+            return _numerical.asarray(self._get(*place), self._dtype)
+        entries, news = _index_entries(key, self._shape)
+        row, col = entries if self.ndim == 2 else (0, *entries)
+        if news:
+            return self.tocsr()._chosen(key, type(self))
+        if isinstance(row, slice) or isinstance(col, slice) or (self.ndim == 1 and not isinstance(col, int)):
+            return self._part(row, col)
+        if isinstance(row, int) and isinstance(col, int):
+            return _numerical.asarray(self._get(row, col), self._dtype)
+        row, col = _nl.broadcast_arrays(_nl.asarray(row), _nl.asarray(col))
+        found = self._gathered(*(_nl.reshape(part, (-1,)).tolist() for part in (row, col)))
+        if len(row.shape) != 2:
+            return coo_array(_nl.reshape(_nl.asarray(found, dtype=self._dtype), row.shape))
+        answer = type(self)(row.shape, dtype=self._dtype)
+        for k, value in enumerate(found):
+            if value:
+                answer._put(*divmod(k, row.shape[1]), value)
+        return answer
+
+    def _gathered(self, rows, cols):
+        """The elements at these positions, two lists, a list."""
+        return list(map(self._get, rows, cols))
+
+    def _part(self, row, col):
+        """The elements at the rows `row` and the columns `col`, one of them a slice, or at the vector `col` of an array of one axis."""
+        return self.tocsr()._chosen((row, col) if self.ndim == 2 else col, type(self))
+
+
+def _steps(entry, extent):
+    """The indices an integer, a slice or a vector stands for along an axis of `extent`, a range or a list."""
+    if isinstance(entry, slice):
+        return range(*entry.indices(extent))
+    if isinstance(entry, int):
+        return range(entry, entry + 1)
+    if len(entry.shape) != 1:
+        raise IndexError("an array of indices beside a slice must have one axis")
+    return entry.tolist()
+
+
+def _held_once(indices):
+    """`indices`, a range or a list, as a collection quick to look in, each once."""
+    return indices if isinstance(indices, range) else set(indices)
+
+
+def _fitted(values, shape):
+    """`values` in `shape`: the axes of extent 1 aside where they agree, else broadcast."""
+    if [n for n in values.shape if n != 1] == [n for n in shape if n != 1]:
+        return _nl.reshape(values, shape)
+    return _nl.broadcast_to(values, shape)
+
+
+class lil_array(_Editable):
+    """A sparse array by a list for each row, as ``scipy.sparse.lil_array``, of two axes: its elements are assigned, ``a[i, j] = x``, and its
+    rows read, quickly. Fill it, then convert it, by ``tocsr``, to compute.
+
+    Args:
+        arg1: A shape, for an array of zeros; a dense array; or another sparse array, scipy.sparse's too, copied.
+        shape: The extents, those of `arg1`.
+        dtype: The elements' dtype; by default their own, float64 for a shape.
+        copy: Accepted for SciPy's signature; the array never shares its lists.
+        maxprint: The most elements ``str`` shows.
+
+    `rows` holds the list of each row's columns, in order, and `data` that of its elements, Python's numbers.
+
+    Examples:
+        >>> from numerical.sparse import lil_array
+        >>> a = lil_array((3, 4))
+        >>> a[0, 1] = 5.0
+        >>> a[1:, 2] = [6.0, 7.0]
+        >>> a[2, 2] += 1.0
+        >>> a.rows, a.data
+        ([[1], [2], [2]], [[5.0], [6.0], [8.0]])
+        >>> a.tocsr() @ [1.0, 1.0, 1.0, 1.0]
+        numerical.Tensor([5.0, 6.0, 8.0], dtype=float64)
+    """
+
+    format = "lil"
+    _ranks = (2,)
+
+    @classmethod
+    def _of(cls, rows, data, shape, dtype):
+        """The array of these lists, trusted."""
+        self = cls.__new__(cls)
+        self.maxprint = 50
+        self._rows, self._data, self._shape, self._dtype = rows, data, shape, dtype
+        return self
+
+    def _empty(self, shape, dtype):
+        self._rows, self._data = [[] for _ in range(shape[0])], [[] for _ in range(shape[0])]
+        self._shape, self._dtype = shape, dtype
+
+    def _take(self, other):
+        if other.format == "lil":
+            self._rows, self._data = [row[:] for row in other._rows], [line[:] for line in other._data]
+        else:
+            other = _matrix_of(other, "lil")
+            starts, places, values = (part.tolist() for part in (other.indptr, other.indices, other.data))
+            self._rows, self._data = ([part[p:q] for p, q in _itertools.pairwise(starts)] for part in (places, values))
+        self._shape, self._dtype = other.shape, other.dtype
+
+    def _by_rows(self):
+        starts = list(_itertools.accumulate(map(len, self._rows), initial=0))
+        places, values = (list(_itertools.chain.from_iterable(part)) for part in (self._rows, self._data))
+        return csr_array((_nl.asarray(values, dtype=self._dtype), _nl.asarray(places, dtype="int64"), starts), shape=self._shape)
+
+    @property
+    def rows(self):
+        """The columns of each row's elements, in order, a list of lists."""
+        return self._rows
+
+    @property
+    def data(self):
+        """The elements of each row, a list of lists."""
+        return self._data
+
+    @property
+    def nnz(self):
+        """The number of elements stored."""
+        return sum(map(len, self._rows))
+
+    size = nnz
+
+    def _get(self, row, col):
+        places = self._rows[row]
+        k = _bisect.bisect_left(places, col)
+        return self._data[row][k] if k < len(places) and places[k] == col else 0
+
+    def _put(self, row, col, value):
+        places, values = self._rows[row], self._data[row]
+        k = _bisect.bisect_left(places, col)
+        if k < len(places) and places[k] == col:
+            if value:
+                values[k] = value
+            else:
+                del places[k], values[k]
+        elif value:
+            places.insert(k, col)
+            values.insert(k, value)
+
+    def _merge(self, row, new):
+        if len(new) < 8:
+            for col, value in new.items():
+                self._put(row, col, value)
+            return
+        places, values = self._rows[row], self._data[row]
+        held = dict(zip(places, values))
+        held.update(new)
+        for col, value in new.items():
+            if not value:
+                del held[col]
+        places[:] = sorted(held)
+        values[:] = map(held.__getitem__, places)
+
+    def _clear(self, rows, cols):
+        for i in rows:
+            places, values = self._rows[i], self._data[i]
+            kept = [k for k, col in enumerate(places) if col not in cols] if len(cols) < self._shape[1] else []
+            if len(kept) < len(places):
+                places[:], values[:] = [places[k] for k in kept], [values[k] for k in kept]
+
+    def _part(self, row, col):
+        lines = _steps(row, self._shape[0])
+        part = lil_array._of([self._rows[i] for i in lines], [self._data[i] for i in lines], (len(lines), self._shape[1]), self._dtype)
+        return part.tocsr()._chosen((0 if isinstance(row, int) else slice(None), col), lil_array)
+
+    def getrow(self, i):
+        """The row `i`, a lil_array of one row, of its own elements."""
+        return self.getrowview(i).copy()
+
+    def getrowview(self, i):
+        """The row `i`, a lil_array of one row that shares its lists with this one: assigned, this one changes."""
+        i = range(self._shape[0])[i]
+        return lil_array._of([self._rows[i]], [self._data[i]], (1, self._shape[1]), self._dtype)
+
+    def resize(self, *shape):
+        """Change the shape in place: the elements outside the new one are lost, and what it adds is zero."""
+        shape = _extents(shape[0] if len(shape) == 1 else shape, self._ranks)
+        more = range(shape[0] - self._shape[0])
+        for part in (self._rows, self._data):
+            del part[shape[0]:]
+            part += [[] for _ in more]
+        for places, values in zip(self._rows, self._data):
+            k = _bisect.bisect_left(places, shape[1])
+            del places[k:], values[k:]
+        self._shape = shape
+
+
+_NOT_GIVEN = object()
+
+
+class dok_array(_Editable):
+    """A sparse array by a dictionary of its elements, as ``scipy.sparse.dok_array``, of one or two axes: its elements are assigned and read,
+    ``a[i, j] += x``, in a time that does not grow with their number. Fill it, then convert it, by ``tocsr``, to compute.
+
+    Args:
+        arg1: A shape, for an array of zeros; a dense array; or another sparse array, scipy.sparse's too, copied.
+        shape: The extents, those of `arg1`.
+        dtype: The elements' dtype; by default their own, float64 for a shape.
+        copy: Accepted for SciPy's signature; the array never shares its dictionary.
+        maxprint: The most elements ``str`` shows.
+
+    The methods of a dictionary, of positions (an integer in an array of one axis) and Python's numbers, are here: ``len``, ``in``, ``del``,
+    `items`, `keys`, `values`, `get`, `setdefault`, `update`, `pop`, `popitem`, `clear`; a loop over the array is over its rows.
+
+    Examples:
+        >>> from numerical.sparse import dok_array
+        >>> a = dok_array((2, 3))
+        >>> a[1, 2] = 4.0
+        >>> a[0, 0] += 1.5
+        >>> dict(a.items()), (0, 1) in a
+        ({(1, 2): 4.0, (0, 0): 1.5}, False)
+        >>> a.toarray()
+        numerical.Tensor([[1.5, 0.0, 0.0],
+                          [0.0, 0.0, 4.0]], dtype=float64)
+    """
+
+    format = "dok"
+    __reversed__ = None
+
+    def _empty(self, shape, dtype):
+        self._held, self._shape, self._dtype = {}, shape, dtype
+
+    def _take(self, other):
+        if other.format == "dok":
+            self._held = other._held.copy()
+        else:
+            other = other.tocsr()
+            places = [part.tolist() for part in other._by_position().coords]
+            self._held = dict(zip(zip(*places) if other.ndim == 2 else places[0], other.data.tolist()))
+        self._shape, self._dtype = other.shape, other.dtype
+
+    def _by_position(self):
+        places = list(self._held) if self.ndim == 1 else list(_itertools.chain.from_iterable(self._held))
+        places = _nl.reshape(_nl.asarray(places, dtype="int64"), (-1, self.ndim))
+        return coo_array._of(tuple(places[:, axis] for axis in range(self.ndim)), _nl.asarray(list(self._held.values()), dtype=self._dtype), self._shape)
+
+    def _by_rows(self):
+        return csr_array(self._by_position())
+
+    @property
+    def nnz(self):
+        """The number of elements stored."""
+        return len(self._held)
+
+    size = nnz
+
+    def _get(self, row, col):
+        return self._held.get((row, col) if len(self._shape) == 2 else col, 0)
+
+    def _gathered(self, rows, cols):
+        get = self._held.get
+        return [get(key, 0) for key in (zip(rows, cols) if self.ndim == 2 else cols)]
+
+    def _put(self, row, col, value):
+        key = (row, col) if len(self._shape) == 2 else col
+        if value:
+            self._held[key] = value
+        else:
+            self._held.pop(key, None)
+
+    def _merge(self, row, new):
+        both, held = self.ndim == 2, self._held
+        for col, value in new.items():
+            key = (row, col) if both else col
+            if value:
+                held[key] = value
+            else:
+                held.pop(key, None)
+
+    def _clear(self, rows, cols):
+        both = self.ndim == 2
+        if len(rows) * len(cols) < len(self._held):
+            for key in _itertools.product(rows, cols) if both else cols:
+                self._held.pop(key, None)
+            return
+        for key in [key for key in self._held if (key[0] in rows and key[1] in cols if both else key in cols)]:
+            del self._held[key]
+
+    # -- answers in this format --------------------------------------------------------------------------------------
+
+    def __neg__(self):
+        return (-self.tocsr()).todok()
+
+    def _sum(self, other, operation, reflected=False):
+        number = _number(other)
+        if operation == _PLUS and number:
+            return dok_array(_arithmetic(self.toarray()) + number)
+        return super()._sum(other, operation, reflected)
+
+    def _combined(self, operation, other):
+        found = super()._combined(operation, other)
+        return found.todok() if operation == _PLUS else found
+
+    def resize(self, *shape):
+        """Change the shape in place, of as many axes: the elements outside the new one are lost, and what it adds is zero."""
+        shape = _extents(shape[0] if len(shape) == 1 else shape)
+        if len(shape) != self.ndim:
+            raise NotImplementedError("resize keeps the number of axes: reshape answers another array")
+        for key in [key for key in self._held if any(k >= n for k, n in zip(key if self.ndim == 2 else (key,), shape))]:
+            del self._held[key]
+        self._shape = shape
+
+    # -- a dictionary ------------------------------------------------------------------------------------------------
+
+    def _key(self, key, below=0):
+        """`key`, one integer for each axis, as the dictionary's; those from ``-below`` times the extent are taken."""
+        given = key if isinstance(key, tuple) else (key,)
+        if len(given) != self.ndim:
+            raise IndexError(f"Index {key} length needs to match self.shape")
+        found = []
+        for k, extent in zip(given, self._shape):
+            k = _number(k)
+            if not isinstance(k, _numbers.Integral) or isinstance(k, bool):
+                raise IndexError(f"integer keys required. Got {key}")
+            if not -below * extent <= k < extent:
+                raise IndexError(f"index {key} is out of bounds for the shape {self._shape}")
+            found.append(int(k) % extent)
+        return tuple(found) if self.ndim == 2 else found[0]
+
+    def __len__(self):
+        return len(self._held)
+
+    def __contains__(self, key):
+        return key in self._held
+
+    def __delitem__(self, key):
+        del self._held[key]
+
+    def items(self):
+        """The positions and the elements stored, a view."""
+        return self._held.items()
+
+    def keys(self):
+        """The positions stored, a view."""
+        return self._held.keys()
+
+    def values(self):
+        """The elements stored, a view."""
+        return self._held.values()
+
+    def get(self, key, default=0.0):
+        """The element stored at `key`, else `default`; an index below 0 counts from the end."""
+        return self._held.get(self._key(key, below=1), default)
+
+    def setdefault(self, key, default=None, /):
+        """The element stored at `key`; where there is none, `default`, stored unless None."""
+        key = self._key(key)
+        if key not in self._held and default is not None:
+            self._held[key] = self._element(default)
+        return self._held.get(key)
+
+    def update(self, val):
+        """Store the elements of `val`, a dictionary, a dok_array, or pairs of a position from 0 and an element, zeros too."""
+        pairs = val.items() if hasattr(val, "items") else val
+        self._held.update([(self._key(key), self._element(value)) for key, value in pairs])
+
+    def pop(self, key, default=_NOT_GIVEN, /):
+        """Take the element at `key` out and answer it; where there is none, `default`, or KeyError."""
+        return self._held.pop(key) if default is _NOT_GIVEN else self._held.pop(key, default)
+
+    def popitem(self):
+        """Take out the position and the element stored last, and answer them."""
+        return self._held.popitem()
+
+    def clear(self):
+        """Take every element out."""
+        self._held.clear()
+
+    @classmethod
+    def fromkeys(cls, iterable, value=1, /):
+        """The array of `value` at each of these positions, of the least shape that holds them."""
+        keys = list(iterable)
+        if not keys:
+            raise ValueError("cannot infer dimensions from no position")
+        places = [key if isinstance(key, tuple) else (key,) for key in keys]
+        found = cls(tuple(max(line) + 1 for line in zip(*places)), dtype=_nl.asarray(value).dtype)
+        found.update(dict.fromkeys(keys, value))
+        return found
+
+
+_FORMATS = {"csr": csr_array, "csc": csc_array, "coo": coo_array, "bsr": bsr_array, "dia": dia_array, "lil": lil_array, "dok": dok_array}
 
 
 def _compressed(self, kind):

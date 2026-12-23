@@ -498,7 +498,8 @@ def aslinearoperator(A):
     if isinstance(A, LinearOperator):
         return A
     if hasattr(A, "tocsr") and hasattr(A, "shape"):
-        return MatrixLinearOperator(A)
+        # A format of elements to assign converts itself at each product: once here.
+        return MatrixLinearOperator(A.tocsr() if getattr(A, "format", None) in ("lil", "dok") else A)
     if hasattr(A, "shape") and hasattr(A, "matvec"):
         return LinearOperator(A.shape, A.matvec, rmatvec=getattr(A, "rmatvec", None), rmatmat=getattr(A, "rmatmat", None),
                               dtype=getattr(A, "dtype", None))
