@@ -5,12 +5,15 @@ Krylov and Schur's (Stewart), which draw the same subspaces as ARPACK's implicit
 import math as _math
 import operator as _operator
 import random as _random
+import sys as _sys
 import warnings as _warnings
+from array import array as _array
 
 import numerical as _nl
+from numerical import _numerical
 from numerical._krylov import gmres, lsmr
 from numerical._linear_operator import LinearOperator, _dtype_name, aslinearoperator
-from numerical._sparse import _foreign, _is_complex, _of_dtype, csc_array, eye_array, sparray
+from numerical._sparse import _arithmetic, _foreign, _is_complex, _native, _of_dtype, csc_array, eye_array, sparray
 from numerical._sparse_solve import splu
 
 
@@ -51,11 +54,12 @@ class _Start:
         self._n, self._dtype = n, dtype
 
     def __call__(self):
-        if isinstance(self._rng, _random.Random):
-            values = [self._rng.uniform(-1.0, 1.0) for _ in range(self._n)]
-        else:
-            values = self._rng.uniform(low=-1.0, high=1.0, size=self._n)
-        return _of_dtype(_nl.asarray(values), self._dtype)
+        if isinstance(self._rng, _random.Random):  # 64 bits a number, whatever the order of bytes here
+            values = _array("q", self._rng.randbytes(8 * self._n))
+            if _sys.byteorder == "big":
+                values.byteswap()
+            return _of_dtype(_nl.asarray(values).astype("float64") * 2.0**-63, self._dtype)
+        return _of_dtype(_nl.asarray(self._rng.uniform(low=-1.0, high=1.0, size=self._n)), self._dtype)
 
 
 class _Lanczos:
@@ -66,7 +70,8 @@ class _Lanczos:
         self._k, self._ncv, self._which = k, ncv, which
         self._eps = _nl.finfo(dtype).eps
         self._tol = tol if tol > 0 else self._eps
-        self._basis, self._weighed = [], []  # the vectors, and the inner product's matrix times each
+        self._basis = self._weighed = None  # the vectors, and the inner product's matrix times each: the same without one
+        self._count, self._last = 0, None  # how many there are, and the last
         self._projected = []  # the matrix in the basis, real and symmetric: the rows of its lower triangle
         self._couplings = []  # the next row's elements before the diagonal
         self._found_before = set()  # the places in the basis of the eigenvectors found before the last restart
@@ -82,37 +87,58 @@ class _Lanczos:
     def _pair(self, x):
         return x, x if self._weigh is None else self._weigh(x)
 
-    def _cleared(self, x, weighed):
-        """`x` less its components along the basis, taken twice, with their sum; and its norm. The weighed vector is made again
-        after each pass: brought up to date with `x`, its rounding would grow from one step to the next."""
-        rows = _nl.stack(self._basis)
-        duals = _nl.conj(rows if self._weigh is None else _nl.stack(self._weighed))
-        found = _nl.zeros(len(self._basis), dtype=x.dtype)
+    def _cleared(self, x):
+        """`x` less its components along the basis, taken twice; it weighed; the sum of the two; and its norm before and after. It is
+        weighed again after each pass: brought up to date with `x`, the rounding would grow from one step to the next."""
+        if self._weigh is None:
+            x, found, before, after = _native(_numerical._krylov_clear, self._basis, x)
+            return x, x, found.tolist(), before, after
+        weighed = self._weigh(x)
+        before, found = self._length(x, weighed), 0.0
         for _ in range(2):
-            c = duals @ x
+            c = _native(_numerical._krylov_components, self._weighed, x)
             found = found + c
-            x, weighed = self._pair(x - c @ rows)
-        return x, weighed, found.tolist(), _math.sqrt(max(self._inner(x, weighed).real, 0.0))
+            x, weighed = self._pair(_native(_numerical._krylov_subtract, self._basis, c, x))
+        return x, weighed, found.tolist(), before, self._length(x, weighed)
+
+    def _length(self, x, weighed):
+        return _math.sqrt(max(self._inner(x, weighed).real, 0.0))
 
     def _add(self, x, weighed, size):
-        self._basis.append(1.0 / size * x)
-        self._weighed.append(self._basis[-1] if self._weigh is None else 1.0 / size * weighed)
+        self._last = _native(_numerical._krylov_add, self._basis, x, 1.0 / size)
+        if self._weigh is not None:
+            _native(_numerical._krylov_add, self._weighed, weighed, 1.0 / size)
+        self._count += 1
+
+    def _emptied(self, x):
+        """No vector yet, of the length of `x`."""
+        self._basis = _native(_numerical._krylov_basis, self._ncv + 1, x)
+        self._weighed = self._basis if self._weigh is None else _native(_numerical._krylov_basis, self._ncv + 1, x)
+        self._count = 0
+
+    def _turned(self, by):
+        """The combinations of the vectors by the rows of `by`, in their place, and the one after those, the last, after them."""
+        by = _of_dtype(by, self._dtype)
+        for basis in (self._basis,) if self._weigh is None else (self._basis, self._weighed):
+            _native(_numerical._krylov_turn, basis, by)
+        self._count = by.shape[0] + (1 if self._count > by.shape[1] else 0)
 
     def start(self, x):
         """Begin with the vector `x`. ``ArpackError`` for zero."""
         x, weighed = self._pair(x)
-        size = _math.sqrt(max(self._inner(x, weighed).real, 0.0))
+        size = self._length(x, weighed)
         if size == 0:
             raise ArpackError(-9, {-9: "Starting vector is zero."})
+        self._emptied(x)
         self._add(x, weighed, size)
 
     def _another(self, fresh):
         """A vector orthogonal to the basis, once it spans an invariant subspace."""
         for _ in range(5):
-            x, weighed, _, size = self._cleared(*self._pair(fresh()))
+            x, weighed, _, _, size = self._cleared(fresh())
             whole = _math.sqrt(x.shape[0])
             if size > 1e3 * self._eps * whole:
-                x, weighed, _, size = self._cleared(1.0 / size * x, 1.0 / size * weighed)
+                x, weighed, _, _, size = self._cleared(1.0 / size * x)
                 return x, weighed, size
         raise ArpackError(-9999, {-9999: "Could not build an Arnoldi factorization."})
 
@@ -121,14 +147,12 @@ class _Lanczos:
         rows = self._projected
         coupling = 0.0
         for step in range(len(rows), self._ncv):
-            x, weighed = self._pair(self._apply(self._basis[step]))
+            x, weighed, components, whole, size = self._cleared(self._apply(self._last))
             self._products += 1
-            whole = _math.sqrt(max(self._inner(x, weighed).real, 0.0))
-            x, weighed, components, size = self._cleared(x, weighed)
             rows.append([*self._couplings, components[step].real])  # the couplings to the steps before, real as the diagonal is
             coupling = size if size > self._eps * whole * 10 else 0.0
             self._couplings = [0.0] * step + [coupling]
-            if len(self._basis) == n:
+            if self._count == n:
                 return 0.0
             if coupling == 0.0:
                 x, weighed, size = self._another(fresh)
@@ -184,22 +208,17 @@ class _Lanczos:
             first = end
         return values, _nl.concat(turned, axis=1)
 
-    def _combined(self, places):
-        """The combinations of the basis by the eigenvectors at `places`, a row for each, and the same of the weighed one."""
-        turned = _of_dtype(_nl.transpose(self._coordinates[:, _nl.asarray(places)]), self._dtype)
-        count = self._coordinates.shape[0]
-        vectors = turned @ _nl.stack(self._basis[:count])
-        return vectors, vectors if self._weigh is None else turned @ _nl.stack(self._weighed[:count])
+    def _factors(self, places):
+        """The eigenvectors at `places` in the basis, a row for each."""
+        return _nl.transpose(self._coordinates[:, _nl.asarray(places)])
 
     def restart(self, coupling):
         """Keep the wanted eigenvectors, and some more as they converge, with the last vector after them."""
         size = len(self._projected)
         kept = min(self._k + max((size - self._k) // 4, min(self.converged, (size - self._k) // 2), 1), size - 1)
         places = _chosen(self.values, kept, self._which)
-        vectors, weighed = self._combined(places)
+        self._turned(self._factors(places))
         tail = self._coordinates[-1].tolist()
-        self._basis = [vectors[i] for i in range(kept)] + [self._basis[size]]
-        self._weighed = [weighed[i] for i in range(kept)] + [self._weighed[size]]
         self._projected = [[0.0] * i + [self.values[p]] for i, p in enumerate(places)]
         self._found_before = {i for i, p in enumerate(places) if p in self.found}
         self._couplings = [0.0 if i in self._found_before else coupling * tail[p] for i, p in enumerate(places)]
@@ -215,15 +234,20 @@ class _Lanczos:
 
     def renew(self, fresh):
         """Keep the eigenvectors found, and go on from a drawn vector orthogonal to them."""
-        vectors, weighed = self._combined(self.found)
-        self._basis, self._weighed = ([rows[i] for i in range(len(self.found))] for rows in (vectors, weighed))
+        factors = self._factors(self.found)
+        if self._count > factors.shape[1]:  # without the vector after them
+            factors = _nl.concat([factors, _nl.zeros((len(self.found), self._count - factors.shape[1]), dtype=factors.dtype)], axis=1)
+        self._turned(factors)
         self._projected = [[0.0] * i + [self.values[p]] for i, p in enumerate(self.found)]
         self._couplings, self._found_before = [0.0] * len(self.found), set(range(len(self.found)))
         self._add(*self._another(fresh))
 
     def eigenvectors(self, places):
         """The eigenvectors at `places`, a column for each."""
-        return _nl.transpose(self._combined(places)[0])
+        return _nl.transpose(self._combined(self._factors(places)))
+
+    def _combined(self, by):
+        return _native(_numerical._krylov_combine, self._basis, _of_dtype(by, self._dtype))
 
 
 def _matrix(A):
@@ -237,6 +261,10 @@ def _matrix(A):
 
 def _products(A, dtype):
     """The function ``x -> A x`` in `dtype`."""
+    if isinstance(A, sparray) and _nl.result_type(A.dtype, dtype) == dtype:
+        lines = A._lines() if A.format == "coo" else A
+        values = _arithmetic(_of_dtype(lines._data, dtype))
+        return lambda x: lines._times(values, x)
     apply = aslinearoperator(A).matvec
     return lambda x: _of_dtype(apply(x), dtype)
 
@@ -426,13 +454,11 @@ class _Arnoldi(_Lanczos):
         """Bring the basis to `ncv` vectors, and one more; the last one's coupling to it, 0 where the basis is invariant."""
         coupling = 0.0
         for step in range(len(self._columns), self._ncv):
-            x = self._apply(self._basis[step])
+            x, _, components, whole, size = self._cleared(self._apply(self._last))
             self._products += 1
-            whole = _math.sqrt(self._inner(x, x).real)
-            x, _, components, size = self._cleared(x, x)
             coupling = size if size > self._eps * whole * 10 else 0.0
             self._columns.append([*components, coupling])
-            if len(self._basis) == n:
+            if self._count == n:
                 return 0.0
             if coupling == 0.0:
                 x, _, size = self._another(fresh)
@@ -484,28 +510,26 @@ class _Arnoldi(_Lanczos):
     def restart(self, coupling):
         """Keep the invariant subspace of the wanted eigenvalues, and some more as they converge, with the last vector after it."""
         size, cut, kept = len(self._columns), self._cut(), 0
-        rows = _nl.stack(self._basis[:size])
         if cut is not None:
             form = "complex" if _is_complex(self._dtype) else "real"
             schur, turn, kept = _nl.schur(self._small, output=form, sort=lambda *v: self._wanted(complex(*v)) > cut)
         if not 0 < kept < size:  # nothing parts them: begin again from what the wanted ones add up to
             mixed = _nl.sum(self._coordinates[:, _nl.asarray(self._ranked[:self._k])], axis=1)
             mixed = mixed if _is_complex(self._dtype) else _nl.real(mixed) + _nl.imag(mixed)
-            self._basis, self._weighed, self._columns = [], [], []
-            self.start(_of_dtype(mixed, self._dtype) @ rows)
+            self._columns = []
+            self.start(self._combined(mixed[None])[0])
             return
-        found = _of_dtype(_nl.transpose(turn[:, :kept]), self._dtype) @ rows
-        self._basis = [found[i] for i in range(kept)] + [self._basis[size]]
-        self._weighed = list(self._basis)
+        self._turned(_nl.transpose(turn[:, :kept]))
         tail = turn[-1].tolist()
         self._columns = [[*column[:kept], coupling * tail[j]] for j, column in enumerate(_nl.transpose(schur[:, :kept]).tolist())]
 
-    def _combined(self, places):
-        """The combinations of the basis by the eigenvectors at `places`, a row for each."""
-        wide = "complex64" if self._dtype in ("float32", "complex64") else "complex128"
-        turned = _of_dtype(_nl.transpose(self._coordinates[:, _nl.asarray(places)]), wide)
-        found = turned @ _of_dtype(_nl.stack(self._basis[:len(self._columns)]), wide)
-        return found, found
+    def eigenvectors(self, places):
+        """The eigenvectors at `places`, a column for each, complex."""
+        factors = self._factors(places)
+        if _is_complex(self._dtype):
+            return super().eigenvectors(places)
+        found = self._combined(_nl.real(factors)) + 1j * self._combined(_nl.imag(factors))
+        return _nl.transpose(_of_dtype(found, "complex64" if self._dtype == "float32" else "complex128"))
 
 
 def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None, tol=0, return_eigenvectors=True, Minv=None,

@@ -109,29 +109,6 @@ namespace {
         return shape.size() == 1 ? 1 : shape[1];
     }
 
-    // The other operand's tensor, of the first one's element type.
-    template <typename T>
-    const numerical::tensor<T>& of_dtype(PyObject* obj)
-    {
-        const any_tensor* const held {as_tensor(obj)};
-        if (held == nullptr) {
-            throw sb::error_already_set {};
-        }
-        const auto* const t {std::get_if<numerical::tensor<T>>(held)};
-        if (t == nullptr) {
-            throw dtype_not_taken("sparse: the operands share one dtype");
-        }
-        return *t;
-    }
-
-    // `f()`, the GIL released where `work` elements pay for it.
-    template <typename F>
-    auto computed(std::size_t work, const F& f)
-    {
-        const sb::scoped_gil_release unlocked {releases_gil(work)};
-        return f();
-    }
-
     // (L, U, perm_r, perm_c) by `eliminate(matrix, order)`, the matrix by compressed columns, its columns in their own order where
     // `natural`, else in the one that keeps the factors sparse.
     template <typename F>
