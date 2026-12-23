@@ -57,7 +57,7 @@ class CubeRoot(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "NumPy not installed")
-class NumpyWave2(unittest.TestCase):
+class NumpyElementary(unittest.TestCase):
     def setUp(self):
         self.rng = np.random.default_rng(20261102)
 
