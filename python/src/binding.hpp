@@ -2345,10 +2345,40 @@ any_tensor do_eigvalsh(const numerical::tensor<T>& a, bool upper)
 // axis as NumPy does.
 any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int norm, bool inverse); // in fft.cpp
 
+// The other operand's tensor, of the first one's element type.
+template <typename T>
+const numerical::tensor<T>& of_dtype(PyObject* obj)
+{
+    const any_tensor* const held {as_tensor(obj)};
+    if (held == nullptr) {
+        throw sb::error_already_set {};
+    }
+    const auto* const t {std::get_if<numerical::tensor<T>>(held)};
+    if (t == nullptr) {
+        throw dtype_not_taken("the operands share one dtype");
+    }
+    return *t;
+}
+
+// `f()`, the GIL released where `work` elements pay for it.
+template <typename F>
+auto computed(std::size_t work, const F& f)
+{
+    const sb::scoped_gil_release unlocked {releases_gil(work)};
+    return f();
+}
+
 // The sparse matrices of numerical.sparse, by compressed rows.
 PyObject* module_from_bytes(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu_solve(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_krylov_basis(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_add(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_components(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_subtract(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_clear(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_combine(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_turn(PyObject* self, PyObject* args); // in krylov.cpp
 PyObject* module_spilu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_times(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_product(PyObject* self, PyObject* args); // in sparse.cpp
