@@ -648,9 +648,18 @@ inline std::size_t get_size(const any_tensor& v)
     return count_of(v);
 }
 
-inline std::string get_dtype(const any_tensor& v)
+// The dtypes a Tensor answers, in dtype_names' order: strings with the attributes of NumPy's (numerical.DType), a tuple the package
+// gives once at its import.
+inline PyObject* dtype_objects = nullptr;
+PyObject* module_set_dtype_objects(PyObject* /*self*/, PyObject* objects); // in products.cpp
+PyObject* module_dtype_base(PyObject* /*self*/, PyObject* /*unused*/);     // in products.cpp
+
+inline PyObject* get_dtype(const any_tensor& v)
 {
-    return dtype_name(v);
+    if (dtype_objects == nullptr) {
+        return PyUnicode_FromString(dtype_name(v));
+    }
+    return Py_XNewRef(PyTuple_GetItem(dtype_objects, static_cast<Py_ssize_t>(v.index())));
 }
 
 inline PyObject* get_array_interface(const any_tensor& v)

@@ -14,6 +14,9 @@ Tensors
 .. autoclass:: numerical.Tensor
    :members:
 
+.. autoclass:: numerical.DType
+   :members: name, kind, itemsize
+
 .. autofunction:: numerical.asarray
 .. autofunction:: numerical.array
 .. autofunction:: numerical.asanyarray

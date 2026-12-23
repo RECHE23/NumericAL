@@ -19,10 +19,20 @@ numerical` takes the time it did.
   answered a NumPy array with NumPy's. A call NumericAL does not take stays NumPy's, its answer a `Tensor` where a `Tensor` holds its
   dtype. `np.asarray(t)` and `np.array(t)` stay NumPy arrays: call one of them first to keep NumPy's answer; so do
   `np.ravel(t)` and `np.atleast_1d(t)` (`2d`, `3d`), by which SciPy reads what it is given. A `Tensor` is never
-  written into: `out=t` and `np.add.at(t, ...)` raise `ValueError`.
+  written into: `out=t` and `np.add.at(t, ...)` raise `ValueError`. Of 634 common calls of NumPy, SciPy, pandas, scikit-learn, matplotlib,
+  statsmodels and xarray given Tensors, those that no longer answer write into the result (`np.sort(t)[0] = 1`) or read what an
+  `ndarray` alone has (`flags`, `flat`, `view`): take `np.array` of the answer. A reduction (`np.mean(t)`) answers a Tensor of
+  rank 0, not NumPy's scalar: pass `float(x)` to `json`, `statistics`, or to a list pandas makes a column of. `str` of an answer is a Tensor's, and pandas takes a
+  mask, a key of `groupby` and `unique`'s operand as NumPy arrays only: `df[np.asarray(t > 0)]`.
 
 ### Added
 
+- **A Tensor's `dtype` has the attributes of NumPy's**: still the string of its name, equal to `"float64"` as before, it is a
+  `numerical.DType`, with `kind`, `itemsize`, `name`, `type` and the rest, and equals `numpy.float64` and `float` too. SciPy's `minimize` and `differential_evolution` read `type` of what
+  an objective answers, and raised `AttributeError` for a Tensor (`lambda v: numerical.sum((v - b)**2)`); xarray and networkx read `kind`.
+- **A Tensor has `__array__`**, by which pandas and scikit-learn know an array: `pandas.Series(t)` and a column of a `DataFrame` hold float64,
+  where they held objects, and `pandas.Index(t)`, `pandas.cut(t, 3)`, `accuracy_score(t, u)`, which refused a Tensor, take it. NumPy reads a
+  Tensor as before, without a call.
 - **`numerical.sparse.linalg.eigs`: some eigenvalues and eigenvectors of any square matrix**, as `scipy.sparse.linalg`'s: `which`, `sigma` with
   its `OPpart`, generalised problems, operators. By Arnoldi's process restarted from a Schur form (Stewart), which draws the subspaces of
   ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 379, ARPACK in 322; the

@@ -101,7 +101,7 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     .def_prop_ro<&get_shape>("shape", "The size of each axis, as a tuple.")
     .def_prop_ro<&get_ndim>("ndim", "The number of axes.")
     .def_prop_ro<&get_size>("size", "The total number of elements.")
-    .def_prop_ro<&get_dtype>("dtype", "'float64', 'complex128', 'float32', 'complex64' or 'bool'.")
+    .def_prop_ro<&get_dtype>("dtype", "'float64', 'complex128', 'float32', 'complex64', 'bool' or 'int64': a string, with the attributes of NumPy's dtype.")
     .def_prop_ro<&get_array_interface>("__array_interface__",
                                        "NumPy array-interface (v3) describing the shared, read-only buffer.");
     // The 7 linear-algebra functions whose args/return are caster-able -> m.def.
@@ -405,6 +405,10 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "or cho_solve (piv None) of operands read where they lie.");
     m.raw("_borrowed_product", module_borrowed_product, METH_VARARGS,
           "_borrowed_product(a, b) -> Tensor, number or NotImplemented\nThe product of two operands read where they lie.");
+    m.raw("_dtype_base", module_dtype_base, METH_NOARGS,
+          "_dtype_base() -> type\nThe strings that compare with a type too, by their method _stands_for: numerical.DType's base.");
+    m.raw("_set_dtype_objects", module_set_dtype_objects, METH_O,
+          "_set_dtype_objects(objects)\nThe tuple of the dtypes a Tensor answers, in the order of the extension's names.");
     m.raw("_set_getitem_fallback", module_set_getitem_fallback, METH_O,
           "_set_getitem_fallback(f)\nThe Python indexing Tensor._getitem hands every key it does not take.");
     m.raw("_set_matmul_fallback", module_set_matmul_fallback, METH_O,

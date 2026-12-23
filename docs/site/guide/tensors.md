@@ -8,6 +8,16 @@ integers (wrapping modulo 2⁶⁴: `+ - * // % **`, the sums and products, `@`, 
 `std`, the elementary functions, the linear algebra and the transforms in float64). A bool's sums and products are
 int64 too, as NumPy's.
 
+`t.dtype` is the name, a string that also has the attributes of NumPy's dtype ({class}`numerical.DType`: `kind`, `itemsize`, `type`…), by
+which SciPy, pandas and others ask what an array holds:
+
+```pycon
+>>> import numerical
+>>> t = numerical.ones(2, "float32")
+>>> t.dtype == "float32", t.dtype.kind, t.dtype.itemsize
+(True, 'f', 4)
+```
+
 ## Reading arrays
 
 {func}`numerical.asarray` copies any NumPy array (bool, integer, float32 or float64, complex64 or complex128, in

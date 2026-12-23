@@ -235,6 +235,53 @@ PyObject* module_take(PyObject* /*self*/, PyObject* args)
     }
 }
 
+namespace {
+// A dtype compared with a string is a string's comparison; with a type, `_stands_for` of its class answers.
+PyObject* dtype_compare(PyObject* self, PyObject* other, int operation)
+{
+    if (PyUnicode_Check(other) != 0 || (operation != Py_EQ && operation != Py_NE)) {
+        return PyUnicode_RichCompare(self, other, operation);
+    }
+    PyObject* found {PyObject_CallMethod(self, "_stands_for", "O", other)};
+    if (found == nullptr || found == Py_NotImplemented || operation == Py_EQ) {
+        return found;
+    }
+    const int same {PyObject_IsTrue(found)};
+    Py_DECREF(found);
+    return same < 0 ? nullptr : PyBool_FromLong(same == 0 ? 1 : 0);
+}
+
+// The string's own: a class that defines its comparison inherits no hash.
+Py_hash_t dtype_hash(PyObject* self)
+{
+    static const auto hash {reinterpret_cast<hashfunc>(PyType_GetSlot(&PyUnicode_Type, Py_tp_hash))};
+    return hash(self);
+}
+}
+
+PyObject* module_dtype_base(PyObject* /*self*/, PyObject* /*unused*/)
+{
+    static std::array<PyType_Slot, 3> slots {{
+        {Py_tp_richcompare, reinterpret_cast<void*>(&dtype_compare)},
+        {Py_tp_hash, reinterpret_cast<void*>(&dtype_hash)},
+        {0, nullptr},
+    }};
+    static PyType_Spec spec {"numerical._numerical.dtype_base", 0, 0, Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE, slots.data()};
+    return PyType_FromSpecWithBases(&spec, reinterpret_cast<PyObject*>(&PyUnicode_Type));
+}
+
+PyObject* module_set_dtype_objects(PyObject* /*self*/, PyObject* objects)
+{
+    if (PyTuple_Check(objects) == 0 || PyTuple_Size(objects) != static_cast<Py_ssize_t>(dtype_names.size())) {
+        PyErr_SetString(PyExc_TypeError, "_set_dtype_objects takes a tuple of the dtypes");
+        return nullptr;
+    }
+    PyObject* previous {dtype_objects};
+    dtype_objects = Py_NewRef(objects);
+    Py_XDECREF(previous);
+    Py_RETURN_NONE;
+}
+
 PyObject* module_set_getitem_fallback(PyObject* /*self*/, PyObject* fallback)
 {
     PyObject* previous {getitem_fallback};

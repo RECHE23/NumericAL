@@ -43,7 +43,7 @@ from numerical._numerical import Tensor, asarray as _asarray, _asarray_nested, e
 from numerical._numerical import _gemm_path, _limit_gemm_path, _set_num_threads, release_memory
 
 __all__ = [
-    "Tensor", "einsum", "solve", "asarray", "error", "LinAlgError", "AxisError",
+    "Tensor", "DType", "einsum", "solve", "asarray", "error", "LinAlgError", "AxisError",
     "determinant", "det", "slogdet", "inverse", "inv", "solve_banded", "solveh_banded", "solve_toeplitz", "solve_circulant",
     "toeplitz", "hankel", "circulant", "block_diag",
     "expm", "expm_multiply", "expm_frechet", "expm_cond", "fractional_matrix_power", "funm", "logm", "LogmRankWarning", "LogmExactlySingularWarning",
@@ -287,6 +287,70 @@ def _nested(obj, depth=0):
 
 
 _DTYPES = ("float64", "complex128", "float32", "complex64", "bool", "int64")
+
+
+class DType(_numerical._dtype_base()):
+    """A Tensor's dtype: the string of its name, with the attributes of NumPy's dtype of that name (`name`, `kind`, `itemsize`, and those
+    that ask for NumPy, `type`, `char`, `num`, `byteorder`…), which SciPy, pandas and others read of any array's. It equals NumPy's and Python's type of
+    that name too.
+
+    Examples:
+        >>> import numerical
+        >>> dtype = numerical.ones(2, "float32").dtype
+        >>> dtype == "float32", dtype == float, dtype.kind, dtype.itemsize
+        (True, False, 'f', 4)
+    """
+
+    __slots__ = ()
+    _LAYOUT = {"float64": ("f", 8), "complex128": ("c", 16), "float32": ("f", 4), "complex64": ("c", 8), "bool": ("b", 1), "int64": ("i", 8)}
+    _NUMPY_S = frozenset(("type", "char", "num", "str", "byteorder", "isnative", "alignment", "flags", "descr", "base", "subdtype", "shape", "ndim",
+                          "names", "fields", "hasobject", "isbuiltin", "isalignedstruct", "metadata", "newbyteorder"))
+
+    @property
+    def name(self):
+        """The name."""
+        return str(self)
+
+    @property
+    def kind(self):
+        """NumPy's letter for the kind of number: ``'f'``, ``'c'``, ``'i'`` or ``'b'``."""
+        return self._LAYOUT[self][0]
+
+    @property
+    def itemsize(self):
+        """The bytes of an element."""
+        return self._LAYOUT[self][1]
+
+    def _stands_for(self, other):
+        """Whether the type `other` is this dtype's, as ``numpy.dtype.__eq__``."""
+        if not isinstance(other, type):
+            return NotImplemented
+        if other.__module__ == "numpy":
+            import numpy
+            return numpy.dtype(str(self)) == other
+        return {float: "float64", complex: "complex128", bool: "bool", int: "int64"}.get(other) == str(self)
+
+    def __getattr__(self, name):
+        if name in self._NUMPY_S:
+            try:
+                import numpy
+            except ImportError:
+                pass
+            else:
+                return getattr(numpy.dtype(str(self)), name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def __reduce__(self):
+        return str, (str(self),)  # a pickle any version reads
+
+
+_numerical._set_dtype_objects(tuple(map(DType, _DTYPES)))
 _SINGLE = ("float32", "complex64")
 
 
@@ -974,6 +1038,14 @@ def _setitem(self, key, value):
                     "instance from a NumPy array (numpy.array(t), changed, then numerical.asarray), or by an expression")
 
 
+def _as_numpy(self, dtype=None, copy=None):
+    """The NumPy array of the Tensor's elements. NumPy itself reads a Tensor by its ``__array_interface__``, first; pandas and
+    scikit-learn know an array by this method, and read element by element what has none."""
+    import numpy
+    return numpy.array(self, dtype=dtype, copy=copy)
+
+
+Tensor.__array__ = _as_numpy
 Tensor.__setitem__ = _setitem
 Tensor.__len__ = _len
 Tensor.__iter__ = _iter

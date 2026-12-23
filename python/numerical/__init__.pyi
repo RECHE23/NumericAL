@@ -13,7 +13,20 @@ from numerical._numerical import error as error
 from numerical._numerical import get_num_threads as get_num_threads
 from numerical._numerical import release_memory as release_memory
 
-_Dtype = Literal["float64", "complex128", "float32", "complex64", "bool", "int64"]
+class DType(str):
+    @property
+    def name(self) -> str: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def itemsize(self) -> int: ...
+    def __getattr__(self, name: str) -> Any: ...
+    def _stands_for(self, other: Any) -> Any: ...
+    def __copy__(self) -> DType: ...
+    def __deepcopy__(self, memo: Any) -> DType: ...
+    def __reduce__(self) -> tuple[type[str], tuple[str]]: ...
+
+_Dtype = Literal["float64", "complex128", "float32", "complex64", "bool", "int64"] | DType
 #: A dtype argument: its name, or the Python or NumPy type of that name (`float`, `numpy.float32`); a
 #: `numpy.dtype` passes at run time too.
 _DtypeLike = _Dtype | type
@@ -27,7 +40,7 @@ _Indices = SupportsIndex | Sequence[SupportsIndex]  # an int, an integer scalar 
 _LikeOrder = Literal["C", "F", "A", "K"]
 
 __all__ = [
-    "Tensor", "einsum", "solve", "asarray", "error", "LinAlgError", "AxisError",
+    "Tensor", "DType", "einsum", "solve", "asarray", "error", "LinAlgError", "AxisError",
     "determinant", "det", "slogdet", "inverse", "inv", "solve_banded", "solveh_banded", "solve_toeplitz", "solve_circulant",
     "toeplitz", "hankel", "circulant", "block_diag",
     "expm", "expm_multiply", "expm_frechet", "expm_cond", "fractional_matrix_power", "funm", "logm", "LogmRankWarning",
