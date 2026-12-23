@@ -202,6 +202,20 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_bsr_times(cols, offsets, columns, blocks, x) -> Tensor\nThe product of a matrix by blocks with a vector or a matrix.");
     m.raw("_solve_sparse_triangular", module_solve_sparse_triangular, METH_VARARGS,
           "_solve_sparse_triangular(lower, across, unit, offsets, columns, values, b) -> Tensor\nA triangular system by rows, or by columns (across).");
+    m.raw("_krylov_basis", module_krylov_basis, METH_VARARGS,
+          "_krylov_basis(capacity, x) -> capsule\nRoom for that many vectors of the length and dtype of x, none held yet.");
+    m.raw("_krylov_add", module_krylov_add, METH_VARARGS,
+          "_krylov_add(basis, x, scale) -> Tensor\nAdds scale x to the basis; that vector.");
+    m.raw("_krylov_components", module_krylov_components, METH_VARARGS,
+          "_krylov_components(basis, x) -> Tensor\nThe inner product of each vector, conjugated, with x.");
+    m.raw("_krylov_subtract", module_krylov_subtract, METH_VARARGS,
+          "_krylov_subtract(basis, by, x) -> Tensor\nx less the combination of the vectors by `by`.");
+    m.raw("_krylov_clear", module_krylov_clear, METH_VARARGS,
+          "_krylov_clear(basis, x) -> (Tensor, Tensor, float, float)\nx less its components along the vectors, taken twice; those; its length before and after.");
+    m.raw("_krylov_combine", module_krylov_combine, METH_VARARGS,
+          "_krylov_combine(basis, by) -> Tensor\nThe combinations of the first vectors by the rows of `by`.");
+    m.raw("_krylov_turn", module_krylov_turn, METH_VARARGS,
+          "_krylov_turn(basis, by) -> None\nThose in the place of the basis, the vector after the first ones kept last.");
     m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,
           "_csr_from_coo(rows, cols, row, column, values) -> (offsets, columns, values)\nThe matrix of these triplets by compressed rows, canonical.");
     m.raw("_csr_from_arrays", module_csr_from_arrays, METH_VARARGS,
