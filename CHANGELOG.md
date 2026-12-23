@@ -135,6 +135,12 @@ numerical` takes the time it did.
   [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
   under GCC, 4.0 → 9.
   Python's operators, which are NumPy's loops, are not concerned.
+- **`splu`, `spsolve` and `sparse_lu_decomposition` are up to ten times as fast**: columns are eliminated sixteen at a time, by matrix
+  products, those of nearly one pattern together, and the search of what each reaches skips what a later column tells (Eisenstat and
+  Liu). The last bits of the factors change, and an element that comes to exactly zero is no longer stored. One M1 Pro, against SciPy
+  1.18.1: a 300 × 300 grid 252 ms (it was 510; SciPy 268), a 25 × 25 × 25 grid 459 (1845; 1179), a random matrix of order 2000 44 (452;
+  134), a complex 20 × 20 × 20 grid 251 (SciPy 806). A band of 11 diagonals or a 100 × 100 grid still takes 1.1 to 1.4 times SciPy's
+  time. One right-hand side is solved in half the time it took, and `eigsh` with `sigma` on a 100 × 100 grid in 63 ms for 97.
 
 ## 2026.12.15 — 2026-12-22
 
