@@ -345,6 +345,25 @@ inline PyObject* wrap(any_tensor value)
     return sb::class_wrap<any_tensor>(std::move(value));
 }
 
+// A new Python Tensor of rank 0 that holds `value`.
+template <typename T>
+PyObject* wrap_element(T value)
+{
+    return sb::class_wrap<any_tensor>(any_tensor {std::in_place_type<numerical::tensor<T>>, std::vector<std::size_t> {}, numerical::buffer<T>(1, value)});
+}
+
+// The module numpy where one is imported, borrowed, or nullptr.
+inline PyObject* imported_numpy()
+{
+    static PyObject* const name {PyUnicode_InternFromString("numpy")};
+    PyObject* const        modules {PyImport_GetModuleDict()}; // borrowed
+    PyObject* const        numpy {name == nullptr || modules == nullptr ? nullptr : PyDict_GetItemWithError(modules, name)}; // borrowed
+    if (numpy == nullptr) {
+        PyErr_Clear();
+    }
+    return numpy;
+}
+
 // The float or complex tensor of a Tensor argument, or nullptr with an error set: numerical.error for anything else
 // (as \ref as_tensor), TypeError for a bool one, whose elements no arithmetic takes, or an int64 one, which this
 // operation does not take.
@@ -3728,9 +3747,8 @@ inline PyObject* numpy_ndarray()
     if (type != nullptr) {
         return type;
     }
-    PyObject* modules {PySys_GetObject("modules")}; // borrowed
-    PyObject* numpy {modules != nullptr && PyDict_Check(modules) != 0 ? PyDict_GetItemString(modules, "numpy") : nullptr}; // borrowed
-    PyObject* found {numpy == nullptr ? nullptr : PyObject_GetAttrString(numpy, "ndarray")};                              // new ref
+    PyObject* numpy {imported_numpy()};                                                      // borrowed
+    PyObject* found {numpy == nullptr ? nullptr : PyObject_GetAttrString(numpy, "ndarray")}; // new ref
     if (found == nullptr || PyType_Check(found) == 0) {
         PyErr_Clear();
         Py_XDECREF(found);
@@ -3934,7 +3952,7 @@ PyObject* module_borrowed_binary(PyObject* /*self*/, PyObject* args); // in elem
 // and a weak Python float or int, as _binary computes them (binary_on).
 PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
 
-// _fast_operators(Tensor, fallbacks): Tensor's + - * /, their reflections and its comparisons as methods in C,
+// _fast_operators(Tensor, fallbacks): Tensor's operators, its comparisons and what reads its one element as methods in C,
 // fallbacks the Python methods (numerical._arithmetic's and _comparison's) they call for all but their fast path.
 PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args); // in elementwise.cpp
 PyObject* module_fast_functions(PyObject* /*self*/, PyObject* args); // in elementwise.cpp

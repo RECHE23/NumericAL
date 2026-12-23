@@ -290,6 +290,84 @@ PyObject* module_set_getitem_fallback(PyObject* /*self*/, PyObject* fallback)
     Py_RETURN_NONE;
 }
 
+namespace {
+
+// The element of `t` at `key`, an integer for each axis (one alone for a vector), or nullptr without an error set for any
+// other key or one out of its axis: tensor_getitem then reads it. Its four lists of ranges took half of `v[0]`'s 220 ns.
+PyObject* element_at(const any_tensor& t, PyObject* key)
+{
+    const std::vector<std::size_t>& shape {shape_of(t)};
+    const bool                      tuple {PyTuple_CheckExact(key) != 0};
+    if (tuple ? PyTuple_Size(key) != static_cast<Py_ssize_t>(shape.size()) : shape.size() != 1 || PyLong_CheckExact(key) == 0) {
+        return nullptr;
+    }
+    return std::visit([&](const auto& held) -> PyObject* {
+        const auto* at {held.origin()};
+        for (std::size_t axis {0}; axis < shape.size(); ++axis) {
+            PyObject* const item {tuple ? PyTuple_GetItem(key, static_cast<Py_ssize_t>(axis)) : key}; // borrowed
+            if (PyLong_CheckExact(item) == 0) {
+                return nullptr;
+            }
+            const auto extent {static_cast<Py_ssize_t>(shape[axis])};
+            Py_ssize_t index {PyLong_AsSsize_t(item)};
+            if (index == -1 && PyErr_Occurred() != nullptr) {
+                PyErr_Clear();
+                return nullptr;
+            }
+            index += index < 0 ? extent : 0;
+            if (index < 0 || index >= extent) {
+                return nullptr;
+            }
+            at += index * held.strides()[axis];
+        }
+        return wrap_element(*at);
+    }, t);
+}
+
+// A key's range along each axis, as tensor::sliced takes them.
+struct axis_ranges
+{
+    std::vector<std::size_t>    starts;
+    std::vector<std::ptrdiff_t> steps;
+    std::vector<std::size_t>    counts;
+    std::vector<std::size_t>    keep;
+};
+
+// The room of the thread's last ranges, taken for one key and given back: a slice's __index__ may read another key meanwhile,
+// which then finds none and makes its own. The four allocations took a third of `v[:2]`.
+class kept_ranges
+{
+  public:
+    kept_ranges()
+        : ranges_ {std::move(last())}
+    {}
+
+    kept_ranges(const kept_ranges&)            = delete;
+    kept_ranges(kept_ranges&&)                 = delete;
+    kept_ranges& operator=(const kept_ranges&) = delete;
+    kept_ranges& operator=(kept_ranges&&)      = delete;
+
+    ~kept_ranges()
+    {
+        last() = std::move(ranges_);
+    }
+
+    axis_ranges* operator->() const
+    {
+        return &ranges_;
+    }
+
+  private:
+    static axis_ranges& last()
+    {
+        static thread_local axis_ranges ranges;
+        return ranges;
+    }
+
+    mutable axis_ranges ranges_;
+};
+} // namespace
+
 // `self[key]` for a key of integers (not bools), slices and one ellipsis, an entry per axis at most, as `_getitem`
 // reads it (basic indexing: an integer drops its axis, a slice keeps one, the ellipsis and the axes past the key left
 // whole), without its Python frame; any other key (None, an array, a bool, an integer out of its axis) goes to the
@@ -299,6 +377,14 @@ PyObject* tensor_getitem(PyObject* self, PyObject* key)
     const any_tensor* h = as_tensor(self);
     if (h == nullptr) {
         return nullptr;
+    }
+    try {
+        if (PyObject* const element {element_at(*h, key)}; element != nullptr || PyErr_Occurred() != nullptr) {
+            return element;
+        }
+    }
+    catch (...) {
+        return set_cpp_error();
     }
     const std::vector<std::size_t>& shape {shape_of(*h)};
     const bool                      tuple {PyTuple_Check(key) != 0};
@@ -314,10 +400,15 @@ PyObject* tensor_getitem(PyObject* self, PyObject* key)
     }
     const Py_ssize_t            named {given - (ellipsis >= 0 ? 1 : 0)};
     bool                        basic {named <= rank && ellipsis <= given};
-    std::vector<std::size_t>    start_v(shape.size(), 0);
-    std::vector<std::ptrdiff_t> step_v(shape.size(), 1);
-    std::vector<std::size_t>    count_v(shape);
-    std::vector<std::size_t>    keep_v(shape.size(), 1);
+    const kept_ranges            room;
+    std::vector<std::size_t>&    start_v {room->starts};
+    std::vector<std::ptrdiff_t>& step_v {room->steps};
+    std::vector<std::size_t>&    count_v {room->counts};
+    std::vector<std::size_t>&    keep_v {room->keep};
+    start_v.assign(shape.size(), 0);
+    step_v.assign(shape.size(), 1);
+    count_v.assign(shape.begin(), shape.end());
+    keep_v.assign(shape.size(), 1);
     for (Py_ssize_t a = 0; basic && a < given; ++a) {
         PyObject* const item {tuple ? PyTuple_GetItem(key, a) : key};
         if (a == ellipsis) {

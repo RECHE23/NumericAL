@@ -3267,6 +3267,45 @@ PyObject* module_borrowed_where(PyObject* /*self*/, PyObject* args)
 // Tensor of 16 doubles, t * 2.0 took 1.0 µs, most of it asarray, and t + t 0.48, half of it the operator's checks.
 namespace {
 
+// x op y of two numbers, op one of + - * /, or ^ of two real ones (numerical::pow's cases of one exponent), as a Tensor of
+// rank 0: the one operation binary_on's loops do, without them; nullptr without an error set for another op.
+template <typename T>
+PyObject* element_binary(char op, T x, T y)
+{
+    if constexpr (std::is_integral_v<T>) { // NumPy's integers: wrapped; a true quotient in float64
+        const auto u {static_cast<std::uint64_t>(x)};
+        const auto v {static_cast<std::uint64_t>(y)};
+        switch (op) {
+        case '+': return wrap_element(static_cast<T>(u + v));
+        case '-': return wrap_element(static_cast<T>(u - v));
+        case '*': return wrap_element(static_cast<T>(u * v));
+        case '/': return wrap_element(static_cast<double>(x) / static_cast<double>(y));
+        default: return nullptr;
+        }
+    }
+    else {
+        switch (op) {
+        case '+': return wrap_element(static_cast<T>(x + y));
+        case '-': return wrap_element(static_cast<T>(x - y));
+        case '*': return wrap_element(static_cast<T>(x * y));
+        case '/': return wrap_element(static_cast<T>(x / y));
+        case '^':
+            if (y == T {2}) {
+                return wrap_element(numerical::detail::square(x));
+            }
+            if (y == static_cast<T>(0.5)) {
+                return wrap_element(numerical::detail::root(x));
+            }
+            return wrap_element(y == T {-1} ? static_cast<T>(T {1} / x) : numerical::detail::element_power(x, y));
+        default: return nullptr;
+        }
+    }
+}
+
+// Whether a tensor of `T` holds real numbers, each one machine number.
+template <typename T>
+inline constexpr bool real_element {std::is_floating_point_v<T> || std::is_same_v<T, std::int64_t>};
+
 // _fast_binary's x op y, op one of + - * / ^ | %.
 PyObject* fast_binary(char op, PyObject* x, PyObject* y)
 {
@@ -3286,10 +3325,30 @@ PyObject* fast_binary(char op, PyObject* x, PyObject* y)
     }
     try {
         if (pair) {
-            return visit_arithmetic([&](const auto& p) { return binary_on(op, p, std::get<std::decay_t<decltype(p)>>(*b)); }, *a);
+            return visit_arithmetic([&](const auto& p) {
+                const auto& q {std::get<std::decay_t<decltype(p)>>(*b)};
+                if constexpr (real_element<element_of_t<std::decay_t<decltype(p)>>>) {
+                    if (p.rank() == 0 && q.rank() == 0) {
+                        if (PyObject* const answer {element_binary(op, *p.origin(), *q.origin())}; answer != nullptr || PyErr_Occurred() != nullptr) {
+                            return answer;
+                        }
+                    }
+                }
+                return binary_on(op, p, q);
+            }, *a);
         }
         return visit_numeric([&](const auto& tensor) {
             using T = element_of_t<std::decay_t<decltype(tensor)>>;
+            if constexpr (real_element<T>) {
+                if (tensor.rank() == 0) {
+                    const auto weak {static_cast<T>(value)};
+                    const T    element {*tensor.origin()};
+                    if (PyObject* const answer {x_number ? element_binary(op, weak, element) : element_binary(op, element, weak)};
+                        answer != nullptr || PyErr_Occurred() != nullptr) {
+                        return answer;
+                    }
+                }
+            }
             const numerical::tensor<T> number {{}, numerical::buffer<T> {static_cast<T>(value)}};
             return x_number ? binary_on(op, number, tensor) : binary_on(op, tensor, number);
         }, *t);
@@ -3297,6 +3356,14 @@ PyObject* fast_binary(char op, PyObject* x, PyObject* y)
     catch (...) {
         return set_cpp_error();
     }
+}
+
+// x op y of two numbers, op the relation relation_names[which], as a bool Tensor of rank 0.
+template <typename T>
+PyObject* element_compare(std::size_t which, T x, T y)
+{
+    const std::array<bool, 6> held {x < y, x <= y, x == y, x != y, x > y, x >= y};
+    return wrap_element(boolean {held.at(which)});
 }
 
 // _fast_compare's x op y, op the relation relation_names[which] (past them, a ValueError where _compare would be called).
@@ -3317,12 +3384,28 @@ PyObject* fast_compare(std::size_t which, PyObject* x, PyObject* y)
     double            value {0.0};
     if (a != nullptr && PyObject_TypeCheck(y, type) != 0) {
         const any_tensor* b {reinterpret_cast<sb::wrapper<any_tensor>*>(y)->held};
-        return b != nullptr && b->index() == a->index() ? compared(x, y) : Py_NewRef(Py_NotImplemented);
+        if (b == nullptr || b->index() != a->index()) {
+            return Py_NewRef(Py_NotImplemented);
+        }
+        if (const auto* const p {std::get_if<real_tensor>(a)}; p != nullptr && p->rank() == 0 && which < relation_names.size()) {
+            if (const auto& q {std::get<real_tensor>(*b)}; q.rank() == 0) {
+                try {
+                    return element_compare(which, *p->origin(), *q.origin());
+                }
+                catch (...) {
+                    return set_cpp_error();
+                }
+            }
+        }
+        return compared(x, y);
     }
     if (a == nullptr || a->index() > 3 || !weak_number(y, value)) {
         return Py_NewRef(Py_NotImplemented);
     }
     try {
+        if (const auto* const p {std::get_if<real_tensor>(a)}; p != nullptr && p->rank() == 0 && which < relation_names.size()) {
+            return element_compare(which, *p->origin(), value);
+        }
         PyObject* const number {visit_numeric([&](const auto& t) {
             using T = element_of_t<std::decay_t<decltype(t)>>;
             return wrap(any_tensor {numerical::tensor<T> {{}, numerical::buffer<T> {static_cast<T>(value)}}});
@@ -3341,7 +3424,7 @@ PyObject* fast_compare(std::size_t which, PyObject* x, PyObject* y)
 
 // The Python methods (numerical._arithmetic's and _comparison's) the operators below leave all but their fast path to,
 // set once by _fast_operators and never released, in operator_methods' order.
-std::array<std::atomic<PyObject*>, 14> operator_fallbacks {};
+std::array<std::atomic<PyObject*>, 26> operator_fallbacks {};
 
 // Whether numerical._numpy_loops has nothing left to do before a product or a quotient: NumPy's loops measured, or no
 // NumPy imported (it looks for one in sys.modules at each call until it finds it).
@@ -3350,8 +3433,7 @@ bool numpy_loops_settled()
     if (numpy_loops_measured().load(std::memory_order_acquire)) {
         return true;
     }
-    PyObject* const modules {PySys_GetObject("modules")}; // borrowed
-    return modules == nullptr || PyDict_Check(modules) == 0 || PyDict_GetItemString(modules, "numpy") == nullptr;
+    return imported_numpy() == nullptr;
 }
 
 // `fallback` called as the C function was, self first where there is one: (self, *args, **kwargs). Python 3.11's
@@ -3427,7 +3509,7 @@ bool fast_operand(Py_ssize_t nargs, PyObject* kwnames, PyObject* const* args)
 template <char Op, bool Reflected, std::size_t Slot>
 PyObject* fast_operator(PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
 {
-    const bool taken {fast_operand(nargs, kwnames, args) && (Op == '+' || Op == '-' || numpy_loops_settled())};
+    const bool taken {fast_operand(nargs, kwnames, args) && ((Op != '*' && Op != '/' && Op != '^') || numpy_loops_settled())};
     PyObject* const fast {!taken ? nullptr : Reflected ? fast_binary(Op, args[0], self) : fast_binary(Op, self, args[0])};
     return answer_or_fallback(fast, taken, operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
 }
@@ -3441,6 +3523,126 @@ PyObject* fast_relation(PyObject* self, PyObject* const* args, Py_ssize_t nargs,
     PyObject* const fast {taken ? fast_compare(Which, self, args[0]) : nullptr};
     return answer_or_fallback(fast, taken, operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
 }
+
+// Tensor's `**` as a method in C, as fast_operator: a complex one goes to the Python method, which knows NumPy's shortcuts.
+template <bool Reflected, std::size_t Slot>
+PyObject* fast_power(PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    const any_tensor* const t {as_tensor(self)};
+    if (t == nullptr) {
+        return nullptr;
+    }
+    if (is_complex(*t)) {
+        return call_python(operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
+    }
+    return fast_operator<'^', Reflected, Slot>(self, args, nargs, kwnames);
+}
+
+// Tensor's -self, its absolute value, its element as a Python number (item), float, int or truth value, as methods in C:
+// `answer(element)` for a Tensor of one element (of rank 0 where `Scalar`) and no argument, a real one or, where
+// `Every`, of any dtype; for anything else, or an answer of nullptr without an error set, the Python method's.
+template <typename Answer, bool Scalar, bool Every, std::size_t Slot>
+PyObject* fast_element(PyObject* self, PyObject* const* args, Py_ssize_t nargs, PyObject* kwnames)
+{
+    const any_tensor* const t {as_tensor(self)};
+    if (t == nullptr) {
+        return nullptr;
+    }
+    if (nargs == 0 && kwnames == nullptr) {
+        try {
+            PyObject* const answer {std::visit([](const auto& held) -> PyObject* {
+                using T = element_of_t<std::decay_t<decltype(held)>>;
+                if constexpr (Every || real_element<T>) {
+                    if (held.size() == 1 && (!Scalar || held.rank() == 0)) {
+                        return Answer {}(*held.origin());
+                    }
+                }
+                return nullptr;
+            }, *t)};
+            if (answer != nullptr || PyErr_Occurred() != nullptr) {
+                return answer;
+            }
+        }
+        catch (...) {
+            return set_cpp_error();
+        }
+    }
+    return call_python(operator_fallbacks.at(Slot).load(std::memory_order_acquire), self, args, nargs, kwnames);
+}
+
+struct negated
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        if constexpr (std::is_integral_v<T>) { // the least int64's is itself, as NumPy's
+            return wrap_element(static_cast<T>(std::uint64_t {0} - static_cast<std::uint64_t>(x)));
+        }
+        else {
+            return wrap_element(static_cast<T>(-x));
+        }
+    }
+};
+
+struct absolute_value
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        if constexpr (std::is_integral_v<T>) {
+            return x < 0 ? negated {}(x) : wrap_element(x);
+        }
+        else {
+            return wrap_element(std::abs(x));
+        }
+    }
+};
+
+struct as_number
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        return from_scalar<T>(x);
+    }
+};
+
+struct as_float
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        return PyFloat_FromDouble(static_cast<double>(x));
+    }
+};
+
+struct as_integer
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        if constexpr (std::is_integral_v<T>) {
+            return PyLong_FromLongLong(static_cast<long long>(x));
+        }
+        else {
+            return PyLong_FromDouble(static_cast<double>(x)); // NaN and infinity as int() refuses them
+        }
+    }
+};
+
+struct as_truth
+{
+    template <typename T>
+    PyObject* operator()(T x) const
+    {
+        if constexpr (std::is_same_v<T, boolean>) {
+            return PyBool_FromLong(x.value ? 1 : 0);
+        }
+        else {
+            return PyBool_FromLong(x != T {} ? 1 : 0);
+        }
+    }
+};
 
 // A METH_FASTCALL | METH_KEYWORDS function: Python's headers name its type PyCFunctionFastWithKeywords from 3.13 on,
 // _PyCFunctionFastWithKeywords before, and the wheels build against 3.11's.
@@ -3541,7 +3743,7 @@ PyObject* module_fast_binary(PyObject* /*self*/, PyObject* args)
     return fast_binary(name[0], x, y);
 }
 
-// _fast_operators(Tensor, fallbacks): each of the fourteen methods set on Tensor as a method descriptor in C
+// _fast_operators(Tensor, fallbacks): each of the methods below set on Tensor as a method descriptor in C
 // (fast_operator), the Python method fallbacks[name] kept for what it leaves. A method descriptor is called by Tensor's
 // slot (slot_nb_add) without a frame or an argument tuple. Called once, by numerical/__init__.py.
 PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args)
@@ -3555,7 +3757,7 @@ PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args)
         PyErr_SetString(PyExc_TypeError, "_fast_operators: numerical.Tensor");
         return nullptr;
     }
-    static std::array<PyMethodDef, 14> methods {
+    static std::array<PyMethodDef, 26> methods {
         operator_method("__add__", &fast_operator<'+', false, 0>, "__add__($self, other)\n--\n\nself + other, element-wise and broadcast as NumPy's."),
         operator_method("__radd__", &fast_operator<'+', true, 1>, "__radd__($self, other)\n--\n\nother + self, element-wise and broadcast as NumPy's."),
         operator_method("__sub__", &fast_operator<'-', false, 2>, "__sub__($self, other)\n--\n\nself - other, element-wise and broadcast as NumPy's."),
@@ -3570,6 +3772,18 @@ PyObject* module_fast_operators(PyObject* /*self*/, PyObject* args)
         operator_method("__ne__", &fast_relation<3, 11>, "__ne__($self, other)\n--\n\nself != other, element-wise and broadcast as NumPy's: a bool Tensor."),
         operator_method("__gt__", &fast_relation<4, 12>, "__gt__($self, other)\n--\n\nself > other, element-wise and broadcast as NumPy's: a bool Tensor."),
         operator_method("__ge__", &fast_relation<5, 13>, "__ge__($self, other)\n--\n\nself >= other, element-wise and broadcast as NumPy's: a bool Tensor."),
+        operator_method("__pow__", &fast_power<false, 14>, "__pow__($self, other)\n--\n\nself ** other, element-wise and broadcast as NumPy's."),
+        operator_method("__rpow__", &fast_power<true, 15>, "__rpow__($self, other)\n--\n\nother ** self, element-wise and broadcast as NumPy's."),
+        operator_method("__floordiv__", &fast_operator<'|', false, 16>, "__floordiv__($self, other)\n--\n\nself // other, element-wise and broadcast as NumPy's."),
+        operator_method("__rfloordiv__", &fast_operator<'|', true, 17>, "__rfloordiv__($self, other)\n--\n\nother // self, element-wise and broadcast as NumPy's."),
+        operator_method("__mod__", &fast_operator<'%', false, 18>, "__mod__($self, other)\n--\n\nself % other, element-wise and broadcast as NumPy's."),
+        operator_method("__rmod__", &fast_operator<'%', true, 19>, "__rmod__($self, other)\n--\n\nother % self, element-wise and broadcast as NumPy's."),
+        operator_method("__neg__", &fast_element<negated, true, false, 20>, "__neg__($self)\n--\n\n-self, element-wise."),
+        operator_method("__abs__", &fast_element<absolute_value, true, false, 21>, "__abs__($self)\n--\n\nThe absolute value, element-wise."),
+        operator_method("__float__", &fast_element<as_float, true, false, 22>, "__float__($self)\n--\n\nThe element of a rank-0 tensor as a float."),
+        operator_method("__int__", &fast_element<as_integer, true, false, 23>, "__int__($self)\n--\n\nThe element of a rank-0 tensor as an int."),
+        operator_method("__bool__", &fast_element<as_truth, false, true, 24>, "__bool__($self)\n--\n\nThe truth value of a one-element tensor, as NumPy's; any other size is ambiguous and raises."),
+        operator_method("item", &fast_element<as_number, false, true, 25>, "item($self, *args)\n--\n\nThe one element of a one-element tensor, or the element at a flat index or a multi-index, as a Python\nnumber, as ``ndarray.item``."),
     };
     for (std::size_t slot = 0; slot < methods.size(); ++slot) {
         PyMethodDef&    method {methods.at(slot)};
