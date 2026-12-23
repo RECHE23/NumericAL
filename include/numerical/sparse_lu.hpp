@@ -13,6 +13,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -22,7 +23,9 @@
 
 #include "buffer.hpp"
 #include "factorizations.hpp"
+#include "gemm.hpp"
 #include "matrix.hpp"
+#include "simd.hpp"
 #include "sparse.hpp"
 #include "vector.hpp"
 
@@ -56,27 +59,37 @@ namespace numerical {
        */
       column_ordering(std::span<const std::int64_t> offsets,
                       std::span<const std::int64_t> rows)
-        : n_ {offsets.size() - 1}, sets_(n_), within_(n_), weight_(n_, 1), degree_(n_, 0), next_(n_, none), previous_(n_, none), heads_(n_ + 1, none),
-          merged_(n_), left_(n_, 0), stamp_(n_, none), seen_(n_, none), made_(n_, none)
+        : n_ {offsets.size() - 1}, sets_(n_), within_(n_), of_columns_(rows.size()), weight_(n_, 1), degree_(n_, 0), next_(n_, none), previous_(n_, none),
+          heads_(n_ + 1, none), merged_(n_, none), left_(n_, 0), stamp_(n_, none), seen_(n_, none), made_(n_, none), above_(n_, none)
       {
-        for (std::size_t j {0}; j < n_; ++j) {
-          for (auto k {static_cast<std::size_t>(offsets[j])}; k < static_cast<std::size_t>(offsets[j + 1]); ++k) {
-            sets_[static_cast<std::size_t>(rows[k])].push_back(j);
-          }
+        for (const std::int64_t row : rows) {
+          ++sets_[static_cast<std::size_t>(row)].room;
         }
         // A row nearly full joins every column whatever the order: left out, it hides nothing.
-        const auto dense {static_cast<std::size_t>(std::max(16.0, 10.0 * std::sqrt(static_cast<double>(n_))))};
-        size_.assign(n_, 0);
-        for (std::size_t s {0}; s < n_; ++s) {
-          if (sets_[s].size() > dense) {
-            sets_[s].clear();
-          }
-          size_[s] = sets_[s].size();
-          for (const std::size_t j : sets_[s]) {
-            within_[j].push_back(s);
-            degree_[j] += size_[s] - 1;
-          }
+        const auto  dense {static_cast<std::size_t>(std::max(16.0, 10.0 * std::sqrt(static_cast<double>(n_))))};
+        std::size_t total {0};
+        for (column_set& set : sets_) {
+          set.room  = set.room > dense ? 0 : set.room;
+          set.begin = total;
+          set.size  = set.room;
+          total    += set.room;
         }
+        of_sets_.resize(total);
+        std::size_t at {0};
+        for (std::size_t j {0}; j < n_; ++j) {
+          within_[j].begin = at;
+          for (auto k {static_cast<std::size_t>(offsets[j])}; k < static_cast<std::size_t>(offsets[j + 1]); ++k) {
+            const auto  s   {static_cast<std::size_t>(rows[k])};
+            column_set& set {sets_[s]};
+            if (set.room != 0) {
+              of_sets_[set.begin + set.count++] = j;
+              of_columns_[at++]                 = s;
+              degree_[j]                       += set.size - 1;
+            }
+          }
+          within_[j].count = at - within_[j].begin;
+        }
+        least_ = n_;
         for (std::size_t j {n_}; j-- > 0;) {
           degree_[j] = std::min(degree_[j], n_ - 1);
           link(j);
@@ -87,38 +100,41 @@ namespace numerical {
       //!        no element of the factors and puts the columns of one pattern side by side.
       [[nodiscard]] std::vector<std::size_t> order()
       {
-        std::size_t least {0};
-        std::size_t done  {0};
-        while (done < n_) {
-          while (heads_[least] == none) {
-            ++least;
+        eliminated_.reserve(n_);
+        while (eliminated_.size() < n_) {
+          while (heads_[least_] == none) {
+            ++least_;
           }
-          const std::size_t pivot {heads_[least]};
+          const std::size_t pivot {heads_[least_]};
           unlink(pivot);
-          steps_.emplace_back();
-          append(steps_.back().columns, pivot);
+          steps_.push_back(eliminated_.size());
+          append(pivot);
           eliminate(pivot);
-          done += steps_.back().columns.size();
-          least = 0;
+        }
+        // The steps under each, linked; a step comes after all those under it.
+        const std::size_t        count {steps_.size()};
+        std::vector<std::size_t> first(count + 1, none);
+        std::vector<std::size_t> other(count, none);
+        steps_.push_back(n_);
+        for (std::size_t step {0}; step < count; ++step) {
+          const std::size_t parent {above_[step] == none ? count : above_[step]};
+          other[step]   = first[parent];
+          first[parent] = step;
         }
         std::vector<std::size_t> out;
         out.reserve(n_);
-        std::vector<std::pair<std::size_t, bool>> stack; // a step, and whether those under it are done
-        for (std::size_t root {0}; root < steps_.size(); ++root) {
-          if (steps_[root].under) {
-            continue;
-          }
-          stack.emplace_back(root, false);
-          while (!stack.empty()) {
-            const auto [step, ready] {stack.back()};
-            stack.pop_back();
-            if (ready) {
-              out.insert(out.end(), steps_[step].columns.begin(), steps_[step].columns.end());
+        std::vector<std::size_t> path;
+        for (std::size_t root {first[count]}; root != none; root = other[root]) {
+          path.push_back(root);
+          while (!path.empty()) {
+            const std::size_t step {path.back()};
+            if (first[step] != none) {
+              path.push_back(std::exchange(first[step], other[first[step]]));
               continue;
             }
-            stack.emplace_back(step, true);
-            for (const std::size_t before : steps_[step].before) {
-              stack.emplace_back(before, false);
+            path.pop_back();
+            for (std::size_t p {steps_[step]}; p < steps_[step + 1]; ++p) {
+              out.push_back(eliminated_[p]);
             }
           }
         }
@@ -129,23 +145,49 @@ namespace numerical {
 
       static constexpr std::size_t none {static_cast<std::size_t>(-1)};
 
-      //! \brief A pivot and the columns eliminated with it.
-      struct elimination_step
+      //! \brief The columns of a row, or of the rows joined into it.
+      struct column_set
       {
-        std::vector<std::size_t> columns;       //!< The columns.
-        std::vector<std::size_t> before;        //!< The steps whose joined sets this one joined.
-        bool                     under {false}; //!< Whether a later step joined its own.
+        std::size_t begin {0}; //!< Where they start in `of_sets_`.
+        std::size_t count {0}; //!< How many are there, some of them eliminated or merged since.
+        std::size_t room  {0}; //!< How many fit.
+        std::size_t size  {0}; //!< Those left, by weight: 0 once joined to another.
       };
+
+      //! \brief The sets a column is in.
+      struct set_list
+      {
+        std::size_t begin {0}; //!< Where they start in `of_columns_`.
+        std::size_t count {0}; //!< How many.
+      };
+
+      [[nodiscard]] std::span<std::size_t> columns_of(std::size_t s)
+      {
+        return std::span<std::size_t>(of_sets_).subspan(sets_[s].begin, sets_[s].count);
+      }
+
+      [[nodiscard]] std::span<std::size_t> sets_of(std::size_t j)
+      {
+        return std::span<std::size_t>(of_columns_).subspan(within_[j].begin, within_[j].count);
+      }
+
+      //! \brief Takes the sets \p gone says from those of column \p j.
+      template <typename Gone>
+      void leave(std::size_t j,
+                 Gone        gone)
+      {
+        const auto sets {sets_of(j)};
+        within_[j].count = static_cast<std::size_t>(std::remove_if(sets.begin(), sets.end(), gone) - sets.begin());
+      }
 
       //! \brief Set \p s, joined or found within the last step's: the step that made it, if one did, comes before that one.
       void close(std::size_t s)
       {
         if (made_[s] != none) {
-          steps_.back().before.push_back(made_[s]);
-          steps_[made_[s]].under = true;
+          above_[made_[s]] = steps_.size() - 1;
         }
-        size_[s] = 0;
-        sets_[s] = {};
+        sets_[s].size  = 0;
+        sets_[s].count = 0;
       }
 
       void link(std::size_t j)
@@ -156,7 +198,8 @@ namespace numerical {
         if (head != none) {
           previous_[head] = j;
         }
-        head = j;
+        head   = j;
+        least_ = std::min(least_, degree_[j]);
       }
 
       void unlink(std::size_t j)
@@ -172,116 +215,137 @@ namespace numerical {
         }
       }
 
-      //! \brief Column \p j and those that stood for it, eliminated.
-      void append(std::vector<std::size_t>& out,
-                  std::size_t               j)
+      //! \brief Column \p j and those merged into it, eliminated at the last step.
+      void append(std::size_t j)
       {
         weight_[j] = 0;
-        std::vector<std::size_t> stack {j};
-        while (!stack.empty()) {
-          const std::size_t k {stack.back()};
-          stack.pop_back();
-          out.push_back(k);
-          stack.insert(stack.end(), merged_[k].begin(), merged_[k].end());
+        for (std::size_t k {j}; k != none; k = merged_[k]) {
+          eliminated_.push_back(k);
         }
+      }
+
+      //! \brief Merges column \p k into column \p j, in the same sets: one from now on.
+      void merge(std::size_t j,
+                 std::size_t k)
+      {
+        weight_[j]      += weight_[k];
+        weight_[k]       = 0;
+        within_[k].count = 0;
+        std::size_t last {k};
+        while (merged_[last] != none) {
+          last = merged_[last];
+        }
+        merged_[last] = std::exchange(merged_[j], k);
       }
 
       //! \brief Joins the sets \p pivot is in, into the first, and brings the degrees of its columns up to date.
       void eliminate(std::size_t pivot)
       {
-        if (within_[pivot].empty()) {
+        const auto pivot_sets {sets_of(pivot)};
+        if (pivot_sets.empty()) {
           return;
         }
-        std::vector<std::size_t> joined;
-        const std::size_t        target {within_[pivot].front()};
-        for (const std::size_t s : within_[pivot]) {
-          for (const std::size_t j : sets_[s]) {
+        joined_.clear();
+        const std::size_t target {pivot_sets.front()};
+        std::size_t       widest {target};
+        for (const std::size_t s : pivot_sets) {
+          for (const std::size_t j : columns_of(s)) {
             if (weight_[j] != 0 && seen_[j] != pivot) {
               seen_[j] = pivot;
-              joined.push_back(j);
+              joined_.push_back(j);
               unlink(j);
             }
           }
           close(s);
+          widest = sets_[s].room > sets_[widest].room ? s : widest;
         }
         made_[target] = steps_.size() - 1;
         // What each other set keeps outside the joined one.
-        for (const std::size_t j : joined) {
-          std::erase_if(within_[j], [this](std::size_t s) { return size_[s] == 0; });
-          for (const std::size_t s : within_[j]) {
+        for (const std::size_t j : joined_) {
+          leave(j, [this](std::size_t s) { return sets_[s].size == 0; });
+          for (const std::size_t s : sets_of(j)) {
             if (stamp_[s] != pivot) {
               stamp_[s] = pivot;
-              left_[s]  = size_[s];
+              left_[s]  = sets_[s].size;
             }
             left_[s] -= weight_[j];
           }
         }
-        std::vector<std::pair<std::size_t, std::size_t>> hashes;
-        std::size_t                                      total {0};
-        std::size_t                                      kept  {0};
-        for (const std::size_t j : joined) {
-          std::erase_if(within_[j], [this](std::size_t s) {
-                          if (left_[s] == 0 && size_[s] != 0) { // a set within the joined one says nothing more
-                            close(s);
-                          }
-                          return left_[s] == 0;
-                        });
-          if (within_[j].empty()) { // its elements fall where the pivot's do: eliminated with it
-            append(steps_.back().columns, j);
+        hashes_.clear();
+        std::size_t total {0};
+        for (const std::size_t j : joined_) {
+          leave(j, [this](std::size_t s) {
+                  if (left_[s] == 0 && sets_[s].size != 0) { // a set within the joined one says nothing more
+                    close(s);
+                  }
+                  return left_[s] == 0;
+                });
+          if (within_[j].count == 0) { // its elements fall where the pivot's do: eliminated with it
+            append(j);
             continue;
           }
-          joined[kept++] = j;
-          total         += weight_[j];
-          std::size_t hash {0};
-          for (const std::size_t s : within_[j]) {
-            hash += s;
-          }
-          hashes.emplace_back(hash, j);
+          total += weight_[j];
+          const auto sets {sets_of(j)};
+          hashes_.emplace_back(std::accumulate(sets.begin(), sets.end(), std::size_t {0}), j);
         }
-        joined.resize(kept);
         // Columns in the same sets are one from now on.
-        std::sort(hashes.begin(), hashes.end());
-        for (std::size_t a {0}; a < hashes.size(); ++a) {
-          const std::size_t j {hashes[a].second};
-          for (std::size_t b {a + 1}; weight_[j] != 0 && b < hashes.size() && hashes[b].first == hashes[a].first; ++b) {
-            const std::size_t k {hashes[b].second};
-            if (weight_[k] != 0 && std::is_permutation(within_[j].begin(), within_[j].end(), within_[k].begin(), within_[k].end())) {
-              weight_[j] += weight_[k];
-              weight_[k]  = 0;
-              merged_[j].push_back(k);
-              within_[k] = {};
+        std::sort(hashes_.begin(), hashes_.end());
+        for (std::size_t a {0}; a < hashes_.size(); ++a) {
+          const std::size_t j    {hashes_[a].second};
+          const auto        sets {sets_of(j)};
+          for (std::size_t b {a + 1}; weight_[j] != 0 && b < hashes_.size() && hashes_[b].first == hashes_[a].first; ++b) {
+            const std::size_t k      {hashes_[b].second};
+            const auto        others {sets_of(k)};
+            if (weight_[k] != 0 && std::is_permutation(sets.begin(), sets.end(), others.begin(), others.end())) {
+              merge(j, k);
             }
           }
         }
-        std::erase_if(joined, [this](std::size_t j) { return weight_[j] == 0; });
-        size_[target] = total;
-        for (const std::size_t j : joined) {
+        std::erase_if(joined_, [this](std::size_t j) { return weight_[j] == 0; });
+        for (const std::size_t j : joined_) {
           std::size_t degree {total - weight_[j]};
-          for (const std::size_t s : within_[j]) {
+          for (const std::size_t s : sets_of(j)) {
             degree += left_[s];
           }
-          within_[j].push_back(target);
-          degree_[j] = std::min(degree, n_ - 1);
+          of_columns_[within_[j].begin + within_[j].count++] = target; // in the place of one of the sets joined
+          degree_[j]                                         = std::min(degree, n_ - 1);
           link(j);
         }
-        sets_[target] = std::move(joined);
+        // In the room of the widest of the sets joined, or past them all.
+        column_set& set {sets_[target]};
+        std::swap(set.begin, sets_[widest].begin);
+        std::swap(set.room, sets_[widest].room);
+        if (joined_.size() > set.room) {
+          set.begin = of_sets_.size();
+          set.room  = joined_.size();
+          of_sets_.resize(set.begin + set.room);
+        }
+        std::copy(joined_.begin(), joined_.end(), of_sets_.begin() + static_cast<std::ptrdiff_t>(set.begin));
+        set.count = joined_.size();
+        set.size  = total;
       }
 
-      std::size_t                           n_;
-      std::vector<std::vector<std::size_t>> sets_;     // the columns of each row, or of the rows joined into it
-      std::vector<std::vector<std::size_t>> within_;   // the sets each column is in
-      std::vector<std::size_t>              weight_;   // the columns each stands for, 0 once eliminated or merged
-      std::vector<std::size_t>              size_;     // the columns in each set, by weight
-      std::vector<std::size_t>              degree_;   // the columns of each degree, linked
-      std::vector<std::size_t>              next_;
-      std::vector<std::size_t>              previous_;
-      std::vector<std::size_t>              heads_;
-      std::vector<std::vector<std::size_t>> merged_;
-      std::vector<std::size_t>              left_;
-      std::vector<std::size_t>              stamp_;
-      std::vector<std::size_t>              seen_;
-      std::vector<std::size_t>              made_; // the step that joined each set, if one did
-      std::vector<elimination_step>         steps_;
+      std::size_t                                      n_;
+      std::vector<column_set>                          sets_;
+      std::vector<std::size_t>                         of_sets_;    // the columns of each
+      std::vector<set_list>                            within_;
+      std::vector<std::size_t>                         of_columns_; // the sets of each column
+      std::vector<std::size_t>                         weight_;     // the columns each stands for, 0 once eliminated or merged
+      std::vector<std::size_t>                         degree_;     // the columns of each degree, linked
+      std::vector<std::size_t>                         next_;
+      std::vector<std::size_t>                         previous_;
+      std::vector<std::size_t>                         heads_;
+      std::size_t                                      least_ {0};  // no column has a degree under it
+      std::vector<std::size_t>                         merged_;     // the next of those merged into one
+      std::vector<std::size_t>                         left_;
+      std::vector<std::size_t>                         stamp_;
+      std::vector<std::size_t>                         seen_;
+      std::vector<std::size_t>                         made_;       // the step that joined each set, if one did
+      std::vector<std::size_t>                         above_;      // the step that joined each step's set, if one did
+      std::vector<std::size_t>                         steps_;      // where each starts in `eliminated_`: a pivot, and the columns eliminated with it
+      std::vector<std::size_t>                         eliminated_;
+      std::vector<std::size_t>                         joined_;     // the columns of the set being joined
+      std::vector<std::pair<std::size_t, std::size_t>> hashes_;     // each of them, after the sum of its sets
     };
 
     //! \brief The factors of `Pr A Pc = L U`: L and U by compressed columns, the unit diagonal of L stored.
@@ -314,8 +378,13 @@ namespace numerical {
      * \brief The LU factorisation of a square matrix, column by column, each solved against those before it (Gilbert and Peierls:
      *        only the elements that may differ from zero visited), with row exchanges.
      *
-     *        Successive columns of L of one pattern below their pivots are a block (a supernode): their elements below its last
-     *        pivot lie in the same order in each, so that the search visits the block once and its update runs over whole columns.
+     *        Successive columns of L of one pattern below their pivots are a block (a supernode), a rectangle by columns whose rows
+     *        are listed once, those of its pivots first: the search visits the block once and its update runs over whole columns.
+     *        Columns go by panels: each block before the panel updates all of those it reaches in one product, and what is left to
+     *        solve of a column, against those of its own panel, reaches no block before it.
+     *
+     *        Once the pivot of a later column that a block updates is among the block's rows, that column has the others: the
+     *        search goes through it, and visits no more of the block than its rows placed by then (Eisenstat and Liu).
      */
     template <typename T>
     class sparse_elimination
@@ -328,10 +397,9 @@ namespace numerical {
        */
       sparse_elimination(const csr_view<T>& a,
                          double             threshold)
-        : a_ {a}, threshold_ {threshold}, x_(a.rows, T {}), sums_(a.rows, T {}), mark_(a.rows, 0), first_(a.rows, 0), last_(a.rows, 0), low_(a.rows, 0),
-          entered_(a.rows, 0), cursor_(a.rows, 0), pivots_(a.rows, 0)
+        : a_ {a}, threshold_ {threshold}, x_(a.rows * panel_width, T {}), sums_(a.rows * panel_width, T {}), mark_(a.rows, 0), first_(a.rows, 0), held_(a.rows), low_(a.rows, 0),
+          entered_(a.rows, 0), pivots_(a.rows, 0)
       {
-        out_.lower.offsets.assign(1, 0);
         out_.upper.offsets.assign(1, 0);
         out_.row_places.assign(a.rows, unplaced);
         out_.column_places.assign(a.rows, 0);
@@ -340,18 +408,16 @@ namespace numerical {
       //! \brief The factors, the columns eliminated in \p order. \throws singular_matrix_error If a column has no pivot that differs from zero.
       [[nodiscard]] sparse_factors<T> factors(const std::vector<std::size_t>& order) &&
       {
-        for (std::size_t k {0}; k < order.size(); ++k) {
-          out_.column_places[order[k]] = static_cast<std::int64_t>(k);
-          reach(order[k], k);
-          for (std::size_t p {a_.start(order[k])}; p < a_.start(order[k] + 1); ++p) {
-            x_[a_.column(p)] = a_.values[p];
+        for (std::size_t begin {0}; begin < order.size(); begin += panel_width) {
+          const auto columns {std::span<const std::size_t>(order).subspan(begin, std::min(panel_width, order.size() - begin))};
+          update_panel(columns);
+          for (std::size_t j {0}; j < columns.size(); ++j) {
+            const std::size_t k {begin + j};
+            out_.column_places[columns[j]] = static_cast<std::int64_t>(k);
+            finish(columns[j], begin, j);
           }
-          for (std::size_t b {blocks_.size()}; b-- > 0;) {
-            subtract(blocks_[b]);
-          }
-          store(order[k], k);
         }
-        put_in_order(out_);
+        gather_lower();
         return std::move(out_);
       }
 
@@ -359,120 +425,258 @@ namespace numerical {
 
       static constexpr std::int64_t unplaced {-1};
 
+      //! \brief The columns of a panel.
+      static constexpr std::size_t panel_width {16};
+
       //! \brief The most columns of a block: past it a block's exchanges cost more than it spares.
       static constexpr std::size_t block_width {128};
 
-      //! \brief Where column \p k of L starts: at its unit diagonal.
-      [[nodiscard]] std::size_t start(std::size_t k) const
+      //! \brief The columns of a block's triangle solved one by one before their update of its others.
+      static constexpr std::size_t group {8};
+
+      //! \brief A block of columns of L, each of its rows' elements from the first pivot's on, those over its own not set.
+      struct column_block
       {
-        return static_cast<std::size_t>(out_.lower.offsets[k]);
+        std::size_t last   {0}; //!< Its last column.
+        std::size_t height {0}; //!< Its rows.
+        std::size_t rows   {0}; //!< Where they start in `rows_`.
+        std::size_t values {0}; //!< Where its elements start in the values of L.
+        std::size_t begin  {0}; //!< The first of the places its search visits in `search_`, once pruned.
+        std::size_t end    {0}; //!< One past the last: none while it is not pruned, for a pruned one has a place at least.
+        std::size_t zeros  {0}; //!< The elements it holds only to be a rectangle.
+      };
+
+      //! \brief What a column of the panel takes from a block.
+      struct block_part
+      {
+        std::size_t block  {0}; //!< The block, by its first column.
+        std::size_t column {0}; //!< The column of the panel.
+        std::size_t low    {0}; //!< The first column of the block it reaches.
+      };
+
+      //! \brief The rows below the last pivot of \p block, a block's first column.
+      [[nodiscard]] std::span<const std::size_t> rows_below(std::size_t block) const
+      {
+        const column_block& held  {held_[block]};
+        const std::size_t   width {held.last - block + 1};
+        return std::span<const std::size_t>(rows_).subspan(held.rows + width, held.height - width);
       }
 
-      //! \brief Where the rows below pivot \p last start in column \p p of its block.
-      [[nodiscard]] std::size_t below(std::size_t p,
-                                      std::size_t last) const
+      //! \brief Reads the panel \p columns into `x_`, and solves it against the blocks before it.
+      void update_panel(std::span<const std::size_t> columns)
       {
-        return start(p) + (last - p) + 1;
+        parts_.clear();
+        for (std::size_t j {0}; j < columns.size(); ++j) {
+          start_search();
+          for (std::size_t p {a_.start(columns[j])}; p < a_.start(columns[j] + 1); ++p) {
+            x_[(a_.column(p) * panel_width) + j] = a_.values[p];
+            visit(a_.column(p));
+          }
+          search();
+          panel_below_[j].swap(below_);
+          for (const std::size_t block : blocks_) {
+            parts_.push_back({block, j, low_[block]});
+          }
+          panel_parts_[j].clear();
+        }
+        std::sort(parts_.begin(), parts_.end(), [](const block_part& a, const block_part& b) { return a.block != b.block ? a.block < b.block : a.column < b.column; });
+        for (std::size_t from {0}, to {0}; from < parts_.size(); from = to) {
+          while (to < parts_.size() && parts_[to].block == parts_[from].block) {
+            panel_parts_[parts_[to].column].push_back(parts_[to]);
+            ++to;
+          }
+          subtract(std::span<const block_part>(parts_).subspan(from, to - from));
+        }
       }
 
-      //! \brief The rows \p column reaches: those not placed yet in `below_`, the blocks in `blocks_`, each after those it updates.
-      void reach(std::size_t column,
-                 std::size_t k)
+      //! \brief Solves column \p j of the panel from \p begin against those before it there, and stores it.
+      void finish(std::size_t column,
+                  std::size_t begin,
+                  std::size_t j)
       {
+        start_search();
+        for (const std::size_t row : panel_below_[j]) {
+          visit(row);
+        }
+        search();
+        for (const block_part& part : panel_parts_[j]) {
+          store_upper(part.low, std::min(held_[part.block].last + 1, begin), j);
+        }
+        std::sort(blocks_.begin(), blocks_.end());
+        for (const std::size_t block : blocks_) {
+          const block_part part {block, j, low_[block]};
+          subtract({&part, 1});
+          store_upper(part.low, held_[block].last + 1, j);
+        }
+        store(column, begin + j, j);
+        for (const block_part& part : panel_parts_[j]) {
+          if (held_[part.block].last < begin) { // one grown since has rows the column may not: reached in the panel, or not pruned
+            prune(part.block, begin + j);
+          }
+        }
+        for (const std::size_t block : blocks_) {
+          prune(block, begin + j);
+        }
+      }
+
+      //! \brief Moves the elements of U between places \p from and \p to from column \p j of the panel to U.
+      void store_upper(std::size_t from,
+                       std::size_t to,
+                       std::size_t j)
+      {
+        csr_arrays<T>& u  {out_.upper};
+        std::size_t    at {u.values.size()};
+        u.columns.resize(at + (to - from));
+        u.values.resize(at + (to - from));
+        for (std::size_t p {from}; p < to; ++p) {
+          const T value {std::exchange(x_[(pivots_[p] * panel_width) + j], T {})};
+          u.columns[at] = static_cast<std::int64_t>(p);
+          u.values[at]  = value;
+          at           += value != T {} ? 1U : 0U;
+        }
+        u.columns.resize(at);
+        u.values.resize(at);
+      }
+
+      //! \brief Nothing reached yet.
+      void start_search()
+      {
+        ++search_step_;
         blocks_.clear();
         below_.clear();
-        for (std::size_t p {a_.start(column)}; p < a_.start(column + 1); ++p) {
-          visit(a_.column(p), k);
-          while (!path_.empty()) {
-            const std::size_t block {path_.back()};
-            const std::size_t end   {start(last_[block] + 1)};
-            const std::size_t depth {path_.size()};
-            while (cursor_[block] < end && path_.size() == depth) {
-              visit(static_cast<std::size_t>(out_.lower.columns[cursor_[block]++]), k);
-            }
-            if (path_.size() == depth) {
-              path_.pop_back();
-              blocks_.push_back(block);
+      }
+
+      //! \brief All that the rows visited reach: rows not placed yet in `below_`, blocks in `blocks_`.
+      void search()
+      {
+        for (std::size_t next {0}; next < blocks_.size(); ++next) {
+          const std::size_t   block {blocks_[next]};
+          const column_block& held  {held_[block]};
+          for (std::size_t p {held.begin}; p < held.end; ++p) {
+            enter(search_[p]);
+          }
+          if (held.end == 0) {
+            for (const std::size_t row : rows_below(block)) {
+              visit(row);
             }
           }
         }
       }
 
-      //! \brief Reaches \p row at step \p k: a block entered for the first time goes on the path.
-      void visit(std::size_t row,
-                 std::size_t k)
+      //! \brief Reaches \p row.
+      void visit(std::size_t row)
       {
         const std::int64_t place {out_.row_places[row]};
-        if (place == unplaced) {
-          if (mark_[row] != k + 1) {
-            mark_[row] = k + 1;
-            below_.push_back(row);
+        if (place != unplaced) {
+          enter(static_cast<std::size_t>(place));
+        }
+        else if (mark_[row] != search_step_) {
+          mark_[row] = search_step_;
+          below_.push_back(row);
+        }
+      }
+
+      //! \brief Reaches the row of pivot \p place, and its block with it.
+      void enter(std::size_t place)
+      {
+        const std::size_t block {first_[place]};
+        if (entered_[block] != search_step_) {
+          entered_[block] = search_step_;
+          low_[block]     = place;
+          blocks_.push_back(block);
+        }
+        low_[block] = std::min(low_[block], place);
+      }
+
+      //! \brief Prunes \p block, that updated column \p k, if it has its pivot's row: what it reaches past the rows placed, k does.
+      void prune(std::size_t block,
+                 std::size_t k)
+      {
+        column_block& held {held_[block]};
+        if (held.end != 0 || block == first_[k]) {
+          return;
+        }
+        const auto rows {rows_below(block)};
+        if (std::find(rows.begin(), rows.end(), pivots_[k]) == rows.end()) {
+          return;
+        }
+        places_.clear();
+        for (const std::size_t row : rows) {
+          if (out_.row_places[row] != unplaced) {
+            places_.push_back(static_cast<std::size_t>(out_.row_places[row]));
+          }
+        }
+        // Of the places in one block, the least stands for the others.
+        std::sort(places_.begin(), places_.end());
+        const auto past {std::unique(places_.begin(), places_.end(), [this](std::size_t p, std::size_t q) { return first_[p] == first_[q]; })};
+        held.begin = search_.size();
+        search_.insert(search_.end(), places_.begin(), past);
+        held.end = search_.size();
+      }
+
+      //! \brief Solves the columns of \p parts, of one block, against its triangle, and takes their product from the rows below it.
+      void subtract(std::span<const block_part> parts)
+      {
+        const std::size_t   block {parts.front().block};
+        const column_block& held  {held_[block]};
+        std::size_t         low   {held.last};
+        for (const block_part& part : parts) {
+          low = std::min(low, part.low);
+        }
+        const std::size_t width  {held.last - low + 1};
+        const std::size_t above  {low - block};
+        const T* const    l      {out_.lower.values.data() + held.values + (above * held.height) + above}; // its element at row and column `low`
+        const auto        pivots {std::span<const std::size_t>(pivots_).subspan(low, width)};
+        solved_.resize(parts.size() * width);
+        for (std::size_t p {0}; p < width; ++p) {
+          for (std::size_t c {0}; c < parts.size(); ++c) {
+            solved_[(c * width) + p] = x_[(pivots[p] * panel_width) + parts[c].column];
+          }
+        }
+        for (std::size_t c {0}; c < parts.size() && width > 1; ++c) {
+          T* const solved {solved_.data() + (c * width)};
+          for (std::size_t from {0}; from < width; from += group) {
+            const std::size_t to {std::min(from + group, width)};
+            for (std::size_t p {from}; p < to; ++p) {
+              for (std::size_t q {p + 1}; q < to; ++q) {
+                solved[q] -= sparse_product(l[(p * held.height) + q], solved[p]);
+              }
+            }
+            subtract_products(solved + to, solved + from, l + (from * held.height) + to, held.height, to - from, width - to);
+          }
+          for (std::size_t p {0}; p < width; ++p) {
+            x_[(pivots[p] * panel_width) + parts[c].column] = solved[p];
+          }
+        }
+        const auto        rows  {rows_below(block)};
+        const std::size_t count {rows.size()};
+        if (parts.size() == 1) {
+          std::fill_n(sums_.data(), count, T {});
+          subtract_products(sums_.data(), solved_.data(), l + width, held.height, width, count);
+          for (std::size_t r {0}; r < count; ++r) {
+            x_[(rows[r] * panel_width) + parts.front().column] += sums_[r];
           }
           return;
         }
-        const auto        at    {static_cast<std::size_t>(place)};
-        const std::size_t block {first_[at]};
-        if (entered_[block] != k + 1) {
-          entered_[block] = k + 1;
-          low_[block]     = at;
-          cursor_[block]  = start(last_[block]) + 1;
-          path_.push_back(block);
-        }
-        low_[block] = std::min(low_[block], at);
-      }
-
-      //! \brief The part of U in block \p block, solved, stored and taken from the rows below it.
-      void subtract(std::size_t block)
-      {
-        const std::size_t last  {last_[block]};
-        const std::size_t tail  {start(last) + 1};
-        const std::size_t count {start(last + 1) - tail};
-        const T* const    held  {out_.lower.values.data()};
-        solved_.clear();
-        for (std::size_t p {low_[block]}; p <= last; ++p) {
-          const T value {std::exchange(x_[pivots_[p]], T {})};
-          out_.upper.columns.push_back(static_cast<std::int64_t>(p));
-          out_.upper.values.push_back(value);
-          solved_.push_back(value);
-          const T* const column {held + start(p)};
-          for (std::size_t q {p + 1}; q <= last; ++q) {
-            x_[pivots_[q]] -= sparse_product(column[q - p], value);
-          }
-        }
-        // The rows below, four columns at a time.
-        T* const          sums  {sums_.data()};
-        const std::size_t low   {low_[block]};
-        std::fill_n(sums, count, T {});
-        std::size_t c           {0};
-        for (; c + 4 <= solved_.size(); c += 4) {
-          const std::array<T, 4>        value {solved_[c], solved_[c + 1], solved_[c + 2], solved_[c + 3]};
-          const std::array<const T*, 4> from  {held + below(low + c, last), held + below(low + c + 1, last), held + below(low + c + 2, last), held + below(low + c + 3, last)};
-          for (std::size_t r {0}; r < count; ++r) {
-            const T one {sparse_product(from[0][r], value[0]) + sparse_product(from[1][r], value[1])};
-            const T two {sparse_product(from[2][r], value[2]) + sparse_product(from[3][r], value[3])};
-            sums[r] += one + two;
-          }
-        }
-        for (; c < solved_.size(); ++c) {
-          const T        value {solved_[c]};
-          const T* const from  {held + below(low + c, last)};
-          for (std::size_t r {0}; r < count; ++r) {
-            sums[r] += sparse_product(from[r], value);
-          }
-        }
+        gemm(parts.size(), count, width, solved_.data(), width, l + width, held.height, sums_.data(), count, c_start::zero);
         for (std::size_t r {0}; r < count; ++r) {
-          x_[static_cast<std::size_t>(out_.lower.columns[tail + r])] -= sums_[r];
+          T* const row {x_.data() + (rows[r] * panel_width)};
+          for (std::size_t c {0}; c < parts.size(); ++c) {
+            row[parts[c].column] -= sums_[(c * count) + r];
+          }
         }
       }
 
-      //! \brief Chooses the pivot of step \p k, and stores the column of L.
+      //! \brief Chooses the pivot of step \p k, column \p j of the panel, and stores that of L.
       void store(std::size_t column,
-                 std::size_t k)
+                 std::size_t k,
+                 std::size_t j)
       {
+        T* const    x        {x_.data() + j};
         std::size_t pivot    {a_.rows};
         double      greatest {0.0};
         for (const std::size_t row : below_) {
-          const auto size {static_cast<double>(pivot_magnitude(x_[row]))};
+          const auto size {static_cast<double>(pivot_magnitude(x[row * panel_width]))};
           if (size > greatest || std::isnan(size)) { // a NaN is kept, for the solutions to show
             greatest = size;
             pivot    = row;
@@ -481,90 +685,161 @@ namespace numerical {
         if (pivot == a_.rows) {
           throw singular_matrix_error("sparse: the matrix is exactly singular");
         }
-        if (mark_[column] == k + 1 && x_[column] != T {} && static_cast<double>(pivot_magnitude(x_[column])) >= threshold_ * greatest) {
+        if (mark_[column] == search_step_ && x[column * panel_width] != T {} && static_cast<double>(pivot_magnitude(x[column * panel_width])) >= threshold_ * greatest) {
           pivot = column;
         }
-        csr_arrays<T>& l        {out_.lower};
-        const T        diagonal {x_[pivot]};
+        const T diagonal {x[pivot * panel_width]};
         out_.upper.columns.push_back(static_cast<std::int64_t>(k));
         out_.upper.values.push_back(diagonal);
         out_.upper.offsets.push_back(static_cast<std::int64_t>(out_.upper.values.size()));
         out_.row_places[pivot] = static_cast<std::int64_t>(k);
         pivots_[k]             = pivot;
-        l.columns.push_back(static_cast<std::int64_t>(pivot));
-        l.values.push_back(T(1));
-        if (continues(k)) {
-          const std::size_t block {first_[k - 1]};
-          first_[k]    = block;
-          last_[block] = k;
-          bring_first(block, k, pivot);
-          for (std::size_t p {start(k - 1) + 2}; p < start(k); ++p) {
-            put(static_cast<std::size_t>(l.columns[p]), diagonal);
-          }
+        buffer<T>& values {out_.lower.values};
+        if (continues(k, j)) {
+          first_[k]             = first_[k - 1];
+          widen(held_[first_[k]], k - first_[k]);
+          held_[first_[k]].last = k;
+          bring_first(first_[k], k);
         }
         else {
           first_[k] = k;
-          last_[k]  = k;
-          for (const std::size_t row : below_) {
-            if (row != pivot) {
-              put(row, diagonal);
-            }
-          }
+          held_[k]  = {.last = k, .height = below_.size(), .rows = rows_.size(), .values = values.size()};
+          rows_.push_back(pivot);
+          std::copy_if(below_.begin(), below_.end(), std::back_inserter(rows_), [pivot](std::size_t row) { return row != pivot; });
         }
-        x_[pivot] = T {};
-        l.offsets.push_back(static_cast<std::int64_t>(l.values.size()));
-      }
-
-      //! \brief Stores the element of L at \p row, over \p diagonal, and clears it.
-      void put(std::size_t row,
-               const T&    diagonal)
-      {
-        out_.lower.columns.push_back(static_cast<std::int64_t>(row));
-        out_.lower.values.push_back(quotient_of(x_[row], diagonal));
-        x_[row] = T {};
+        const std::size_t begin {values.size()};
+        const std::size_t own   {k - first_[k]};
+        const auto        rows  {rows_below(first_[k])};
+        values.resize(begin + held_[first_[k]].height);
+        values[begin + own]              = T(1);
+        x[pivot * panel_width]           = T {};
+        T* const to {values.data() + begin + own + 1};
+        for (std::size_t r {0}; r < rows.size(); ++r) {
+          to[r] = quotient_of(std::exchange(x[rows[r] * panel_width], T {}), diagonal);
+        }
       }
 
       //! \brief Whether column \p k has the rows of the one before it below its pivot, and joins its block: that block, reached,
       //!        gives every one of its rows, so as many are the same.
-      [[nodiscard]] bool continues(std::size_t k) const
+      [[nodiscard]] bool continues(std::size_t k,
+                                   std::size_t j) const
       {
-        return k > 0 && entered_[first_[k - 1]] == k + 1 && below_.size() == start(k) - start(k - 1) - 1 && k - first_[k - 1] < block_width;
+        if (k == 0) {
+          return false;
+        }
+        const std::size_t block   {first_[k - 1]};
+        const bool        reached {entered_[block] == search_step_ || (j == 0 && !panel_parts_[0].empty() && panel_parts_[0].back().block == block)};
+        if (!reached || k - block == block_width) {
+          return false;
+        }
+        const column_block& held  {held_[block]};
+        const std::size_t   more  {below_.size() - rows_below(block).size()};
+        const std::size_t   zeros {held.zeros + (more * (k - block))};
+        return more == 0 || static_cast<double>(zeros) <= 0.2 * static_cast<double>((held.height + more) * (k - block + 1));
       }
 
-      //! \brief Puts \p pivot, the row of step \p k, first of the rows below the pivots of each column of \p block before it.
+      //! \brief Gives \p held, the last block, of \p width columns, the rows the column being stored has and it has not.
+      void widen(column_block& held,
+                 std::size_t   width)
+      {
+        const std::size_t height {held.height};
+        const std::size_t more   {below_.size() - (height - width)};
+        if (more == 0) {
+          return;
+        }
+        for (std::size_t r {held.rows + width}; r < held.rows + height; ++r) {
+          mark_[rows_[r]] = 0;
+        }
+        std::copy_if(below_.begin(), below_.end(), std::back_inserter(rows_), [this](std::size_t row) { return mark_[row] == search_step_; });
+        held.height += more;
+        held.zeros  += more * width;
+        out_.lower.values.resize(held.values + (width * held.height));
+        T* const values {out_.lower.values.data() + held.values};
+        for (std::size_t c {width}; c-- > 0;) {
+          if (c != 0) {
+            std::copy_backward(values + (c * height), values + ((c + 1) * height), values + (c * held.height) + height);
+          }
+          std::fill_n(values + (c * held.height) + height, more, T {});
+        }
+      }
+
+      //! \brief Puts the row of pivot \p k after those of the pivots of \p block before it.
       void bring_first(std::size_t block,
-                       std::size_t k,
-                       std::size_t pivot)
+                       std::size_t k)
       {
-        csr_arrays<T>&    l    {out_.lower};
-        const std::size_t tail {start(k - 1) + 1};
-        std::size_t       at   {0};
-        while (static_cast<std::size_t>(l.columns[tail + at]) != pivot) {
-          ++at;
-        }
-        for (std::size_t p {block}; p < k; ++p) {
-          const std::size_t first {start(p) + (k - p)};
-          std::swap(l.columns[first], l.columns[first + at]);
-          std::swap(l.values[first], l.values[first + at]);
+        const column_block& held  {held_[block]};
+        const auto          rows  {std::span<std::size_t>(rows_).subspan(held.rows, held.height)};
+        const auto          place {rows.begin() + static_cast<std::ptrdiff_t>(k - block)};
+        const auto          found {std::find(place, rows.end(), pivots_[k])};
+        std::iter_swap(place, found);
+        T* const          own     {out_.lower.values.data() + held.values + (k - block)};
+        const auto        at      {static_cast<std::size_t>(found - place)};
+        for (std::size_t p {0}; p < k - block; ++p) {
+          std::swap(own[p * held.height], own[(p * held.height) + at]);
         }
       }
 
-      csr_view<T>              a_;
-      double                   threshold_;
-      sparse_factors<T>        out_;
-      buffer<T>                x_;       // the column being solved, in full
-      buffer<T>                sums_;    // a block's update of the rows below it
-      std::vector<std::size_t> mark_;    // the step, from 1, that last reached each row not placed
-      std::vector<std::size_t> first_;   // the first column of the block each column is in
-      std::vector<std::size_t> last_;    // the last column of each block, by its first
-      std::vector<std::size_t> low_;     // the first column reached of each block
-      std::vector<std::size_t> entered_; // the step, from 1, that last reached each block
-      std::vector<std::size_t> cursor_;  // where the search is among each block's rows
-      std::vector<std::size_t> pivots_;  // the row of each pivot
-      std::vector<std::size_t> blocks_;
-      std::vector<std::size_t> below_;
-      std::vector<std::size_t> path_;
-      std::vector<T>           solved_; // the elements of U in the block being subtracted
+      //! \brief L by compressed columns, its blocks closed up in place, each column in the order of its rows' places, without zeros.
+      void gather_lower()
+      {
+        csr_arrays<T>& l {out_.lower};
+        l.offsets.assign(1, 0);
+        l.columns.resize(l.values.size());
+        std::vector<std::pair<std::int64_t, std::size_t>> order; // the place of each row below a block, and where it was
+        std::size_t                                       to {0};
+        for (std::size_t block {0}; block < a_.rows; block = held_[block].last + 1) {
+          const column_block& held {held_[block]};
+          order.clear();
+          for (const std::size_t row : rows_below(block)) {
+            order.emplace_back(out_.row_places[row], order.size());
+          }
+          std::sort(order.begin(), order.end());
+          const auto keep {[&](std::size_t place, const T& value) {
+                             l.columns[to] = static_cast<std::int64_t>(place);
+                             l.values[to]  = value;
+                             to           += value != T {} ? 1U : 0U;
+                           }};
+          for (std::size_t p {block}; p <= held.last; ++p) {
+            const std::size_t above {held.last - p + 1};
+            const T* const    from  {l.values.data() + held.values + ((p - block) * held.height) + (p - block)};
+            for (std::size_t r {0}; r < order.size(); ++r) {
+              sums_[r] = from[above + order[r].second];
+            }
+            for (std::size_t r {0}; r < above; ++r) {
+              keep(p + r, from[r]);
+            }
+            for (std::size_t r {0}; r < order.size(); ++r) {
+              keep(static_cast<std::size_t>(order[r].first), sums_[r]);
+            }
+            l.offsets.push_back(static_cast<std::int64_t>(to));
+          }
+        }
+        l.columns.resize(to);
+        l.values.resize(to);
+      }
+
+      csr_view<T>               a_;
+      double                    threshold_;
+      sparse_factors<T>         out_;                                 // the values of L in blocks until the last column's
+      buffer<T>                 x_;                                   // the panel being solved, in full, by rows
+      buffer<T>                 sums_;                                // a block's update of the rows below it, by columns
+      std::vector<std::size_t>  mark_;                                // the search, from 1, that last reached each row not placed
+      std::vector<std::size_t>  first_;                               // the first column of the block each column is in
+      std::vector<column_block> held_;                                // each block, by its first column
+      std::vector<std::size_t>  rows_;                                // the rows of the blocks
+      std::vector<std::size_t>  low_;                                 // the first column reached of each block
+      std::vector<std::size_t>  entered_;                             // the search, from 1, that last reached each block
+      std::vector<std::size_t>  search_;                              // the places the pruned blocks reach
+      std::vector<std::size_t>  places_;                              // those of the block being pruned
+      std::vector<std::size_t>  pivots_;                              // the row of each pivot
+      std::vector<std::size_t>  blocks_;
+      std::vector<std::size_t>  below_;
+      buffer<T>                 solved_;                              // the elements of U in the block being subtracted, by columns
+      std::size_t               search_step_ {0};
+      std::vector<block_part>   parts_;                               // what the panel takes from the blocks before it
+
+      std::array<std::vector<block_part>, panel_width>  panel_parts_; // the same, of each column
+      std::array<std::vector<std::size_t>, panel_width> panel_below_; // the rows each column reaches, not placed before the panel
     };
 
     //! \brief A set of integers below a bound, taken out in increasing order: a bit for each, and one for each word of them that is
@@ -869,6 +1144,63 @@ namespace numerical {
       return conjugate ? std::conj(x) : x;
     }
 
+    //! \brief A line of a triangular system: its elements off the diagonal, and the one on it.
+    template <typename T>
+    struct triangular_line
+    {
+      std::size_t begin; //!< Its first element.
+      std::size_t end;   //!< One past its last.
+      T           pivot; //!< The diagonal's.
+    };
+
+    //! \brief Line \p i of \p a as \p system reads it. \throws singular_matrix_error If its diagonal element is zero or not stored.
+    template <typename T>
+    [[nodiscard]] triangular_line<T> line_of(const csr_view<T>&       a,
+                                             const triangular_system& system,
+                                             std::size_t              i)
+    {
+      const std::int64_t* const first {a.columns + a.start(i)};
+      const std::int64_t* const last  {a.columns + a.start(i + 1)};
+      const bool                any   {first != last};
+      const std::int64_t* const end   {any && system.lower ? last - 1 : first}; // where a triangular matrix has it, sought no further
+      const std::int64_t* const own   {any && *end == static_cast<std::int64_t>(i) ? end : std::lower_bound(first, last, static_cast<std::int64_t>(i))};
+      const bool                held  {own != last && *own == static_cast<std::int64_t>(i)};
+      const auto                place {static_cast<std::size_t>(own - a.columns)};
+      const T                   pivot {system.unit ? T(1) : held ? conjugate_if(a.values[place], system.conjugate) : T {}};
+      if (pivot == T {}) {
+        throw singular_matrix_error("sparse: the triangular matrix has a zero on its diagonal");
+      }
+      return {system.lower ? a.start(i) : place + (held ? 1U : 0U), system.lower ? place : a.start(i + 1), pivot};
+    }
+
+    //! \brief \ref solve_triangular for one column, each unknown in a register while its line is read.
+    template <typename T>
+    void solve_triangular_column(const csr_view<T>&       a,
+                                 const triangular_system& system,
+                                 T*                       x)
+    {
+      const bool forward {system.lower != system.across};
+      for (std::size_t step {0}; step < a.rows; ++step) {
+        const std::size_t        i     {forward ? step : a.rows - 1 - step};
+        const triangular_line<T> line  {line_of(a, system, i)};
+        T                        value {x[i]};
+        if (!system.across) {
+          for (std::size_t k {line.begin}; k < line.end; ++k) {
+            value -= sparse_product(conjugate_if(a.values[k], system.conjugate), x[a.column(k)]);
+          }
+        }
+        if (!system.unit) {
+          value = quotient_of(value, line.pivot);
+        }
+        x[i] = value;
+        if (system.across) {
+          for (std::size_t k {line.begin}; k < line.end; ++k) {
+            x[a.column(k)] -= sparse_product(conjugate_if(a.values[k], system.conjugate), value);
+          }
+        }
+      }
+    }
+
     /*!
      * \brief Solves the triangular system of \p a in place, \p x of \p width columns row after row. The elements of \p a outside
      *        the triangle are not read.
@@ -880,23 +1212,17 @@ namespace numerical {
                           T*                       x,
                           std::size_t              width)
     {
+      if (width == 1) {
+        solve_triangular_column(a, system, x);
+        return;
+      }
       const bool forward {system.lower != system.across};
       for (std::size_t step {0}; step < a.rows; ++step) {
-        const std::size_t         i     {forward ? step : a.rows - 1 - step};
-        const std::int64_t* const first {a.columns + a.start(i)};
-        const std::int64_t* const last  {a.columns + a.start(i + 1)};
-        const std::int64_t* const own   {std::lower_bound(first, last, static_cast<std::int64_t>(i))};
-        const bool                held  {own != last && *own == static_cast<std::int64_t>(i)};
-        const auto                place {static_cast<std::size_t>(own - a.columns)};
-        const std::size_t         begin {system.lower ? a.start(i) : place + (held ? 1U : 0U)};
-        const std::size_t         end   {system.lower ? place : a.start(i + 1)};
-        const T                   pivot {system.unit ? T(1) : held ? conjugate_if(a.values[place], system.conjugate) : T {}};
-        if (pivot == T {}) {
-          throw singular_matrix_error("sparse: the triangular matrix has a zero on its diagonal");
-        }
-        T* const row {x + (i * width)};
+        const std::size_t        i    {forward ? step : a.rows - 1 - step};
+        const triangular_line<T> line {line_of(a, system, i)};
+        T* const                 row  {x + (i * width)};
         if (!system.across) {
-          for (std::size_t k {begin}; k < end; ++k) {
+          for (std::size_t k {line.begin}; k < line.end; ++k) {
             const T        value {conjugate_if(a.values[k], system.conjugate)};
             const T* const from  {x + (a.column(k) * width)};
             for (std::size_t j {0}; j < width; ++j) {
@@ -905,10 +1231,10 @@ namespace numerical {
           }
         }
         for (std::size_t j {0}; j < width && !system.unit; ++j) {
-          row[j] = quotient_of(row[j], pivot);
+          row[j] = quotient_of(row[j], line.pivot);
         }
         if (system.across) {
-          for (std::size_t k {begin}; k < end; ++k) {
+          for (std::size_t k {line.begin}; k < line.end; ++k) {
             const T  value {conjugate_if(a.values[k], system.conjugate)};
             T* const to    {x + (a.column(k) * width)};
             for (std::size_t j {0}; j < width; ++j) {
