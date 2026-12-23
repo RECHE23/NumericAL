@@ -129,6 +129,9 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **Splines**: `make_lsq_spline` and `make_interp_spline` raise `LinAlgError` where the points leave a coefficient undetermined (Schoenberg
   and Whitney's condition), where SciPy 1.18 may answer with numbers rounding made. A periodic spline of complex values keeps their imaginary
   parts, which SciPy's loses, and `BSpline.integrate` takes complex coefficients.
+- **`solve_ivp` by `LSODA`** keeps to `min_step`, which SciPy 1.18 reads and leaves out; takes a step again, shorter, where the right-hand
+  side gives NaN, where SciPy's takes the step; and fails once 500 steps in a row do not move the time, where SciPy's goes on from a state
+  that may have grown past any use. Its message tells the cause of a failure, which SciPy's leaves to a warning.
 - **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's; a limit that is NaN makes the integral NaN, where
   SciPy 1.18 answers 0 for the second one.
 - **`solve_ivp`** refuses a `t_span` that holds NaN, which SciPy 1.18's explicit solvers never leave.
@@ -142,7 +145,7 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`scipy.sparse`**: the older matrices (`csr_matrix` and its kin, whose `*` is a matrix product) and the functions that make them (`diags`,
   `eye`, `rand`): use the arrays and `diags_array`, `eye_array`, `random_array`.
 - **`scipy.sparse.linalg`**: `lobpcg`, `funm_multiply_krylov`, `LaplacianNd`.
-- **`scipy.integrate`**: `solve_ivp`'s `LSODA`; the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,
+- **`scipy.integrate`**: the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,
   `newton_cotes`, `lebedev_rule` and `qmc_quad`.
 - **`scipy.interpolate`**: the older FITPACK functions (`splrep`, `UnivariateSpline`), which `BSpline` and its makers replace; `interp1d`,
   `BPoly`, the barycentric, Krogh, Padé, `AAA` and Floater–Hormann interpolants, and everything of several variables; of `PPoly` and the

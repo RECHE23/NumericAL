@@ -28,6 +28,7 @@
 #include "matrix.hpp"
 #include "matrix_functions.hpp"
 #include "memory.hpp"
+#include "ode.hpp"
 #include "quadrature.hpp"
 #include "sparse.hpp"
 #include "sparse_formats.hpp"

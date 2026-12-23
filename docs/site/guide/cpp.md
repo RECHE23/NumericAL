@@ -171,6 +171,8 @@ their complex forms), so that an integer matrix is refused at compile time. How 
 
 - `quadrature_finite`, `quadrature_infinite`, `quadrature_breakpoints`, `quadrature_oscillatory`, `quadrature_fourier`,
   `quadrature_algebraic`, `quadrature_cauchy` (`quadrature.hpp`): QUADPACK's adaptive routines, with an error estimate.
+- `lsoda` (`ode.hpp`): initial value problems a step at a time, by Adams methods or, where the problem is stiff, backward differentiation
+  formulas, with the polynomial over each step.
 - `cubic_spline`, `cubic_hermite_spline`, `pchip`, `akima` (`interpolate.hpp`): a `piecewise_polynomial` through points, evaluated,
   differentiated and integrated.
 - `b_spline` (`bspline.hpp`): a spline of any degree in the B-spline basis, evaluated, differentiated, integrated, to and from a

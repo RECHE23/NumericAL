@@ -1,5 +1,5 @@
 """Initial value problems: :func:`numerical.integrate.solve_ivp` and its solvers, in the steps of scipy.integrate's
-(RK23, RK45, DOP853, Radau and BDF), on Tensors."""
+(RK23, RK45, DOP853, Radau, BDF and LSODA), on Tensors."""
 
 import itertools as _itertools
 import math as _math
@@ -888,11 +888,95 @@ class _BdfDenseOutput(DenseOutput):
         return _products(_nl.stack(self.D[1:], axis=1), factors) + _beside(self.D[0], t)
 
 
+class LSODA(OdeSolver):
+    """ODEPACK's ``lsoda``, as ``scipy.integrate.LSODA``: the implicit Adams methods of orders 1 to 12 where the problem is
+    not stiff, the backward differentiation formulas of orders 1 to 5 where it is, one or the other chosen along the way.
+    `jac` as :func:`solve_ivp` has it. `lband` and `uband`, where given, are the bandwidths of the Jacobian, `jac` then
+    answering its diagonals by rows, ``jac[uband + i - j, j]`` the derivative of `fun_i` by `y_j`; without `jac` fewer
+    evaluations are made.
+
+    A step fails with ODEPACK's message, where SciPy's solver warns of it. Unlike SciPy 1.18's, it keeps to `min_step`, takes
+    a step shorter where the right-hand side gives NaN, and fails once 500 steps in a row do not move the time."""
+
+    _MESSAGES = (None,
+                 OdeSolver.TOO_SMALL_STEP,
+                 "Excess accuracy requested (tolerances too small).",
+                 "Repeated error test failures (internal error).",
+                 "Repeated convergence failures (perhaps bad Jacobian or tolerances).",
+                 "Error weight became zero during problem.")
+
+    def __init__(self, fun, t0, y0, t_bound, first_step=None, min_step=0.0, max_step=_math.inf, rtol=1e-3, atol=1e-6,
+                 jac=None, lband=None, uband=None, vectorized=False, **extraneous):
+        _warn_extraneous(extraneous)
+        super().__init__(fun, t0, y0, t_bound, vectorized)
+        if first_step is not None and not first_step > 0:
+            raise ValueError("`first_step` must be positive.")
+        first_step = 0.0 if first_step is None else self._first_step(first_step, None, None)
+        self._controls(max_step, rtol, atol)
+        if min_step < 0:
+            raise ValueError("`min_step` must be nonnegative.")
+        lower, upper = (-1, -1) if lband is None and uband is None else (lband or 0, uband or 0)
+        if self.n and not (lower == upper == -1 or (0 <= lower < self.n and 0 <= upper < self.n)):
+            raise ValueError(f"`lband` and `uband` must be at least 0 and less than {self.n}.")
+        self._right = self.fun_single if vectorized else fun
+        self._jacobian = None if jac is None else self._of_shape(jac, (self.n if lower < 0 else lower + upper + 1, self.n))
+        self._evaluations = 0
+        self._solver = None
+        if self.n and t0 != t_bound:
+            tolerances = [_nl.reshape(_nl.asarray(tolerance, dtype="float64"), (-1,)) for tolerance in (self.rtol, self.atol)]
+            self._solver = _nl._numerical._lsoda(t0, self.y, t_bound, *tolerances, first_step, min_step, max_step, lower, upper)
+
+    @staticmethod
+    def _of_shape(jac, shape):
+        """`jac`, a matrix or a function, as a function that answers a Tensor of `shape`."""
+        def checked(matrix):
+            matrix = _dense(matrix, "float64")
+            if matrix.shape != shape:
+                raise ValueError(f"`jac` is expected to have shape {shape}, but actually has {matrix.shape}.")
+            return matrix
+        if callable(jac):
+            return lambda t, y: checked(jac(t, y))
+        constant = checked(jac)
+        return lambda t, y: constant
+
+    def _read(self, value):
+        """An answer of the right-hand side as a vector."""
+        value = _nl.asarray(value, dtype="float64")
+        return value if value.shape == (self.n,) else _nl.broadcast_to(value, (self.n,))
+
+    def _step_impl(self):
+        status, t, y, evaluations, self.njev = _nl._numerical._lsoda_step(self._solver, self._right, self._read, self._jacobian)
+        self.nlu = self.njev
+        self.nfev += evaluations - self._evaluations
+        self._evaluations = evaluations
+        if status:
+            return False, self._MESSAGES[status]
+        self.t = t
+        self.y = y
+        return True, None
+
+    def _dense_output_impl(self):
+        return _LsodaDenseOutput(self.t_old, self.t, *_nl._numerical._lsoda_interpolant(self._solver))
+
+
+class _LsodaDenseOutput(DenseOutput):
+    """The polynomial ``yh @ (1, x, x², …)``, x the time from the step's end over `h`."""
+
+    def __init__(self, t_old, t, h, yh):
+        super().__init__(t_old, t)
+        self.h = h
+        self.yh = yh
+
+    def _call_impl(self, t):
+        return _products(self.yh[:, 1:], [(t - self.t) / self.h] * (self.yh.shape[1] - 1)) + _beside(self.yh[:, 0], t)
+
+
 class OdeResult(_RichResult):
     """The answer of :func:`solve_ivp`."""
 
 
-_METHODS = {"RK23": RK23, "RK45": RK45, "DOP853": DOP853, "Radau": Radau, "BDF": BDF}
+_METHODS = {"RK23": RK23, "RK45": RK45, "DOP853": DOP853, "Radau": Radau, "BDF": BDF,
+            "LSODA": LSODA}
 _MESSAGES = {0: "The solver successfully reached the end of the integration interval.", 1: "A termination event occurred."}
 
 
@@ -983,8 +1067,8 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False, e
         t_span: The first and the last time, the last before the first to go back.
         y0: The state at the first time.
         method: ``'RK45'`` (the default), ``'RK23'`` or ``'DOP853'`` (high precision), explicit Runge-Kutta methods;
-            ``'Radau'`` or ``'BDF'`` for stiff problems; or a subclass of :class:`OdeSolver`. SciPy's ``'LSODA'`` is not
-            here.
+            ``'Radau'`` or ``'BDF'`` for stiff problems; ``'LSODA'``, which finds out whether the problem is stiff; or a
+            subclass of :class:`OdeSolver`.
         t_eval: The times at which to give the solution, in order; those of the steps by default.
         dense_output: Whether to give `sol`, the solution as a function of time.
         events: A function ``event(t, y, *args)``, or a list of them, whose zeros are found along the solution. Its
@@ -993,9 +1077,10 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False, e
         vectorized: Whether `fun` takes a matrix of states, a column each (used by the Jacobian's differences).
         args: More arguments of `fun`, `jac` and `events`.
         **options: The solver's: `first_step`, `max_step`, `rtol` (1e-3) and `atol` (1e-6, one for all or one for each
-            component); for ``'Radau'`` and ``'BDF'`` `jac`, the Jacobian ``∂fun_i/∂y_j``, a matrix or a function
-            ``jac(t, y, *args)`` (by finite differences by default), and `jac_sparsity`, a matrix whose zeros are the
-            Jacobian's, for fewer evaluations. scipy.sparse's matrices are taken for either, written out.
+            component); for ``'Radau'``, ``'BDF'`` and ``'LSODA'`` `jac`, the Jacobian ``∂fun_i/∂y_j``, a matrix or a
+            function ``jac(t, y, *args)`` (by finite differences by default); for the first two `jac_sparsity`, a matrix whose
+            zeros are the Jacobian's, for fewer evaluations; for ``'LSODA'`` `lband` and `uband`, its bandwidths, and
+            `min_step`. scipy.sparse's matrices are taken for either, written out.
 
     Returns:
         OdeResult: `t` and `y`, the times and the states, a column each; `sol`, an :class:`OdeSolution` or None;
@@ -1096,7 +1181,7 @@ def solve_ivp(fun, t_span, y0, method='RK45', t_eval=None, dense_output=False, e
         times, states = _nl.asarray(times), _nl.concat(states, axis=1)
     return OdeResult(
         message=_MESSAGES.get(status, message), success=status >= 0, status=status, t=times, y=states,
-        sol=OdeSolution(ends, interpolants, alt_segment=method is BDF) if dense_output else None,
+        sol=OdeSolution(ends, interpolants, alt_segment=method in (BDF, LSODA)) if dense_output else None,
         t_events=None if events is None else [_nl.asarray(event.times) for event in events],
         y_events=None if events is None else [_nl.stack(event.states) if event.states else _nl.asarray([]) for event in events],
         nfev=solver.nfev, njev=solver.njev, nlu=solver.nlu)

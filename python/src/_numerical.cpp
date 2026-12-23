@@ -228,6 +228,12 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_krylov_combine(basis, by) -> Tensor\nThe combinations of the first vectors by the rows of `by`.");
     m.raw("_krylov_turn", module_krylov_turn, METH_VARARGS,
           "_krylov_turn(basis, by) -> None\nThose in the place of the basis, the vector after the first ones kept last.");
+    m.raw("_lsoda", module_lsoda, METH_VARARGS,
+          "_lsoda(t0, y0, end, rtol, atol, first_step, min_step, max_step, lower, upper) -> capsule\nODEPACK's lsoda from t0, where the state is y0, to end; lower -1 for a full Jacobian.");
+    m.raw("_lsoda_step", module_lsoda_step, METH_VARARGS,
+          "_lsoda_step(solver, fun, read, jac) -> (status, t, y, evaluations, jacobians)\nOne step. read(value) makes fun's answer a vector where it is not one; jac(t, y) answers a float64 matrix, or is None.");
+    m.raw("_lsoda_interpolant", module_lsoda_interpolant, METH_VARARGS,
+          "_lsoda_interpolant(solver) -> (h, Tensor)\nThe last step's polynomial in (t - end) / h, a column for each power.");
     m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,
           "_csr_from_coo(rows, cols, row, column, values) -> (offsets, columns, values)\nThe matrix of these triplets by compressed rows, canonical.");
     m.raw("_csr_from_arrays", module_csr_from_arrays, METH_VARARGS,

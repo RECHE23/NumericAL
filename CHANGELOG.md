@@ -27,6 +27,12 @@ numerical` takes the time it did.
 
 ### Added
 
+- **`numerical.integrate.LSODA`, and `solve_ivp(..., method="LSODA")`**, ODEPACK's solver as `scipy.integrate`'s: Adams methods up to order 12,
+  the backward differentiation formulas where the problem is stiff, the change made along the way, a full or a band Jacobian (`lband`, `uband`)
+  given or by differences; in C++, `ode.hpp`'s `lsoda`. Where the problem is not stiff the steps and states have the bits of SciPy's x86-64 build.
+  `min_step` is kept to, which SciPy 1.18 leaves out, and a right-hand side that gives NaN is a step to take shorter. One M1 Pro, against
+  SciPy 1.18.1: the heat equation at 10 000 points, tridiagonal, 57 ms for 74; Van der Pol's oscillator at mu = 1000, two components, 4.9 ms
+  for 3.1, most of it in the arithmetic of the right-hand side's scalars.
 - **A Tensor's `dtype` has the attributes of NumPy's**: still the string of its name, equal to `"float64"` as before, it is a
   `numerical.DType`, with `kind`, `itemsize`, `name`, `type` and the rest, and equals `numpy.float64` and `float` too. SciPy's `minimize` and `differential_evolution` read `type` of what
   an objective answers, and raised `AttributeError` for a Tensor (`lambda v: numerical.sum((v - b)**2)`); xarray and networkx read `kind`.

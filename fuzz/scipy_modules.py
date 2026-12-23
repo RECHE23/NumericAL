@@ -777,7 +777,7 @@ class TooMany(Exception):
 @family(3)
 def initial_values(rng):
     n = int(rng.integers(1, 5))
-    method = str(rng.choice(["RK23", "RK45", "DOP853", "Radau", "BDF"]))
+    method = str(rng.choice(["RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA", "LSODA"]))
     a = rng.standard_normal((n, n)) * 0.5 - float(rng.choice([2, 5])) * np.eye(n)
     bend, count = float(rng.choice([0, 0.5])), [0]
 

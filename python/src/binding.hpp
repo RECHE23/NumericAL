@@ -2388,6 +2388,11 @@ PyObject* module_krylov_subtract(PyObject* self, PyObject* args); // in krylov.c
 PyObject* module_krylov_clear(PyObject* self, PyObject* args); // in krylov.cpp
 PyObject* module_krylov_combine(PyObject* self, PyObject* args); // in krylov.cpp
 PyObject* module_krylov_turn(PyObject* self, PyObject* args); // in krylov.cpp
+
+// ODEPACK's lsoda, a step at a time, its state in a capsule the solver alone holds.
+PyObject* module_lsoda(PyObject* self, PyObject* args); // in integrate.cpp
+PyObject* module_lsoda_step(PyObject* self, PyObject* args); // in integrate.cpp
+PyObject* module_lsoda_interpolant(PyObject* self, PyObject* args); // in integrate.cpp
 PyObject* module_spilu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_times(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_product(PyObject* self, PyObject* args); // in sparse.cpp
