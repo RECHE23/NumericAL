@@ -262,7 +262,7 @@ def _matrix(A):
 def _products(A, dtype):
     """The function ``x -> A x`` in `dtype`."""
     if isinstance(A, sparray) and _nl.result_type(A.dtype, dtype) == dtype:
-        lines = A._lines() if A.format == "coo" else A
+        lines = A._multiplier()
         values = _arithmetic(_of_dtype(lines._data, dtype))
         return lambda x: lines._times(values, x)
     apply = aslinearoperator(A).matvec

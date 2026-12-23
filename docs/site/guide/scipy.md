@@ -4,7 +4,7 @@ Five of SciPy's modules have their namesakes, with SciPy's names, arguments, ans
 
 | Module | SciPy's | What it holds |
 | --- | --- | --- |
-| {mod}`numerical.sparse` | `scipy.sparse` | `csr_array`, `csc_array`, `coo_array`, `bsr_array`, `dia_array`, the functions that build them, `.npz` files |
+| {mod}`numerical.sparse` | `scipy.sparse` | `csr_array`, `csc_array`, `coo_array`, `bsr_array`, `dia_array`, `lil_array`, `dok_array`, the functions that build them, `.npz` files |
 | {mod}`numerical.sparse.linalg` | `scipy.sparse.linalg` | iterative and direct solvers, operators, eigenvalues, singular values, norms |
 | {mod}`numerical.integrate` | `scipy.integrate` | `quad` and its kin, the rules over samples, `solve_ivp` |
 | {mod}`numerical.interpolate` | `scipy.interpolate` | piecewise polynomials, cubic splines, PCHIP, Akima |
@@ -27,11 +27,27 @@ numerical.Tensor([3.0, 2.0, 2.0], dtype=float64)
 ```
 
 A product is shared among the threads by rows, with the same bits on any number of them. The arrays by compressed lines are always
-in order and without duplicates, where SciPy's leave either to `sort_indices` and `sum_duplicates`. An array is not changed
-element by element: build it from its triplets, or combine arrays.
+in order and without duplicates, where SciPy's leave either to `sort_indices` and `sum_duplicates`.
+
+A Tensor never changes, nor do the elements of these arrays. Two formats are there to be filled, `lil_array`, by rows, and `dok_array`, in
+any order; convert the array once it is full, for the products and the solvers:
+
+```pycon
+>>> from numerical.sparse import dok_array
+>>> k = dok_array((4, 4))
+>>> for e in range(3):
+...     k[e:e + 2, e:e + 2] += [[1.0, -1.0], [-1.0, 1.0]]
+>>> k[0, 0] = 5.0
+>>> k.tocsr().toarray()
+numerical.Tensor([[5.0, -1.0, 0.0, 0.0],
+                  [-1.0, 2.0, -1.0, 0.0],
+                  [0.0, -1.0, 2.0, -1.0],
+                  [0.0, 0.0, -1.0, 1.0]], dtype=float64)
+```
 
 Choose the format by what is done with it: `csr_array` for products and rows, `csc_array` for columns and factorisations,
-`dia_array` where a few diagonals hold everything, `bsr_array` where the elements come in blocks of one size, `coo_array` to build.
+`dia_array` where a few diagonals hold everything, `bsr_array` where the elements come in blocks of one size, `coo_array` to build from triplets,
+`lil_array` or `dok_array` to assign.
 
 ## Systems
 
@@ -109,13 +125,15 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's; a limit that is NaN makes the integral NaN, where
   SciPy 1.18 answers 0 for the second one.
 - **`solve_ivp`** refuses a `t_span` that holds NaN, which SciPy 1.18's explicit solvers never leave.
+- **`lil_array`, `dok_array`** hold Python's numbers, always of the array's dtype, and never share them with the array they are made from;
+  `+=` and `*=` change a `dok_array` in place too, in the dtype it has. SciPy 1.18's `dok_array` raises `KeyError` where a position is
+  given twice and assigned zero.
 - **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
 ## What is not there
 
-- **`scipy.sparse`**: `lil_array` and `dok_array`, which are changed element by element; the older matrices (`csr_matrix` and its kin, whose `*`
-  is a matrix product) and the functions that make them (`diags`, `eye`, `rand`): use the arrays and `diags_array`, `eye_array`,
-  `random_array`.
+- **`scipy.sparse`**: the older matrices (`csr_matrix` and its kin, whose `*` is a matrix product) and the functions that make them (`diags`,
+  `eye`, `rand`): use the arrays and `diags_array`, `eye_array`, `random_array`.
 - **`scipy.sparse.linalg`**: `lobpcg`, `funm_multiply_krylov`, `LaplacianNd`.
 - **`scipy.integrate`**: `solve_ivp`'s `LSODA`; the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,
   `newton_cotes`, `lebedev_rule` and `qmc_quad`.

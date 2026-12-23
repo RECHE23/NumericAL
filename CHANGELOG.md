@@ -33,6 +33,11 @@ numerical` takes the time it did.
 - **A Tensor has `__array__`**, by which pandas and scikit-learn know an array: `pandas.Series(t)` and a column of a `DataFrame` hold float64,
   where they held objects, and `pandas.Index(t)`, `pandas.cut(t, 3)`, `accuracy_score(t, u)`, which refused a Tensor, take it. NumPy reads a
   Tensor as before, without a call.
+- **`numerical.sparse.lil_array` and `dok_array`**, whose elements are assigned: `a[i, j] = x`, and by slices, arrays and masks, from
+  numbers, dense or sparse arrays, `+=` and its kin in place, with `rows`, `data`, `getrow`, `getrowview` and `resize`, the methods of a dictionary
+  (`items`, `get`, `update`, `pop`…), `tolil` and `todok`. The other sparse arrays, and every `Tensor`, stay as they were made. One M1 Pro,
+  against SciPy 1.18.1: 30 000 elements assigned one by one 18 ms for 26 (`lil`), 16 for 126 (`dok`); by arrays of positions, SciPy's are
+  up to four times quicker. A value is always held in the array's dtype.
 - **`numerical.sparse.linalg.eigs`: some eigenvalues and eigenvectors of any square matrix**, as `scipy.sparse.linalg`'s: `which`, `sigma` with
   its `OPpart`, generalised problems, operators. By Arnoldi's process restarted from a Schur form (Stewart), which draws the subspaces of
   ARPACK's implicit restarts: of 390 drawn problems, plain and generalised, it finds the eigenvalues asked in 379, ARPACK in 322; the

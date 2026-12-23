@@ -675,6 +675,10 @@ numerical.sparse
    :members: blocksize
 .. autoclass:: numerical.sparse.dia_array
    :members: offsets
+.. autoclass:: numerical.sparse.lil_array
+   :members: rows, data, getrow, getrowview, resize
+.. autoclass:: numerical.sparse.dok_array
+   :members: items, keys, values, get, setdefault, update, pop, popitem, clear, fromkeys, resize
 .. autoclass:: numerical.sparse.sparray
 .. autofunction:: numerical.sparse.eye_array
 .. autofunction:: numerical.sparse.diags_array

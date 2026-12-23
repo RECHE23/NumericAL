@@ -246,7 +246,7 @@ class FunctionsCallNumericAL(unittest.TestCase):
     def test_scipy_takes_a_tensor(self):
         dense = np.array([[4.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 5.0]])
         v = numerical.asarray([1.0, 2.0, 3.0])
-        for kind in ("csr", "csc", "coo", "dia", "bsr"):
+        for kind in ("csr", "csc", "coo", "dia", "bsr", "lil", "dok"):
             matrix = getattr(scipy.sparse, kind + "_array")(dense)
             for found in (matrix @ v, matrix.dot(v)):
                 self.assertEqual(np.asarray(found).tolist(), (dense @ np.asarray(v)).tolist(), kind)
