@@ -2526,6 +2526,19 @@ any_tensor cubic_spline(const any_tensor& x, const any_tensor& y, int start, con
                         const any_tensor& end_value);                                                                   // in interpolate.cpp
 any_tensor pchip(const any_tensor& x, const any_tensor& y);                                                             // in interpolate.cpp
 any_tensor akima(const any_tensor& x, const any_tensor& y, bool modified);                                              // in interpolate.cpp
+any_tensor bspline_call(const any_tensor& t, const any_tensor& c, int k, const any_tensor& points, int nu, int extrapolate, bool fused); // in interpolate.cpp
+any_tensor bspline_derivative(const any_tensor& t, const any_tensor& c, int k, int nu);                                                   // in interpolate.cpp
+any_tensor bspline_integrate(const any_tensor& t, const any_tensor& c, int k, double a, double b, int extrapolate, bool fused);           // in interpolate.cpp
+any_tensor bspline_insert(const any_tensor& t, const any_tensor& c, int k, double x, bool periodic, bool knots);                          // in interpolate.cpp
+any_tensor bspline_piecewise(const any_tensor& t, const any_tensor& c, int k, bool fused);                                                // in interpolate.cpp
+any_tensor bspline_of(const any_tensor& c, const any_tensor& x, const any_tensor& t);                                                     // in interpolate.cpp
+any_tensor bspline_basis(const any_tensor& t, int k, const any_tensor& points, bool extrapolate, bool fused);                                         // in interpolate.cpp
+any_tensor spline_knots(const any_tensor& x, int k, int kind);                                                                            // in interpolate.cpp
+any_tensor spline_interpolate(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& left, const any_tensor& left_values,
+                              const any_tensor& right, const any_tensor& right_values);                                                   // in interpolate.cpp
+any_tensor spline_periodic(const any_tensor& x, const any_tensor& y, int k);                                                              // in interpolate.cpp
+any_tensor spline_least_squares(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& w, bool normal);  // in interpolate.cpp
+any_tensor spline_smoothing(const any_tensor& x, const any_tensor& y, const any_tensor& w, double lam);                                   // in interpolate.cpp
 
 // expm(a) -> Tensor, as scipy.linalg.expm (a stack's matrices each).
 any_tensor expm(const any_tensor& v); // in linalg.cpp

@@ -7,7 +7,7 @@ Five of SciPy's modules have their namesakes, with SciPy's names, arguments, ans
 | {mod}`numerical.sparse` | `scipy.sparse` | `csr_array`, `csc_array`, `coo_array`, `bsr_array`, `dia_array`, `lil_array`, `dok_array`, the functions that build them, `.npz` files |
 | {mod}`numerical.sparse.linalg` | `scipy.sparse.linalg` | iterative and direct solvers, operators, eigenvalues, singular values, norms |
 | {mod}`numerical.integrate` | `scipy.integrate` | `quad` and its kin, the rules over samples, `solve_ivp` |
-| {mod}`numerical.interpolate` | `scipy.interpolate` | piecewise polynomials, cubic splines, PCHIP, Akima |
+| {mod}`numerical.interpolate` | `scipy.interpolate` | piecewise polynomials, cubic splines, PCHIP, Akima; B-splines, through points, nearest them, smoothing them |
 | {mod}`numerical.differentiate` | `scipy.differentiate` | `derivative`, `jacobian`, `hessian` |
 
 They are loaded once one is asked: `import numerical` alone does not pay for them. SciPy need not be installed; its sparse
@@ -98,6 +98,10 @@ soonest near a `sigma`, by one factorisation:
 >>> from numerical.interpolate import CubicSpline
 >>> round(float(CubicSpline([0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 8.0, 27.0])(1.5)), 12)
 3.375
+>>> from numerical.interpolate import make_interp_spline
+>>> spline = make_interp_spline([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], [0.0, 1.0, 32.0, 243.0, 1024.0, 3125.0], k=5)
+>>> round(float(spline(1.5)), 9)
+7.59375
 >>> import numerical
 >>> from numerical.differentiate import derivative
 >>> round(float(derivative(numerical.exp, 0.0).df), 12)
@@ -122,6 +126,9 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
   one order, a complex matrix's too. The signs, or phases, of the vectors are not SciPy's.
 - **`expm_multiply` over an interval** is accurate for any `start` and `stop`, where SciPy 1.18's answers are wrong for a `start` far from
   zero or after `stop`.
+- **Splines**: `make_lsq_spline` and `make_interp_spline` raise `LinAlgError` where the points leave a coefficient undetermined (Schoenberg
+  and Whitney's condition), where SciPy 1.18 may answer with numbers rounding made. A periodic spline of complex values keeps their imaginary
+  parts, which SciPy's loses, and `BSpline.integrate` takes complex coefficients.
 - **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's; a limit that is NaN makes the integral NaN, where
   SciPy 1.18 answers 0 for the second one.
 - **`solve_ivp`** refuses a `t_span` that holds NaN, which SciPy 1.18's explicit solvers never leave.
@@ -137,6 +144,6 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`scipy.sparse.linalg`**: `lobpcg`, `funm_multiply_krylov`, `LaplacianNd`.
 - **`scipy.integrate`**: `solve_ivp`'s `LSODA`; the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,
   `newton_cotes`, `lebedev_rule` and `qmc_quad`.
-- **`scipy.interpolate`**: B-splines (`BSpline`, `make_interp_spline`, `splrep`, `UnivariateSpline`), `interp1d`, `BPoly`, the barycentric,
-  Krogh, Padé, `AAA` and Floater–Hormann interpolants, and everything of several variables; of `PPoly` and the cubic interpolants, `roots`,
-  `solve` and `extend`.
+- **`scipy.interpolate`**: the older FITPACK functions (`splrep`, `UnivariateSpline`), which `BSpline` and its makers replace; `interp1d`,
+  `BPoly`, the barycentric, Krogh, Padé, `AAA` and Floater–Hormann interpolants, and everything of several variables; of `PPoly` and the
+  cubic interpolants, `roots`, `solve` and `extend`.

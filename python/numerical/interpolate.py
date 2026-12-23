@@ -1,5 +1,6 @@
-"""Interpolation, as :mod:`scipy.interpolate`: piecewise polynomials (:class:`PPoly`) and the cubic interpolants built
-on them, with SciPy's names, arguments and results.
+"""Interpolation, as :mod:`scipy.interpolate`: piecewise polynomials (:class:`PPoly`), the cubic interpolants built on
+them, and splines of any degree in the B-spline basis (:class:`BSpline`), through points, nearest them or smoothing them,
+with SciPy's names, arguments and results.
 
 A piecewise polynomial is evaluated, differentiated, integrated as SciPy's ``_ppoly`` does it, to the bit: each
 interval's local power basis summed term by term, each real term added as one multiply-add where SciPy's build for
@@ -15,7 +16,7 @@ import numerical as _root
 from numerical import _numerical, Tensor, asarray
 
 __all__ = ["PPoly", "CubicHermiteSpline", "CubicSpline", "PchipInterpolator", "pchip_interpolate",
-           "Akima1DInterpolator"]
+           "Akima1DInterpolator", "BSpline", "make_interp_spline", "make_lsq_spline", "make_smoothing_spline"]
 
 _EXTRAPOLATE = {False: 0, True: 1, "periodic": 2}
 
@@ -45,6 +46,14 @@ def _coefficients(build, *args):
         return build(*args)
     except _root.error as refused:
         raise ValueError(*refused.args) from None
+
+
+def _solved(build, *args):
+    """`build(*args)`, a spline's coefficients, a system without an answer a :class:`numerical.LinAlgError`."""
+    try:
+        return build(*args)
+    except _root.error as refused:
+        raise _root.LinAlgError(*refused.args) from None
 
 
 def _extrapolation(extrapolate):
@@ -120,6 +129,17 @@ class PPoly:
         self.axis = axis
         self.extrapolate = True if extrapolate is None else extrapolate
         return self
+
+    @classmethod
+    def from_spline(cls, tck, extrapolate=None):
+        """The piecewise polynomial of a spline over all its knots, as SciPy's: `tck` a :class:`BSpline`, whose
+        `extrapolate` is kept by default, or its knots, coefficients and degree; coefficients of any trailing axes."""
+        if not isinstance(tck, BSpline):
+            tck = BSpline(*tck)
+        elif extrapolate is None:
+            extrapolate = tck.extrapolate
+        c = _numerical._bspline_piecewise(tck.t, tck.c, tck.k, _fuses())
+        return cls.construct_fast(c, tck.t, extrapolate, tck.axis)
 
     def __call__(self, x, nu=0, extrapolate=None):
         """The `nu`-th derivative at the points `x`, each interval's polynomial differentiated alone (intervals closed
@@ -380,3 +400,443 @@ class CubicSpline(CubicHermiteSpline):
                     y = asarray(y, "complex128")
                 validated.append((deriv_order + 1, deriv_value))
         return validated, y
+
+
+def _spline_axis(axis, ndim):
+    """`axis` counted from 0, refused out of an array's `ndim`."""
+    given = _operator.index(axis)
+    if not -ndim <= given < ndim:
+        raise _root.AxisError(f"axis {given} is out of bounds for array of dimension {ndim}")
+    return given % ndim
+
+
+def _doubles(x, check_finite=False):
+    """`x` as SciPy's ``_as_float_array``: float64, or complex128 for a complex one."""
+    x = x if isinstance(x, Tensor) else asarray(x)
+    x = asarray(x, "complex128" if x.dtype.startswith("complex") else "float64")
+    if check_finite and not bool(_root.all(_root.isfinite(x))):
+        raise ValueError("Array must not contain infs or nans.")
+    return x
+
+
+class BSpline:
+    """A spline in the B-spline basis, as ``scipy.interpolate.BSpline``: ``sum(c[j] * B[j](x) for j in range(n))``, the
+    ``B[j]`` the B-splines of degree `k` over the knots `t`, ``n = len(t) - k - 1``, on the base interval
+    ``t[k] .. t[n]``.
+
+    Args:
+        t: The knots, finite and sorted, ``2 * k + 2`` or more.
+        c: The coefficients, `n` or more of them along `axis`; float64 or complex128 (other dtypes converted).
+        k: The degree.
+        extrapolate: True (the default) to extend the first and last polynomials past the base interval, False for NaN
+            there, ``'periodic'`` to repeat the base interval.
+        axis: The interpolation axis of `c`; the values' axes at a point go there in the result.
+
+    Raises:
+        ValueError: as SciPy's: a negative degree; knots not 1-D, too few, not sorted, not finite, or all alike within;
+            too few coefficients.
+
+    Examples:
+        >>> from numerical.interpolate import BSpline
+        >>> s = BSpline([0, 0, 0, 1, 2, 2, 2], [1.0, 2.0, 0.0, 4.0], 2)
+        >>> s([0.0, 0.5, 2.0]).tolist()
+        [1.0, 1.5, 4.0]
+        >>> s.derivative()(0.5).tolist()
+        0.0
+        >>> round(s.integrate(0, 2).item(), 12)
+        3.0
+    """
+
+    def __init__(self, t, c, k, extrapolate=True, axis=0):
+        self.k = _operator.index(k)
+        c = c if isinstance(c, Tensor) else asarray(c)
+        t = asarray(t if isinstance(t, Tensor) else asarray(t), "float64")
+        self.extrapolate = _extrapolation(extrapolate)
+        self.axis = _spline_axis(axis, c.ndim)
+        if self.axis != 0:
+            c = _root.moveaxis(c, self.axis, 0)
+        k = self.k
+        if k < 0:
+            raise ValueError("Spline order cannot be negative.")
+        if t.ndim != 1:
+            raise ValueError("Knot vector must be one-dimensional.")
+        n = t.size - k - 1
+        if n < k + 1:
+            raise ValueError(f"Need at least {2 * k + 2} knots for degree {k}")
+        if bool(_root.any(_root.diff(t) < 0)):
+            raise ValueError("Knots must be in a non-decreasing order.")
+        if bool(t[k] == t[n]):
+            raise ValueError("Need at least two internal knots.")
+        if not bool(_root.all(_root.isfinite(t))):
+            raise ValueError("Knots should not have nans or infs.")
+        if c.shape[0] < n:
+            raise ValueError("Knots, coefficients and degree are inconsistent.")
+        self.t = t
+        self.c = _doubles(c)
+
+    @classmethod
+    def construct_fast(cls, t, c, k, extrapolate=True, axis=0):
+        """The spline of `t`, `c` and `k` as they are, unchecked, as SciPy's: `t` float64, `c` float64 or complex128 with
+        its interpolation axis first."""
+        self = object.__new__(cls)
+        self.t, self.c, self.k = t, c, k
+        self.extrapolate, self.axis = extrapolate, axis
+        return self
+
+    @property
+    def tck(self):
+        """The knots, the coefficients and the degree."""
+        return self.t, self.c, self.k
+
+    @classmethod
+    def basis_element(cls, t, extrapolate=True):
+        """The B-spline whose knots are `t`, of degree ``len(t) - 2``, as SciPy's: `t` followed and preceded by the knots
+        a spline of that degree needs.
+
+        Raises:
+            ValueError: for fewer than 2 knots.
+        """
+        t = asarray(t if isinstance(t, Tensor) else asarray(t), "float64")
+        k = t.size - 2
+        if k < 0:
+            raise ValueError("BSpline.basis_element requires at least 2 knots")
+        inner = t.tolist()
+        knots = [inner[0] - 1.0] * k + inner + [inner[-1] + 1.0] * k
+        c = [0.0] * len(knots)
+        c[k] = 1.0
+        return cls.construct_fast(asarray(knots), asarray(c), k, _extrapolation(extrapolate))
+
+    @classmethod
+    def design_matrix(cls, x, t, k, extrapolate=False):
+        """The matrix whose row `i` holds the B-splines of the knots `t` at ``x[i]``, as SciPy's, a
+        :class:`numerical.sparse.csr_array`: times the coefficients, the spline at `x`.
+
+        Raises:
+            ValueError: for a negative degree, knots not sorted or fewer than ``2 * k + 2``, values not finite, or a point
+                out of the base interval where `extrapolate` is False.
+        """
+        from numerical.sparse import csr_array
+        x, t = _doubles(x, True), _doubles(t, True)
+        k = _operator.index(k)
+        if k < 0:
+            raise ValueError("Spline order cannot be negative.")
+        if t.ndim != 1 or bool(_root.any(_root.diff(t) < 0)):
+            raise ValueError(f"Expect t to be a 1-D sorted array_like, but got t={t}.")
+        if t.size < 2 * k + 2:
+            raise ValueError(f"Length t is not enough for k={k}.")
+        n = t.size - k - 1
+        extrapolate = _extrapolation(extrapolate)
+        first, last = t[k].item(), t[n].item()
+        if extrapolate == "periodic":
+            x = first + (x - first) % (last - first)
+        elif not extrapolate and x.size and (_root.min(x).item() < first or _root.max(x).item() > last):
+            raise ValueError(f"Out of bounds w/ x = {x}.")
+        data = _numerical._bspline_basis(t, k, x, True, _fuses())
+        offsets = _root.searchsorted(t[k + 1:n], x, side="right")
+        indices = (offsets[:, None] + _root.arange(k + 1)).reshape(-1)
+        return csr_array._canonical(_root.arange(x.size + 1) * (k + 1), indices, data.reshape(-1), (x.size, n))
+
+    def __call__(self, x, nu=0, extrapolate=None):
+        """The `nu`-th derivative at the points `x` (intervals closed on the left, the last also on the right), as SciPy's:
+        of the shape of `c` with its interpolation axis replaced by `x`'s. A NaN point, or one past the base interval
+        without extrapolation, is NaN.
+
+        Raises:
+            NotImplementedError: if `nu` is negative.
+        """
+        nu = _order(nu)
+        if nu < 0:
+            raise NotImplementedError(f"Cannot do derivative order nu= {nu}")
+        extrapolate = self.extrapolate if extrapolate is None else _extrapolation(extrapolate)
+        points = asarray(x if isinstance(x, Tensor) else asarray(x), "float64")
+        out = _numerical._bspline_call(self.t, self.c, self.k, points, nu, _EXTRAPOLATE[extrapolate], _fuses())
+        if self.axis != 0:
+            ndim = points.ndim
+            order = list(range(out.ndim))
+            out = _root.transpose(out, order[ndim:ndim + self.axis] + order[:ndim] + order[ndim + self.axis:])
+        return out
+
+    def derivative(self, nu=1):
+        """The spline of the `nu`-th derivative (the antiderivative for a negative `nu`), as SciPy's.
+
+        Raises:
+            ValueError: if `nu` is past the degree, or a repeated knot makes a derivative jump.
+        """
+        nu = _order(nu)
+        t = self.t
+        if nu >= 0:
+            c = _coefficients(_numerical._bspline_derivative, t, self.c, self.k, nu)
+            return self.construct_fast(t[nu:t.size - nu], c, self.k - nu, self.extrapolate, self.axis)
+        c = _coefficients(_numerical._bspline_derivative, t, self.c, self.k, nu)
+        t = _root.concatenate([_root.full(-nu, t[0].item()), t, _root.full(-nu, t[-1].item())])
+        return self.construct_fast(t, c, self.k - nu, False if self.extrapolate == "periodic" else self.extrapolate, self.axis)
+
+    def antiderivative(self, nu=1):
+        """The spline of the `nu`-th antiderivative (the derivative for a negative `nu`), as SciPy's: zero at the first
+        knot; a periodic spline's does not extrapolate."""
+        return self.derivative(-_order(nu))
+
+    def integrate(self, a, b, extrapolate=None):
+        """The definite integral from `a` to `b` (negative for ``b < a``), as SciPy's: of the shape of `c` past its
+        interpolation axis; the spline zero past the base interval without extrapolation; a periodic spline's taken over
+        whole periods and the rest."""
+        extrapolate = self.extrapolate if extrapolate is None else _extrapolation(extrapolate)
+        return _numerical._bspline_integrate(self.t, self.c, self.k, float(a), float(b), _EXTRAPOLATE[extrapolate], _fuses())
+
+    @classmethod
+    def from_power_basis(cls, pp, bc_type="not-a-knot"):
+        """The spline of a :class:`CubicSpline` made with the ends `bc_type` (``'not-a-knot'``, ``'natural'``,
+        ``'clamped'`` or ``'periodic'``), as SciPy's; values of any trailing axes.
+
+        Raises:
+            NotImplementedError: if `pp` is not a :class:`CubicSpline`.
+            TypeError: for another `bc_type`.
+        """
+        if not isinstance(pp, CubicSpline):
+            raise NotImplementedError(f"Only CubicSpline objects are accepted for now. Got {type(pp)} instead.")
+        kinds = {"not-a-knot": 0, "natural": 1, "clamped": 1, "periodic": 2}
+        if bc_type not in kinds:
+            raise TypeError(f"Unknown boundary condition: {bc_type}")
+        t = _numerical._spline_knots(pp.x, 3, kinds[bc_type])
+        return cls.construct_fast(t, _numerical._bspline_of(pp.c, pp.x, t), 3, pp.extrapolate, pp.axis)
+
+    def insert_knot(self, x, m=1):
+        """The same spline with the knot `x` `m` times more, as SciPy's (Boehm's algorithm).
+
+        Raises:
+            ValueError: if `x` is out of the base interval, `m` is not positive, or a periodic spline has too few knots.
+        """
+        x = float(x)
+        if not self.t[self.k].item() <= x <= self.t[-self.k - 1].item():
+            raise ValueError(f"Cannot insert a knot at {x}.")
+        if m <= 0:
+            raise ValueError(f"`m` must be positive, got {m = }.")
+        t, c = self.t, self.c
+        periodic = self.extrapolate == "periodic"
+        for _ in range(m):
+            t, c = (_coefficients(_numerical._bspline_insert, t, c, self.k, x, periodic, knots) for knots in (True, False))
+        return self.construct_fast(t, c, self.k, self.extrapolate, self.axis)
+
+
+def _end_derivatives(given, trailing):
+    """The derivatives given at an end, SciPy's pairs ``(order, value)`` or their name, as their orders and values."""
+    if isinstance(given, str):
+        if given not in ("clamped", "natural"):
+            raise ValueError(f"Unknown boundary condition : {given}")
+        given = [(1 if given == "clamped" else 2, _root.zeros(trailing))]
+    try:
+        pairs = [(_operator.index(order), _doubles(value)) for order, value in (given if given is not None else ())]
+    except TypeError as e:
+        raise ValueError("Derivatives, `bc_type`, should be specified as a pair of iterables of pairs of (order, value).") from e
+    if any(value.shape != trailing for _, value in pairs):
+        raise ValueError(f"A derivative's value must have the shape {trailing} of a value of `y`.")
+    return [order for order, _ in pairs], [value for _, value in pairs]
+
+
+def make_interp_spline(x, y, k=3, t=None, bc_type=None, axis=0, check_finite=True):
+    """The spline of degree `k` through the values `y` at the points `x`, as ``scipy.interpolate.make_interp_spline``.
+
+    Args:
+        x: The points, strictly increasing.
+        y: The values, of `x`'s length along `axis`, real or complex.
+        k: The degree.
+        t: The knots; by default those of the ends `bc_type` (not-a-knot's, or every point where derivatives are given).
+        bc_type: None or ``'not-a-knot'``, ``'clamped'`` (first derivative zero), ``'natural'`` (second derivative zero),
+            ``'periodic'`` (`y`'s ends equal), or a pair, for the first point and the last, each one of the middle two, None
+            or a list of ``(order, value)``: as many in all as the coefficients exceed the values.
+        axis: The axis of `y` along `x`.
+        check_finite: True to refuse a value that is not finite; one is refused without it too, by another message.
+
+    Returns:
+        BSpline: the spline, `axis` its own; periodic beyond the points where `bc_type` is.
+
+    Raises:
+        ValueError: as SciPy's: points not increasing, of another number than the values, or out of the knots; knots too
+            few or not sorted; derivatives of another number than needed, or past the degree.
+        numerical.LinAlgError: if the points leave a coefficient undetermined.
+
+    Examples:
+        >>> from numerical.interpolate import make_interp_spline
+        >>> s = make_interp_spline([0.0, 1.0, 2.0, 3.0], [0.0, 1.0, 4.0, 9.0], k=2)
+        >>> round(s(2.5).item(), 12)
+        6.25
+    """
+    if bc_type is None or (isinstance(bc_type, str) and bc_type in ("not-a-knot", "periodic")):
+        left, right = None, None
+    elif isinstance(bc_type, str):
+        left, right = bc_type, bc_type
+    else:
+        try:
+            left, right = bc_type
+        except TypeError as e:
+            raise ValueError(f"Unknown boundary condition: {bc_type}") from e
+    periodic = isinstance(bc_type, str) and bc_type == "periodic"
+    x, y = _doubles(x, check_finite), _doubles(y, check_finite)
+    axis = _spline_axis(axis, y.ndim)
+    y = _root.moveaxis(y, axis, 0)
+    if x.ndim != 1:
+        raise ValueError("Expect x to be a 1D strictly increasing sequence.")
+    if x.size != y.shape[0]:
+        raise ValueError(f"Shapes of x {x.shape} and y {y.shape} are incompatible")
+    if x.dtype != "float64":
+        raise ValueError("Expect x to be real.")
+    if x.size == 0:
+        raise ValueError("Expect one point or more.")
+    if periodic and not bool(_root.allclose(y[0], y[-1], atol=1e-15)):
+        raise ValueError("First and last points does not match while periodic case expected")
+    steps = _root.diff(x)
+    if bool(_root.any(steps == 0)):
+        raise ValueError("Expect x to not have duplicates")
+    if bool(_root.any(steps < 0)):
+        raise ValueError("Expect x to be a 1D strictly increasing sequence.")
+    k = _operator.index(k)
+    if k < 0:
+        raise ValueError("Expect non-negative k.")
+    if x.size < 2 and k > 0:
+        raise ValueError("Expect two points or more for a degree of 1 or more.")
+    ends = x[:1], x[-1:]
+    if k == 0:
+        if not (t is None and left is None and right is None):
+            raise ValueError("Too much info for k=0: t and bc_type can only be None.")
+        return BSpline.construct_fast(_root.concatenate([x, ends[1]]), y, k, axis=axis)
+    if k == 1 and t is None:
+        if not (left is None and right is None):
+            raise ValueError("Too much info for k=1: bc_type can only be None.")
+        return BSpline.construct_fast(_root.concatenate([ends[0], x, ends[1]]), y, k, axis=axis)
+    if periodic:
+        if t is not None:
+            raise NotImplementedError("For periodic case t is constructed automatically and can not be passed manually")
+        c = _solved(_numerical._spline_periodic, x, y, k)
+        return BSpline.construct_fast(_numerical._spline_knots(x, k, 2), c, k, extrapolate="periodic", axis=axis)
+    if t is None:
+        t = _numerical._spline_knots(x, k, 0 if left is None and right is None else 1)
+    t = _doubles(t, check_finite)
+    if t.ndim != 1 or bool(_root.any(_root.diff(t) < 0)):
+        raise ValueError("Expect t to be a 1-D sorted array_like.")
+    if t.size < x.size + k + 1:
+        raise ValueError(f"Got {t.size} knots, need at least {x.size + k + 1}.")
+    if x[0].item() < t[k].item() or x[-1].item() > t[-k - 1].item():
+        raise ValueError(f"Out of bounds w/ x = {x}.")
+    trailing = tuple(y.shape[1:])
+    left_orders, left_values = _end_derivatives(left, trailing)
+    right_orders, right_values = _end_derivatives(right, trailing)
+    for orders, at in ((left_orders, x[0]), (right_orders, x[-1])):
+        if not all(0 <= order <= k for order in orders):
+            raise ValueError(f"Bad boundary conditions at {at.item()}.")
+    n = t.size - k - 1
+    if n - x.size != len(left_orders) + len(right_orders):
+        raise ValueError("The number of derivatives at boundaries does not match: expected "
+                         f"{n - x.size}, got {len(left_orders)}+{len(right_orders)}")
+    if y.size == 0:
+        return BSpline.construct_fast(t, _root.zeros((n,) + trailing), k, axis=axis)
+    if any(value.dtype == "complex128" for value in left_values + right_values):
+        y = asarray(y, "complex128")
+    given = [asarray(orders, "float64") for orders in (left_orders, right_orders)]
+    values = [_root.stack([asarray(value, y.dtype) for value in end]) if end else _root.zeros((0,) + trailing, y.dtype)
+              for end in (left_values, right_values)]
+    c = _solved(_numerical._spline_interpolate, x, y, t, k, given[0], values[0], given[1], values[1])
+    return BSpline.construct_fast(t, c, k, axis=axis)
+
+
+def make_lsq_spline(x, y, t, k=3, w=None, axis=0, check_finite=True, *, method="qr"):
+    """The spline of degree `k` and knots `t` nearest the values `y` at the points `x`, the sum of the squares of
+    ``w * (s(x) - y)`` the least, as ``scipy.interpolate.make_lsq_spline``.
+
+    Args:
+        x: The points, sorted, as many as the coefficients or more; strictly increasing for ``method='norm-eq'``.
+        y: The values, of `x`'s length along `axis`, real or complex.
+        t: The knots.
+        k: The degree.
+        w: The weights, ones by default.
+        axis: The axis of `y` along `x`.
+        check_finite: True to refuse a value that is not finite; one is refused without it too, by another message.
+        method: ``'qr'`` (the default), by rotations, as FITPACK; ``'norm-eq'``, by the normal equations, quicker but of half
+            the digits.
+
+    Returns:
+        BSpline: the spline, `axis` its own.
+
+    Raises:
+        ValueError: as SciPy's: points or knots not sorted, too few points, points out of the knots, other lengths, or
+            another method.
+        numerical.LinAlgError: if the points leave a coefficient undetermined.
+    """
+    x, y, t = _doubles(x, check_finite), _doubles(y, check_finite), _doubles(t, check_finite)
+    w = _doubles(w, check_finite) if w is not None else _root.ones_like(x)
+    k = _operator.index(k)
+    axis = _spline_axis(axis, y.ndim)
+    y = _root.moveaxis(y, axis, 0)
+    if x.ndim != 1:
+        raise ValueError("Expect x to be a 1-D sequence.")
+    if k < 0:
+        raise ValueError("Expect non-negative k.")
+    if x.size < k + 1:
+        raise ValueError("Need more x points.")
+    if t.ndim != 1 or bool(_root.any(_root.diff(t) < 0)):
+        raise ValueError("Expect t to be a 1D strictly increasing sequence.")
+    if x.size != y.shape[0]:
+        raise ValueError(f"Shapes of x {x.shape} and y {y.shape} are incompatible")
+    n = t.size - k - 1
+    if n < k + 1:
+        raise ValueError(f"Need at least {2 * k + 2} knots for degree {k}")
+    if _root.min(x).item() < t[k].item() or _root.max(x).item() > t[n].item():
+        raise ValueError(f"Out of bounds w/ x = {x}.")
+    if w.shape != x.shape:
+        raise ValueError(f"Shapes of x {x.shape} and w {w.shape} are incompatible")
+    if method not in ("qr", "norm-eq"):
+        raise ValueError(f"Unknown {method =}.")
+    steps = _root.diff(x)
+    if method == "norm-eq" and bool(_root.any(steps <= 0)):
+        raise ValueError("Expect x to be a 1D strictly increasing sequence.")
+    if bool(_root.any(steps < 0)):
+        raise ValueError("Expect x to be a 1D non-decreasing sequence.")
+    if x.size < n:
+        raise ValueError(f"nc = {n} > m = {x.size}")
+    c = _solved(_numerical._spline_least_squares, x, y, t, k, w, method == "norm-eq")
+    return BSpline.construct_fast(t, c, k, axis=axis)
+
+
+def make_smoothing_spline(x, y, w=None, lam=None, *, axis=0):
+    """The cubic spline that smooths the real values `y` at the points `x`, as ``scipy.interpolate.make_smoothing_spline``:
+    the least of ``sum(w * (y - f(x))**2) + lam * integral(f''**2)``, straight past the points.
+
+    Args:
+        x: The points, 5 or more, strictly increasing.
+        y: The real values, of `x`'s length along `axis`.
+        w: The weights, positive, ones by default.
+        lam: The penalty on the curvature, 0 (the spline through the values) or more; by default, for each column, the
+            least of the generalised cross-validation between 0 and ``len(x)``, to 1e-5, as SciPy finds it: give one where
+            the points are so close that the best is far smaller.
+        axis: The axis of `y` along `x`.
+
+    Returns:
+        BSpline: the spline, `axis` its own.
+
+    Raises:
+        ValueError: as SciPy's: points not increasing, fewer than 5 or of another number than the values; a weight not
+            positive; `lam` negative; complex values; or no `lam` found.
+
+    Examples:
+        >>> from numerical.interpolate import make_smoothing_spline
+        >>> s = make_smoothing_spline([0.0, 1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 2.0, 3.0, 4.0], lam=1.0)
+        >>> round(s(2.5).item(), 12)
+        2.5
+    """
+    x, y = _doubles(x), _doubles(y)
+    if x.dtype != "float64" or y.dtype != "float64":
+        raise ValueError("`make_smoothing_spline` only works with real values.")
+    axis = _spline_axis(axis, y.ndim)
+    if x.ndim != 1 or x.shape[0] != y.shape[axis]:
+        raise ValueError(f"``x`` should be 1D and {x.shape = } == {y.shape = }")
+    if bool(_root.any(_root.diff(x) <= 0)):
+        raise ValueError("``x`` should be an ascending array")
+    w = _root.ones(x.size) if w is None else _doubles(w)
+    if w.dtype != "float64" or w.shape != x.shape or not bool(_root.all(w > 0)):
+        raise ValueError("Invalid vector of weights")
+    if x.size <= 4:
+        raise ValueError("``x`` and ``y`` length must be at least 5")
+    if lam is not None and not lam >= 0:
+        raise ValueError("Regularization parameter should be non-negative")
+    y = _root.moveaxis(y, axis, 0)
+    c = _solved(_numerical._spline_smoothing, x, y, w, float("nan") if lam is None else float(lam))
+    return BSpline.construct_fast(_numerical._spline_knots(x, 3, 1), c, 3, axis=axis)

@@ -8,7 +8,7 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
-SciPy's sparse arrays and solvers, quadrature, initial value problems, cubic interpolants and finite differences, under SciPy's names:
+SciPy's sparse arrays and solvers, quadrature, initial value problems, interpolants, splines and finite differences, under SciPy's names:
 the guide's page on [SciPy's modules](https://reche23.github.io/NumericAL/guide/scipy.html). They are loaded once one is asked: `import
 numerical` takes the time it did.
 
@@ -33,6 +33,12 @@ numerical` takes the time it did.
 - **A Tensor has `__array__`**, by which pandas and scikit-learn know an array: `pandas.Series(t)` and a column of a `DataFrame` hold float64,
   where they held objects, and `pandas.Index(t)`, `pandas.cut(t, 3)`, `accuracy_score(t, u)`, which refused a Tensor, take it. NumPy reads a
   Tensor as before, without a call.
+- **`numerical.interpolate.BSpline`, `make_interp_spline`, `make_lsq_spline` and `make_smoothing_spline`**, splines of any degree in the
+  B-spline basis, as `scipy.interpolate`'s, with `PPoly.from_spline`; in C++, `bspline.hpp`. Values, derivatives, inserted knots and design
+  matrices have SciPy's bits. Points that leave a coefficient undetermined raise `LinAlgError`, where SciPy 1.18 may answer with what
+  rounding left; complex values may be periodic, and integrated. One M1 Pro, against SciPy 1.17: a smoothing spline of 1000 points with
+  its penalty found 3.7 ms for 269, least squares of 100 000 points by 5004 coefficients 10 ms for 6.6 s, 100 000 points of a spline 1.2 ms for
+  4.3; the derivative of 100 000 coefficients is SciPy's quicker, 0.4 ms for 0.15.
 - **`numerical.sparse.lil_array` and `dok_array`**, whose elements are assigned: `a[i, j] = x`, and by slices, arrays and masks, from
   numbers, dense or sparse arrays, `+=` and its kin in place, with `rows`, `data`, `getrow`, `getrowview` and `resize`, the methods of a dictionary
   (`items`, `get`, `update`, `pop`…), `tolil` and `todok`. The other sparse arrays, and every `Tensor`, stay as they were made. One M1 Pro,

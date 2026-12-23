@@ -4,7 +4,7 @@ Python
 .. module:: numerical
 
 Everything is importable from ``numerical``; the FFT lives in ``numerical.fft``, ``numpy.linalg``'s names in
-``numerical.linalg`` too, ``scipy.interpolate``'s piecewise polynomials and cubic interpolants in
+``numerical.linalg`` too, ``scipy.interpolate``'s piecewise polynomials, cubic interpolants and B-splines in
 ``numerical.interpolate``, ``scipy.integrate``'s ``quad``, ``solve_ivp`` and rules over samples in ``numerical.integrate``,
 ``scipy.differentiate``'s functions in ``numerical.differentiate``, and ``scipy.sparse``'s arrays and solvers in ``numerical.sparse``.
 
@@ -603,17 +603,23 @@ numerical.fft
 numerical.interpolate
 ---------------------
 
-``scipy.interpolate``'s piecewise polynomials and the cubic interpolants built on them, to SciPy's bits.
+``scipy.interpolate``'s piecewise polynomials and the cubic interpolants built on them, to SciPy's bits, and its splines in the
+B-spline basis.
 
 .. module:: numerical.interpolate
 
 .. autoclass:: numerical.interpolate.PPoly
-   :members: __call__, derivative, antiderivative, integrate, construct_fast
+   :members: __call__, derivative, antiderivative, integrate, construct_fast, from_spline
 .. autoclass:: numerical.interpolate.CubicHermiteSpline
 .. autoclass:: numerical.interpolate.CubicSpline
 .. autoclass:: numerical.interpolate.PchipInterpolator
 .. autofunction:: numerical.interpolate.pchip_interpolate
 .. autoclass:: numerical.interpolate.Akima1DInterpolator
+.. autoclass:: numerical.interpolate.BSpline
+   :members: __call__, derivative, antiderivative, integrate, insert_knot, design_matrix, basis_element, from_power_basis, construct_fast, tck
+.. autofunction:: numerical.interpolate.make_interp_spline
+.. autofunction:: numerical.interpolate.make_lsq_spline
+.. autofunction:: numerical.interpolate.make_smoothing_spline
 
 numerical.integrate
 -------------------

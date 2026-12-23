@@ -12,7 +12,7 @@ the line; they fall into these families:
 
 | Check | Where | Why it is suppressed rather than rewritten |
 | --- | --- | --- |
-| `cppcoreguidelines-pro-type-reinterpret-cast` | `x86.hpp`, `simd.hpp`, `gemm.hpp`, `fft*.hpp`, `amx.hpp`, `factorizations.hpp` | the SIMD intrinsics take `double*`, `__m256d*` and the like, and `std::complex<T>` is read as `T[2]`, which the standard guarantees ([complex.numbers.general]); no cast-free spelling exists |
+| `cppcoreguidelines-pro-type-reinterpret-cast` | `x86.hpp`, `simd.hpp`, `gemm.hpp`, `fft*.hpp`, `amx.hpp`, `factorizations.hpp`, `bspline.hpp` | the SIMD intrinsics take `double*`, `__m256d*` and the like, and `std::complex<T>` is read as `T[2]`, which the standard guarantees ([complex.numbers.general]); no cast-free spelling exists |
 | `hicpp-no-assembler` | `amx.hpp` | Apple's matrix coprocessor has no intrinsics: its instructions are emitted as encoded words, behind a run-time self-test |
 | `cppcoreguidelines-macro-usage` | `simd.hpp`, `x86.hpp`, `gemm.hpp`, `buffer.hpp`, `fft.hpp` | attributes (`always_inline`, `target`, `noinline`), which no function or constant can stand for |
 | `cppcoreguidelines-pro-type-member-init`, `hicpp-member-init` | `gemm.hpp`, `fft_kernels.hpp` | scratch arrays in the innermost kernels, every element written before it is read; zeroing them is a measured cost |

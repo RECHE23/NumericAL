@@ -139,6 +139,18 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&cubic_spline>("_cubic_spline", "_cubic_spline(x, y, start, start_value, end, end_value) -> Tensor\nThe coefficients of scipy.interpolate.CubicSpline, each end 0 not-a-knot, 1 periodic, 2 first or 3 second derivative.");
     m.def<&pchip>("_pchip", "_pchip(x, y) -> Tensor\nThe coefficients of scipy.interpolate.PchipInterpolator.");
     m.def<&akima>("_akima", "_akima(x, y, modified) -> Tensor\nThe coefficients of scipy.interpolate.Akima1DInterpolator (makima where modified).");
+    m.def<&bspline_call>("_bspline_call", "_bspline_call(t, c, k, points, nu, extrapolate, fused) -> Tensor\nThe nu-th derivative of a spline at the points, as scipy.interpolate.BSpline.");
+    m.def<&bspline_derivative>("_bspline_derivative", "_bspline_derivative(t, c, k, nu) -> Tensor\nThe coefficients of a spline's nu-th derivative (its antiderivative for a negative nu).");
+    m.def<&bspline_integrate>("_bspline_integrate", "_bspline_integrate(t, c, k, a, b, extrapolate, fused) -> Tensor\nA spline's integral from a to b.");
+    m.def<&bspline_insert>("_bspline_insert", "_bspline_insert(t, c, k, x, periodic, knots) -> Tensor\nThe knots, or the coefficients, of a spline with the knot x once more.");
+    m.def<&bspline_piecewise>("_bspline_piecewise", "_bspline_piecewise(t, c, k, fused) -> Tensor\nThe coefficients of a spline as a piecewise polynomial over its knots.");
+    m.def<&bspline_of>("_bspline_of", "_bspline_of(c, x, t) -> Tensor\nThe coefficients over the knots t of a piecewise polynomial.");
+    m.def<&bspline_basis>("_bspline_basis", "_bspline_basis(t, k, points, extrapolate, fused) -> Tensor\nThe k + 1 B-splines not zero at each point.");
+    m.def<&spline_knots>("_spline_knots", "_spline_knots(x, k, kind) -> Tensor\nThe knots of the spline of degree k through x: not-a-knot, derivatives given, periodic.");
+    m.def<&spline_interpolate>("_spline_interpolate", "_spline_interpolate(x, y, t, k, left, left_values, right, right_values) -> Tensor\nThe coefficients of scipy.interpolate.make_interp_spline.");
+    m.def<&spline_periodic>("_spline_periodic", "_spline_periodic(x, y, k) -> Tensor\nThe coefficients of scipy.interpolate.make_interp_spline(..., bc_type='periodic').");
+    m.def<&spline_least_squares>("_spline_least_squares", "_spline_least_squares(x, y, t, k, w, normal) -> Tensor\nThe coefficients of scipy.interpolate.make_lsq_spline.");
+    m.def<&spline_smoothing>("_spline_smoothing", "_spline_smoothing(x, y, w, lam) -> Tensor\nThe coefficients of scipy.interpolate.make_smoothing_spline.");
     m.def<&structured>("_structured", "_structured(c, r, kind) -> Tensor\nToeplitz (0), Hankel (1) or circulant (2) matrix of vectors of one dtype, as scipy.linalg's.");
     m.raw("_block_diag", module_block_diag, METH_VARARGS, "_block_diag(blocks) -> Tensor\nThe block diagonal matrix of matrices of one dtype, as scipy.linalg.block_diag.");
     m.def<&qr_pivoted>("qr_pivoted", "qr_pivoted(a, complete) -> (Q, R, P)\nQR with column pivoting, A[:, P] = Q R, as scipy.linalg.qr(a, pivoting=True).");
