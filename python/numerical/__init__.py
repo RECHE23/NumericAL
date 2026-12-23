@@ -292,7 +292,7 @@ _DTYPES = ("float64", "complex128", "float32", "complex64", "bool", "int64")
 class DType(_numerical._dtype_base()):
     """A Tensor's dtype: the string of its name, with the attributes of NumPy's dtype of that name (`name`, `kind`, `itemsize`, and those
     that ask for NumPy, `type`, `char`, `num`, `byteorder`…), which SciPy, pandas and others read of any array's. It equals NumPy's and Python's type of
-    that name too.
+    that name too (`int` is int64 on every platform, as in ``dtype=int``).
 
     Examples:
         >>> import numerical
@@ -322,7 +322,7 @@ class DType(_numerical._dtype_base()):
         return self._LAYOUT[self][1]
 
     def _stands_for(self, other):
-        """Whether the type `other` is this dtype's, as ``numpy.dtype.__eq__``."""
+        """Whether the type `other` is this dtype's, as ``numpy.dtype.__eq__``, but that `int` is int64 on every platform."""
         if not isinstance(other, type):
             return NotImplemented
         if other.__module__ == "numpy":

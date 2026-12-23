@@ -60,7 +60,10 @@ class Dtypes(unittest.TestCase):
                         self.assertEqual(ours, want, attribute)
             self.assertEqual(np.issubdtype(dtype, np.floating), theirs.kind == "f")
             for other in (float, int, bool, complex, str, np.bool_, np.int32, np.int64, np.float32, np.float64, np.complex64, np.complex128, theirs, np.dtype("i4"), None, 3, "float64", "f8"):
-                want = other == name if isinstance(other, str) else theirs == other if other is not None else False
+                if other is int:  # int64 here on every platform, NumPy's the size of a pointer (int32 on a 32-bit one)
+                    want = name == numerical.zeros(2, dtype=int).dtype == "int64"
+                else:
+                    want = other == name if isinstance(other, str) else theirs == other if other is not None else False
                 self.assertEqual((dtype == other, dtype != other, other == dtype), (want, not want, want), other)
             self.assertEqual(dtype in (np.float64, np.int64), theirs in (np.float64, np.int64))
             self.assertEqual((dtype < "e", dtype >= "e"), (name < "e", name >= "e"))
