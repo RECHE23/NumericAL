@@ -2,9 +2,12 @@
 or a float or complex Tensor and a weak Python number, computed in C as the promoting path computes them; NumPy's
 answers, and the promoting path's for every operand the short path leaves to it."""
 
+import itertools
+import math
 import operator
 import sys
 import unittest
+import warnings
 
 import numerical
 
@@ -240,14 +243,16 @@ class FastOperators(unittest.TestCase):
 
 
 class OperatorsInC(unittest.TestCase):
-    """Tensor's + - * /, their reflections and its comparisons are methods in C (numerical._numerical._fast_operators)
+    """Tensor's operators, their reflections and its comparisons are methods in C (numerical._numerical._fast_operators)
     that keep the Python methods (numerical._arithmetic's and _comparison's) for all but their short path: for every
     operand, the Python method's answer, to the bit, or its exception."""
 
     METHODS = {"__add__": ("+", False), "__radd__": ("+", True), "__sub__": ("-", False), "__rsub__": ("-", True),
                "__mul__": ("*", False), "__rmul__": ("*", True), "__truediv__": ("/", False),
                "__rtruediv__": ("/", True), "__lt__": ("<", None), "__le__": ("<=", None), "__eq__": ("==", None),
-               "__ne__": ("!=", None), "__gt__": (">", None), "__ge__": (">=", None)}
+               "__ne__": ("!=", None), "__gt__": (">", None), "__ge__": (">=", None),
+               "__pow__": ("^", False), "__rpow__": ("^", True), "__floordiv__": ("|", False), "__rfloordiv__": ("|", True),
+               "__mod__": ("%", False), "__rmod__": ("%", True)}
 
     @staticmethod
     def python_method(op, reflected):
@@ -370,6 +375,111 @@ class FunctionsInC(unittest.TestCase):
         self.assertIs(numerical.true_divide, numerical.divide)
         with self.assertRaises(RuntimeError):
             numerical._numerical._fast_functions({name: print for name in list(self.ARITHMETIC) + list(self.RELATIONS)})
+
+
+class ElementsAsVectors(unittest.TestCase):
+    """What tensors of rank 0 answer in C without the loops: the bits, dtypes and refusals of the same tensors of rank 1."""
+
+    VALUES = {"float64": [0.0, -0.0, 1.0, -1.0, 0.5, 2.0, 3.0, 1e308, -1e-310, 0.1, 7.3, math.inf, -math.inf, math.nan],
+              "int64": [0, 1, -1, 2, 3, -7, 2 ** 31, 2 ** 62, 2 ** 63 - 1, -2 ** 63], "bool": [False, True],
+              "complex128": [0j, 1 + 0j, 1 - 2j, complex(-0.0, 0.0), complex(math.inf, 1.0), complex(math.nan, 0.5), 2 + 0j]}
+    VALUES["float32"] = VALUES["float64"]
+    VALUES["complex64"] = VALUES["complex128"]
+    OPERATORS = (operator.add, operator.sub, operator.mul, operator.truediv, operator.pow, operator.floordiv, operator.mod, operator.lt,
+                 operator.le, operator.eq, operator.ne, operator.gt, operator.ge)
+
+    @staticmethod
+    def answer(function, *operands):
+        try:
+            result = function(*operands)
+        except (ValueError, TypeError, ArithmeticError) as refused:
+            return type(refused), str(refused)
+        return result.dtype, result.tobytes()
+
+    def assertAsVectors(self, function, x, y, dtype, other):
+        """Both of rank 0 as both of rank 1; a Python number for `y`, and for `x`, too."""
+        a, b = numerical.asarray(x, dtype), numerical.asarray(y, other)
+        self.assertEqual(self.answer(function, a, b), self.answer(function, a.reshape(1), b.reshape(1)), (function, x, y, dtype, other))
+        if type(y) in (int, float):
+            self.assertEqual(self.answer(function, a, y), self.answer(function, a.reshape(1), y), (function, x, y, dtype))
+            left = numerical.asarray([y], dtype) if function is operator.pow and dtype != "bool" and (dtype != "int64" or type(y) is int) else y
+            # (an exponent alone, no longer in rank than the base, is taken by its own rule: 0.5 a square root)
+            self.assertEqual(self.answer(function, y, a), self.answer(function, left, a.reshape(1)), (function, y, x, dtype))
+
+    def test_the_operators(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for dtype, values in self.VALUES.items():
+                for function in self.OPERATORS:
+                    for x, y in itertools.product(values, values):
+                        self.assertAsVectors(function, x, y, dtype, dtype)
+            for dtype, other in itertools.permutations(self.VALUES, 2):
+                for function in self.OPERATORS:
+                    for x, y in itertools.product(self.VALUES[dtype][1:5], self.VALUES[other][1:5]):
+                        self.assertAsVectors(function, x, y, dtype, other)
+
+    def test_a_sign_and_a_magnitude(self):
+        for dtype, values in self.VALUES.items():
+            for value in values:
+                for function in (operator.neg, abs):
+                    t = numerical.asarray(value, dtype)
+                    self.assertEqual(self.answer(function, t), self.answer(function, t.reshape(1)), (function, value, dtype))
+                    self.assertIs(type(t), numerical.Tensor)
+
+    def test_an_element_as_a_number(self):
+        for dtype, values in self.VALUES.items():
+            for value in values:
+                t = numerical.asarray(value, dtype)
+                kept = t.tolist()
+                for of_one in (t, t.reshape(1), t.reshape(1, 1)):
+                    self.assertEqual((type(of_one.item()), repr(of_one.item())), (type(kept), repr(kept)))
+                    self.assertIs(bool(of_one), bool(kept))
+                for convert in (float, int):
+                    try:
+                        expected = repr(convert(kept))
+                    except (TypeError, ValueError, OverflowError) as refused:
+                        with self.assertRaises(type(refused)) as raised:
+                            convert(t)
+                        self.assertEqual(str(raised.exception), str(refused))
+                    else:
+                        self.assertEqual(repr(convert(t)), expected)
+        several = numerical.arange(6.0).reshape(2, 3)
+        self.assertEqual((several.item(4), several.item(1, 2), several.item((0, 1)), several.item(-1)), (4.0, 5.0, 1.0, 5.0))
+        for refused, message in ((lambda: several.item(), "can only convert an array of size 1"), (lambda: several.item(6), "out of bounds"),
+                                 (lambda: bool(several), "ambiguous"), (lambda: float(several[0]), "rank-0"), (lambda: int(several[0, :1]), "rank-0")):
+            with self.assertRaisesRegex((ValueError, IndexError, TypeError), message):
+                refused()
+
+    def test_an_element_read(self):
+        base = numerical.arange(24.0).reshape(2, 3, 4)
+        for t in (base, numerical.permute_dims(base, (2, 0, 1)), base[:, ::-1, 1:], base.astype("int64"), base.astype("complex64") * 1j, base > 7):
+            flat, extents = t.ravel().tolist(), t.shape
+            for place, index in enumerate(itertools.product(*map(range, extents))):
+                for key in (index, tuple(i - n for i, n in zip(index, extents))):
+                    self.assertEqual((t[key].shape, t[key].dtype, t[key].tolist()), ((), t.dtype, flat[place]))
+        line = base[1, 2]
+        self.assertEqual([line[k].tolist() for k in (0, -1, 1)], [20.0, 23.0, 21.0])
+        self.assertEqual([x.tolist() for x in line], line.tolist())
+        self.assertEqual([x.shape for x in base], [(3, 4)] * 2)
+        for key in (4, -5, 2 ** 70, (0, 0), (0,) * 5):
+            with self.assertRaises(IndexError):
+                line[key]
+        for key in ((0, 0, 4), (2, 0, 0), (0, -4, 0), (0, 0, 2 ** 70), (0, 0, 0, 0)):
+            with self.assertRaises(IndexError):
+                base[key]
+        self.assertEqual(line[True].shape, (1, 4))  # a bool is a mask
+        self.assertEqual(base[1, 2, None].shape, (1, 4))
+        self.assertEqual(numerical.asarray(3.0)[()].tolist(), 3.0)
+
+    def test_a_key_read_within_a_key(self):
+        t = numerical.arange(60.0).reshape(3, 4, 5)
+
+        class Bound:
+            def __index__(self):
+                return int(t[1:3, 2:4, ::2].tolist()[0][0][0]) - 29  # 1
+
+        self.assertEqual(t[Bound():, :2, 3].tolist(), t[1:, :2, 3].tolist())
+        self.assertEqual(t[0:2, Bound():3, Bound():].tolist(), t[0:2, 1:3, 1:].tolist())
 
 
 if __name__ == "__main__":
