@@ -884,6 +884,120 @@ def interpolants(rng):
     return name
 
 
+@family(4)
+def splines(rng):
+    k = int(rng.integers(0, 8))
+    n = k + int(rng.integers(1, 12))
+    t = np.sort(rng.random(n + k + 1) * 5) if rng.random() < 0.5 else np.sort(rng.integers(0, 6, n + k + 1)).astype(float)
+    if rng.random() < 0.5:
+        t[:k + 1], t[n:] = t[k], t[n]
+    trailing = tuple(int(e) for e in rng.integers(1, 4, rng.integers(0, 3)))
+    c = rng.standard_normal((n + int(rng.integers(0, 2)), *trailing))
+    if rng.random() < 0.3:
+        c = c + 1j * rng.standard_normal(c.shape)
+    axis = int(rng.integers(0, c.ndim))
+    past = [True, False, "periodic"][rng.integers(3)]
+    label = f"BSpline k={k} t={t.tolist()} c {c.shape} axis={axis} {past}"
+    given = np.moveaxis(c, 0, axis)
+    pair = both(lambda: np_i.BSpline(t, given, k, past, axis), lambda: sp_i.BSpline(t, given, k, past, axis), label)
+    if pair is None:
+        return "refused"
+    ours, theirs = pair
+    x = np.concatenate([rng.uniform(t[0] - 1, t[-1] + 1, 9), t, [np.nan]])
+    for nu in range(k + 1):
+        close(ours(x, nu), theirs(x, nu), 0, 0, f"{label} derivative {nu}")
+    first, last = t[k], t[n]
+    inside = np.sort(rng.uniform(first, last, 8))
+    values = arr(np_i.BSpline(t, given, k, True, axis)(inside))
+    scale = np.abs(c).max() + 1e-300
+    close(np_i.PPoly.from_spline(np_i.BSpline(t, given, k, True, axis))(inside), values, 1e-7, 1e-7 * scale, f"{label} as a PPoly")
+    at = float(rng.uniform(first, last))
+    if past != "periodic":
+        close(ours.insert_knot(at)(inside), values, 1e-9, 1e-9 * scale, f"{label} with the knot {at}")
+    lo, hi = sorted(float(v) for v in rng.uniform(first, last, 2))
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    edges = np.unique(np.clip(np.concatenate([[lo, hi], t]), lo, hi))
+    half = np.diff(edges) / 2
+    sampled = arr(np_i.BSpline(t, c, k)(((edges[1:] + edges[:-1]) / 2)[:, None] + half[:, None] * nodes))
+    close(ours.integrate(lo, hi), np.einsum("i,j,ij...->...", half, weights, sampled), 1e-9, 1e-9 * scale, f"{label} integral {lo} {hi}")
+    return f"BSpline {k}"
+
+
+@family(4)
+def fitted_splines(rng):
+    k = int(rng.integers(0, 7))
+    kind = str(rng.choice(["ends", "knots", "periodic", "least squares", "smoothing"]))
+    n = int(rng.integers(2 if kind == "periodic" else 5 if kind == "smoothing" else k + 1, 40))
+    x = np.cumsum(10.0 ** rng.uniform(-1, 0.5, n)) - 2
+    trailing = tuple(int(e) for e in rng.integers(1, 4, rng.integers(0, 3)))
+    y = rng.standard_normal((n, *trailing))
+    if rng.random() < 0.3 and kind != "smoothing":
+        y = y + 1j * rng.standard_normal(y.shape)
+    label = f"{kind} k={k} n={n} y {y.shape} {y.dtype}"
+    size = np.abs(y).max()
+
+    def determined(points, t, count):  # Schoenberg and Whitney's condition, drawn off the library
+        rows, j = sp_i.BSpline.design_matrix(points, t, k).toarray() != 0, 0
+        for row in rows:
+            j += bool(j < count and row[j])
+        return j == count
+
+    if kind == "periodic":
+        k = max(k, 2)
+        y[-1] = y[0]
+        s = np_i.make_interp_spline(x, y, k, bc_type="periodic")
+        big = np.abs(arr(s.c)).max()
+        close(s(x), y, 1e-9, 1e-11 * big, f"{label} through its points")
+        for nu in range(1, k):
+            ends = arr(s(x[[0, -1]], nu, extrapolate=True))
+            close(ends[0], ends[1], 1e-8, 1e-9 * big * (k / np.diff(x).min()) ** nu, f"{label} derivative {nu} at its ends")
+    elif kind == "ends":
+        bc = [None, "clamped", "natural", "not-a-knot"][rng.integers(4)]
+        pair = both(lambda: np_i.make_interp_spline(x, y, k, bc_type=bc), lambda: sp_i.make_interp_spline(x, y, k, bc_type=bc), f"{label} {bc}")
+        if pair is None:
+            return "refused"
+        close(pair[0].t, pair[1].t, 0, 0, f"{label} {bc} knots")
+        close(pair[0](x), y, 1e-9, 1e-11 * np.abs(arr(pair[0].c)).max(), f"{label} {bc} through its points")
+    elif kind == "knots":
+        t = np.concatenate([[x[0]] * (k + 1), np.sort(rng.uniform(x[0], x[-1], n - k - 1)), [x[-1]] * (k + 1)])
+        if t[k] == t[n]:
+            return "refused"
+        good = determined(x, t, n)
+        ours = outcome(lambda: np_i.make_interp_spline(x, y, k, t))
+        check(not k or (ours[1] is None) == good, f"{label} t={t.tolist()}: {ours} where the points determine it: {good}")
+        if k and good:
+            close(ours[0](x), y, 1e-9, 1e-11 * np.abs(arr(ours[0].c)).max(), f"{label} through its points")
+    elif kind == "least squares":
+        t = np.concatenate([[x[0]] * (k + 1), np.sort(rng.uniform(x[0], x[-1], int(rng.integers(0, max(1, n - k))))), [x[-1]] * (k + 1)])
+        count = t.size - k - 1
+        w = rng.uniform(0.5, 2, n) if rng.random() < 0.5 else np.ones(n)
+        ours = outcome(lambda: np_i.make_lsq_spline(x, y, t, k, w))
+        good = (t[k] < t[count] or k == 0) and count <= n and determined(x, t, count)
+        check((ours[1] is None) == good, f"{label} t={t.tolist()}: {ours} where the points determine it: {good}")
+        if good:
+            rows = sp_i.BSpline.design_matrix(x, t, k).toarray() * w[:, None]
+            left = (arr(ours[0](x)) - y).reshape(n, -1) * w[:, None]
+            close(rows.T @ left, np.zeros((count, left.shape[1])), 0, 1e-12 * n * (size + np.abs(arr(ours[0].c)).max()), f"{label} residual")
+    else:
+        w = rng.uniform(0.5, 2, n) if rng.random() < 0.5 else np.ones(n)
+        lam = float(10 ** rng.uniform(-3, 4))
+        ours = np_i.make_smoothing_spline(x, y, w, lam)
+
+        def cost(s):  # the penalty by Gauss's rule, exact for a cubic's squared second derivative
+            middle, half = (x[1:] + x[:-1]) / 2, np.diff(x) / 2
+            nodes, weights = np.polynomial.legendre.leggauss(3)
+            bend = arr(s(middle[:, None] + half[:, None] * nodes, 2)) ** 2
+            return np.einsum("i,i...->...", w, (y - arr(s(x))) ** 2) + lam * np.einsum("i,j,ij...->...", half, weights, bend)
+
+        least = cost(ours)
+        for _ in range(3):  # no natural cubic spline near it costs less
+            step = 1e-3 * rng.standard_normal(y.shape)
+            other = np_i.make_interp_spline(x, arr(ours(x)) + step, 3, bc_type="natural")
+            check((cost(other) >= least * (1 - 1e-7) - 1e-9).all(), f"{label} lam={lam}: {cost(other)} below {least}")
+        close(np_i.make_smoothing_spline(x, y, w)(x).shape, y.shape, 0, 0, f"{label} by cross-validation")
+    return kind
+
+
 FUNCTIONS = (("exp", lambda xp, x: xp.exp(x), np.exp), ("sin", lambda xp, x: xp.sin(3 * x), lambda x: 3 * np.cos(3 * x)), ("rational", lambda xp, x: 1 / (1 + x * x), lambda x: -2 * x / (1 + x * x) ** 2),
              ("cubic", lambda xp, x: x ** 3 - x, lambda x: 3 * x ** 2 - 1), ("log", lambda xp, x: xp.log(x * x + 1), lambda x: 2 * x / (x * x + 1)))
 

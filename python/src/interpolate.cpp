@@ -129,4 +129,172 @@ any_tensor akima(const any_tensor& x, const any_tensor& y, bool modified)
     return any_tensor {numerical::akima(points_of(x), std::get<real_tensor>(y), modified).coefficients()};
 }
 
+namespace {
+
+    // The spline of the knots t, the coefficients c ((n or more, ...), float64 or complex128) and the degree k, given to act.
+    template <typename F>
+    any_tensor on_spline(const any_tensor& t, const any_tensor& c, int k, int extrapolate, bool fused, const F& act)
+    {
+        if ((c.index() != 0 && c.index() != 1) || t.index() != 0 || k < 0 || extrapolate < 0 || extrapolate > 2) {
+            throw std::runtime_error("_bspline expects float64 or complex128 coefficients, float64 knots, a degree and extrapolate 0, 1 or 2");
+        }
+        const auto past {static_cast<numerical::extrapolation>(extrapolate)};
+        const auto degree {static_cast<std::size_t>(k)};
+        if (is_complex(c)) {
+            return any_tensor {act(numerical::b_spline<std::complex<double>> {points_of(t), std::get<cplx_tensor>(c), degree, past, fused})};
+        }
+        return any_tensor {act(numerical::b_spline<double> {points_of(t), std::get<real_tensor>(c), degree, past, fused})};
+    }
+
+    real_tensor knots_tensor(const std::vector<double>& t)
+    {
+        return real_tensor {{t.size()}, numerical::buffer<double>(t.begin(), t.end())};
+    }
+
+    // The values y, float64 or complex128, given to act.
+    template <typename F>
+    any_tensor on_values(const any_tensor& x, const any_tensor& y, const F& act)
+    {
+        if (x.index() != 0 || (y.index() != 0 && y.index() != 1)) {
+            throw std::runtime_error("a spline expects float64 points and values, float64 or complex128");
+        }
+        return is_complex(y) ? any_tensor {act(std::get<cplx_tensor>(y))} : any_tensor {act(std::get<real_tensor>(y))};
+    }
+
+    // The derivatives given at an end: their orders, float64, and their values (len(orders), ...), y's dtype.
+    template <typename T>
+    std::vector<numerical::end_derivative<T>> derivatives_of(const any_tensor& orders, const any_tensor& values)
+    {
+        const auto&                               given {std::get<real_tensor>(orders).data()};
+        const auto&                               at {std::get<numerical::tensor<T>>(values).data()};
+        const std::size_t                         columns {given.empty() ? 0 : at.size() / given.size()};
+        std::vector<numerical::end_derivative<T>> out;
+        for (std::size_t i {0}; i < given.size(); ++i) {
+            const auto first {at.begin() + static_cast<std::ptrdiff_t>(i * columns)};
+            out.push_back({static_cast<std::size_t>(given[i]), std::vector<T>(first, first + static_cast<std::ptrdiff_t>(columns))});
+        }
+        return out;
+    }
+} // namespace
+
+// _bspline_call(t, c, k, points, nu, extrapolate, fused) -> Tensor: the nu-th derivative at the float64 points, of shape
+// points.shape + c.shape[1:].
+any_tensor bspline_call(const any_tensor& t, const any_tensor& c, int k, const any_tensor& points, int nu, int extrapolate, bool fused)
+{
+    if (points.index() != 0 || nu < 0) {
+        throw std::runtime_error("_bspline_call expects float64 points and an order of 0 or more");
+    }
+    const auto&                  at {std::get<real_tensor>(points)};
+    const sb::scoped_gil_release unlocked {releases_gil(at.size() * count_of(c) / std::max<std::size_t>(1, shape_of(c)[0]))};
+    return on_spline(t, c, k, extrapolate, fused, [&](const auto& s) { return s(at, static_cast<std::size_t>(nu)); });
+}
+
+// _bspline_derivative(t, c, k, nu) -> Tensor: the coefficients of the nu-th derivative (the antiderivative for a negative
+// nu); its knots are t less nu at each end (or -nu more of them).
+any_tensor bspline_derivative(const any_tensor& t, const any_tensor& c, int k, int nu)
+{
+    return on_spline(t, c, k, 1, false, [&](const auto& s) {
+        return (nu >= 0 ? s.derivative(static_cast<std::size_t>(nu)) : s.antiderivative(static_cast<std::size_t>(-nu))).coefficients();
+    });
+}
+
+// _bspline_integrate(t, c, k, a, b, extrapolate, fused) -> Tensor: the integral from a to b, of shape c.shape[1:].
+any_tensor bspline_integrate(const any_tensor& t, const any_tensor& c, int k, double a, double b, int extrapolate, bool fused)
+{
+    return on_spline(t, c, k, extrapolate, fused, [&](const auto& s) { return s.integrate(a, b); });
+}
+
+// _bspline_insert(t, c, k, x, periodic, knots) -> Tensor: the knots (where knots) or the coefficients with x inserted.
+any_tensor bspline_insert(const any_tensor& t, const any_tensor& c, int k, double x, bool periodic, bool knots)
+{
+    if (knots) {
+        return on_spline(t, c, k, periodic ? 2 : 1, false, [&](const auto& s) { return knots_tensor(s.insert_knot(x).knots()); });
+    }
+    return on_spline(t, c, k, periodic ? 2 : 1, false, [&](const auto& s) { return s.insert_knot(x).coefficients(); });
+}
+
+// _bspline_piecewise(t, c, k, fused) -> Tensor: the coefficients (k + 1, len(t) - 1, ...) of the spline as a PPoly over t.
+any_tensor bspline_piecewise(const any_tensor& t, const any_tensor& c, int k, bool fused)
+{
+    return on_spline(t, c, k, 1, fused, [&](const auto& s) { return s.to_piecewise().coefficients(); });
+}
+
+// _bspline_of(c, x, t) -> Tensor: the coefficients over the knots t of the piecewise polynomial of c and x.
+any_tensor bspline_of(const any_tensor& c, const any_tensor& x, const any_tensor& t)
+{
+    return on_piecewise(c, x, 1, false, [&](const auto& p) { return numerical::b_spline_of(p, points_of(t)).coefficients(); });
+}
+
+// _bspline_basis(t, k, points, extrapolate, fused) -> Tensor: the k + 1 B-splines not zero at each float64 point (len, k + 1).
+any_tensor bspline_basis(const any_tensor& t, int k, const any_tensor& points, bool extrapolate, bool fused)
+{
+    if (t.index() != 0 || points.index() != 0 || k < 0) {
+        throw std::runtime_error("_bspline_basis expects float64 knots and points, and a degree");
+    }
+    return any_tensor {numerical::b_spline_basis(points_of(t), static_cast<std::size_t>(k), points_of(points), extrapolate, fused)};
+}
+
+// _spline_knots(x, k, kind) -> Tensor: the knots of the spline of degree k through x, kind 0 (not-a-knot), 1 (derivatives
+// given at the ends) or 2 (periodic).
+any_tensor spline_knots(const any_tensor& x, int k, int kind)
+{
+    if (x.index() != 0 || k < 0 || count_of(x) < 2) {
+        throw std::runtime_error("_spline_knots expects 2 or more float64 points and a degree");
+    }
+    const auto degree {static_cast<std::size_t>(k)};
+    return any_tensor {knots_tensor(kind == 0 ? numerical::not_a_knot_knots(points_of(x), degree)
+                                  : (kind == 1 ? numerical::clamped_knots(points_of(x), degree) : numerical::periodic_knots(points_of(x), degree)))};
+}
+
+// _spline_interpolate(x, y, t, k, left, left_values, right, right_values) -> Tensor: the coefficients of
+// scipy.interpolate.make_interp_spline, the derivatives' orders float64, their values (len(left), ...) in y's dtype.
+any_tensor spline_interpolate(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& left, const any_tensor& left_values,
+                              const any_tensor& right, const any_tensor& right_values)
+{
+    if (t.index() != 0 || k < 0 || left.index() != 0 || right.index() != 0 || left_values.index() != y.index() || right_values.index() != y.index()) {
+        throw std::runtime_error("_spline_interpolate expects float64 knots, a degree, and derivatives in y's dtype");
+    }
+    const sb::scoped_gil_release unlocked {releases_gil(count_of(y))};
+    return on_values(x, y, [&]<typename T>(const numerical::tensor<T>& values) {
+        return numerical::interpolating_spline(points_of(x), values, points_of(t), static_cast<std::size_t>(k), derivatives_of<T>(left, left_values),
+                                               derivatives_of<T>(right, right_values))
+            .coefficients();
+    });
+}
+
+// _spline_periodic(x, y, k) -> Tensor: the coefficients of make_interp_spline(x, y, k, bc_type='periodic').
+any_tensor spline_periodic(const any_tensor& x, const any_tensor& y, int k)
+{
+    const sb::scoped_gil_release unlocked {releases_gil(count_of(y))};
+    return on_values(x, y, [&](const auto& values) {
+        return numerical::periodic_interpolating_spline(points_of(x), values, static_cast<std::size_t>(k)).coefficients();
+    });
+}
+
+// _spline_least_squares(x, y, t, k, w, normal) -> Tensor: the coefficients of scipy.interpolate.make_lsq_spline, by the normal
+// equations where normal.
+any_tensor spline_least_squares(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& w, bool normal)
+{
+    if (t.index() != 0 || w.index() != 0 || k < 0) {
+        throw std::runtime_error("_spline_least_squares expects float64 knots and weights, and a degree");
+    }
+    const sb::scoped_gil_release unlocked {releases_gil(count_of(y))};
+    return on_values(x, y, [&](const auto& values) {
+        return numerical::least_squares_spline(points_of(x), values, points_of(t), static_cast<std::size_t>(k), points_of(w),
+                                               normal ? numerical::spline_solver::normal_equations : numerical::spline_solver::qr)
+            .coefficients();
+    });
+}
+
+// _spline_smoothing(x, y, w, lam) -> Tensor: the coefficients of scipy.interpolate.make_smoothing_spline, y float64, lam a NaN
+// for the least of the cross-validation.
+any_tensor spline_smoothing(const any_tensor& x, const any_tensor& y, const any_tensor& w, double lam)
+{
+    if (x.index() != 0 || y.index() != 0 || w.index() != 0) {
+        throw std::runtime_error("_spline_smoothing expects float64 points, values and weights");
+    }
+    const sb::scoped_gil_release unlocked {releases_gil(count_of(y))};
+    return any_tensor {numerical::smoothing_spline(points_of(x), std::get<real_tensor>(y), points_of(w), std::isnan(lam) ? std::nullopt : std::optional {lam}).coefficients()};
+}
+
 } // namespace numerical_binding

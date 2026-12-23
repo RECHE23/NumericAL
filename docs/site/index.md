@@ -4,7 +4,7 @@
 
 NumericAL is a header-only C++20 library with a Python binding that follows NumPy and SciPy: `solve`, `eigh`, `svd`,
 `expm`, `einsum`, `fft` and some two hundred more, on float32, float64 and their complex types, and SciPy's sparse
-arrays and solvers, quadrature, `solve_ivp` and cubic interpolants. It depends on nothing
+arrays and solvers, quadrature, `solve_ivp`, interpolants and splines. It depends on nothing
 but the C++ standard library; the Python package imports in about 10 ms and starts no thread until a computation
 pays for one.
 
