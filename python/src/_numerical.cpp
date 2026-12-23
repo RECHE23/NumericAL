@@ -377,7 +377,7 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_fast_binary(op, x, y) -> Tensor or NotImplemented\nx op y of two Tensors of one dtype, or of a float or complex Tensor and a weak "
           "Python number.");
     m.raw("_fast_operators", module_fast_operators, METH_VARARGS,
-          "_fast_operators(Tensor, fallbacks) -> None\nTensor's + - * /, their reflections and its comparisons as methods "
+          "_fast_operators(Tensor, fallbacks) -> None\nTensor's operators, its comparisons and what reads its one element as methods "
           "in C, the Python methods in fallbacks for all but two Tensors or a Tensor and a weak number.");
     m.raw("_fast_functions", module_fast_functions, METH_VARARGS,
           "_fast_functions(fallbacks) -> dict\nadd, subtract, multiply, divide and the six comparisons as functions in C, by "

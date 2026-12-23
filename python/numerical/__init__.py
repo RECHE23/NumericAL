@@ -759,7 +759,7 @@ def _iter(self):
     """The tensor's slices along its first axis (numbers for a vector), as iterating a NumPy array."""
     if not self.shape:
         raise TypeError("iteration over a rank-0 tensor")
-    return (self[i] for i in range(self.shape[0]))
+    return map(self._getitem, range(self.shape[0]))
 
 
 # The labels einsum takes: the 52 ASCII letters, as the extension's.
@@ -4003,12 +4003,6 @@ Tensor.__mul__ = _arithmetic("*")
 Tensor.__rmul__ = _arithmetic("*", reflected=True)
 Tensor.__truediv__ = _arithmetic("/")
 Tensor.__rtruediv__ = _arithmetic("/", reflected=True)
-# + - * /, their reflections and the comparisons as methods in C: two Tensors, or a Tensor and a Python float or int, go
-# to _fast_binary or _fast_compare without the Python method's frame (a third of t + t of 81 doubles); anything else to
-# the Python methods (above, and _comparison's).
-_numerical._fast_operators(Tensor, {name: Tensor.__dict__[name] for name in (
-    "__add__", "__radd__", "__sub__", "__rsub__", "__mul__", "__rmul__", "__truediv__", "__rtruediv__", "__lt__",
-    "__le__", "__eq__", "__ne__", "__gt__", "__ge__")})
 Tensor.__pow__ = _arithmetic("^")
 Tensor.__rpow__ = _arithmetic("^", reflected=True)
 Tensor.__floordiv__ = _arithmetic("|")
@@ -4019,6 +4013,15 @@ Tensor.__divmod__ = lambda self, other: (self // other, self % other)
 Tensor.__rdivmod__ = lambda self, other: (other // self, other % self)
 Tensor.__abs__ = lambda self: absolute(self)
 Tensor.__neg__ = lambda self: _numerical._negate(self)
+# The operators, their reflections, the comparisons and what reads a tensor's one element as methods in C: two Tensors, or a
+# Tensor and a Python float or int, go to _fast_binary or _fast_compare without the Python method's frame (a third of t + t of
+# 81 doubles); anything else to the Python methods (above, and _comparison's).
+_numerical._fast_operators(Tensor, {
+    "item": lambda self, *args: _item(self, *args),
+    **{name: Tensor.__dict__[name] for name in (
+        "__add__", "__radd__", "__sub__", "__rsub__", "__mul__", "__rmul__", "__truediv__", "__rtruediv__", "__lt__",
+        "__le__", "__eq__", "__ne__", "__gt__", "__ge__", "__pow__", "__rpow__", "__floordiv__", "__rfloordiv__", "__mod__",
+        "__rmod__", "__neg__", "__abs__", "__float__", "__int__", "__bool__")}})
 Tensor.__pos__ = lambda self: self
 # NumPy reads __array_struct__ before __array_interface__: a capsule of the elements where they lie, read-only, without
 # the dict the interface builds on every access (np.asarray(t), what a NumPy function does first with a Tensor)
@@ -5148,7 +5151,6 @@ Tensor.mT = property(matrix_transpose)
 Tensor.flatten = Tensor.ravel = lambda self: reshape(self, -1)
 Tensor.squeeze = lambda self, axis=None: squeeze(self, axis)
 Tensor.squeeze.__doc__ = squeeze.__doc__
-Tensor.item = _item
 Tensor.real = property(real)
 Tensor.imag = property(imag)
 Tensor.conj = Tensor.conjugate = lambda self: conj(self)
