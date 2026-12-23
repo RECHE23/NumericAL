@@ -422,7 +422,7 @@ def norm(x, ord=None, axis=None):
     a = _read(x)
     if a is None:
         raise TypeError("input is not sparse. use numpy.linalg.norm")
-    a = _inexact(a if a.format != "coo" else a.tocsr())
+    a = _inexact(a._multiplier())
     if axis is None and ord in (None, "fro", "f"):
         return _nl.linalg.norm(a.data)
     if axis is None:

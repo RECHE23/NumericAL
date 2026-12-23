@@ -42,7 +42,8 @@ except ImportError:  # pragma: no cover - a manual tool
     sys.exit(0)
 
 EPS = np.finfo(float).eps
-FORMATS = ("csr", "csc", "coo", "bsr", "dia")
+FORMATS = ("csr", "csc", "coo", "bsr", "dia", "lil", "dok")
+FILED = FORMATS[:5]  # those of a file
 FAMILIES = {}
 
 
@@ -149,6 +150,11 @@ def sound(a, what):
         for p, q in zip(starts, starts[1:]):
             check((np.diff(places[p:q]) > 0).all(), f"{what}: a line's indices {places[p:q]}")
         check(len(arr(a.data)) == len(places), f"{what}: {len(arr(a.data))} elements at {len(places)} places")
+    if a.format == "lil":
+        check(len(a.rows) == len(a.data) == a.shape[0], f"{what}: {len(a.rows)} lists")
+        for places, values in zip(a.rows, a.data):
+            check(len(places) == len(values) and all(p < q for p, q in zip(places, places[1:])), f"{what}: a row's columns {places}")
+            check(not places or (places[0] >= 0 and places[-1] < a.shape[1]), f"{what}: columns {places}")
 
 
 def equal(a, b, what):
@@ -285,6 +291,53 @@ def sparse_expressions(rng):
     return "chains"
 
 
+@family(4)
+def sparse_assigned(rng):
+    """Assignments to a lil_array or a dok_array, each beside the same on its dense twin."""
+    dtype = str(rng.choice(["float64", "float32", "int64", "complex128", "complex64", "bool"]))
+    form = str(rng.choice(["lil", "dok"]))
+    shape = tuple(int(n) for n in rng.choice([0, 1, 2, 3, 5, 9, 20], 1 if form == "dok" and rng.random() < 0.3 else 2))
+    d = dense_of(rng, shape, dtype)
+    a, steps = getattr(ns, form + "_array")(d), [f"{form}{shape} {dtype}"]
+    for _ in range(int(rng.integers(1, 9))):
+        if rng.random() < 0.1:
+            key = rng.random(shape) < rng.choice([0.1, 0.5])
+            cells = np.nonzero(key)
+        else:
+            key = tuple(np.asarray(k, dtype=bool if k and isinstance(k[0], bool) else np.int64) if isinstance(k, list) else k for k in (key_of(rng, n) for n in shape))
+            taken = [np.arange(n)[k] for k, n in zip(key, shape)]
+            if any(isinstance(k, slice) for k in key):
+                cells = np.ix_(*(np.atleast_1d(t) for t in taken))
+            elif len(key) == 2 and 1 not in (np.size(taken[0]), np.size(taken[1])) and np.size(taken[0]) != np.size(taken[1]):
+                refused = outcome(lambda: operator.setitem(a, key, 1))[1]
+                check(isinstance(refused, (IndexError, ValueError)), f"{' → '.join(steps)} [{key}]: {refused!r}")
+                equal(a, d, f"{' → '.join(steps)} [{key}] refused")
+                continue
+            else:
+                cells = tuple(np.broadcast_arrays(*taken))
+        extents = np.broadcast_shapes(*(c.shape for c in cells))
+        steps.append(f"[{key}]")
+        found, want = arr(a[key]), d[cells]
+        check(np.array_equal(found.ravel(), want.ravel()), f"{' → '.join(steps)}: reads {found.tolist()} for {want.tolist()}")
+        way = int(rng.integers(5))
+        if way == 0 or not extents:
+            value = given = dense_of(rng, (), dtype)[()]
+        else:
+            value = dense_of(rng, extents if way < 4 or len(extents) < 2 else (1, extents[1]) if rng.random() < 0.5 else (extents[0], 1), dtype)
+            given = value if way == 1 or value.ndim < 2 else sparse_of(rng, value)
+        steps[-1] += f" = {arr(given).tolist()}"
+        if way == 3 and value.ndim == 2 and form == "lil" and given is not value and value.shape == extents:
+            given = getattr(ss, given.format + "_array")(value)
+        # NumPy leaves open which of a position's values stays: the last, one by one.
+        for place, x in zip(zip(*(np.broadcast_to(c, extents).ravel().tolist() for c in cells)), np.broadcast_to(value, extents).ravel()):
+            d[place] = x
+        a[key] = given
+        equal(a, d, " → ".join(steps))
+        check(a.nnz == np.count_nonzero(d), f"{' → '.join(steps)}: {a.nnz} elements stored for {np.count_nonzero(d)}")
+        equal(a.tocsr(), d, " → ".join(steps))
+    return form
+
+
 @family(1)
 def sparse_files(rng):
     dtype = str(rng.choice(["float64", "float32", "int64", "complex128", "complex64", "bool"]))
@@ -294,9 +347,9 @@ def sparse_files(rng):
     for name, load in (("load_npz", ns.load_npz), ("SciPy's load_npz", ss.load_npz)):
         file.seek(0)
         back = load(file)
-        check(back.format == a.format, f"{name}: {back.format} for {a.format}")
+        check(back.format == (a.format if a.format in FILED else "coo"), f"{name}: {back.format} for {a.format}")
         check(np.array_equal(arr(back), d), f"{name}: other elements of {a.format} {d.shape} {dtype}")
-    if min(d.shape):
+    if min(d.shape) and a.format in FILED:
         theirs, file = getattr(ss, a.format + "_array")(d), io.BytesIO()
         ss.save_npz(file, theirs)
         file.seek(0)

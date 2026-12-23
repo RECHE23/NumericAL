@@ -90,6 +90,8 @@ def save_npz(file, matrix, compressed=True):
         matrix = _FORMATS.get(getattr(matrix, "format", None), coo_array)(matrix)
     if not isinstance(matrix, sparray):
         raise TypeError(f"save_npz writes a sparse array, not {type(matrix).__name__}")
+    if matrix.format in ("lil", "dok"):  # SciPy has no file of either
+        matrix = matrix.tocoo()
     if matrix.format in ("csr", "csc", "bsr"):
         parts = {"indices": matrix.indices, "indptr": matrix.indptr}
     elif matrix.format == "dia":
