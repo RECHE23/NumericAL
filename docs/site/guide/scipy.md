@@ -129,11 +129,14 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **Splines**: `make_lsq_spline` and `make_interp_spline` raise `LinAlgError` where the points leave a coefficient undetermined (Schoenberg
   and Whitney's condition), where SciPy 1.18 may answer with numbers rounding made. A periodic spline of complex values keeps their imaginary
   parts, which SciPy's loses, and `BSpline.integrate` takes complex coefficients.
+- **`solve_ivp` by `LSODA`** keeps to `min_step`, which SciPy 1.18 reads and leaves out; takes a step again, shorter, where the right-hand
+  side gives NaN, where SciPy's takes the step; and fails once 500 steps in a row do not move the time, where SciPy's goes on from a state
+  that may have grown past any use. Its message tells the cause of a failure, which SciPy's leaves to a warning.
 - **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's.
 - **`lil_array`, `dok_array`** hold Python's numbers, always of the array's dtype, and never share them with the array they are made from;
   `+=` and `*=` change a `dok_array` in place too, in the dtype it has. SciPy 1.18's `dok_array` raises `KeyError` where a position is
   given twice and assigned zero.
 - **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
-Not there: `LSODA`, `lobpcg`, `scipy.interpolate`'s older FITPACK functions (`splrep`, `UnivariateSpline`: `BSpline` and its makers replace
+Not there: `lobpcg`, `scipy.interpolate`'s older FITPACK functions (`splrep`, `UnivariateSpline`: `BSpline` and its makers replace
 them) and interpolants of several variables.

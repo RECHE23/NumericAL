@@ -3,6 +3,7 @@ from typing import Any
 
 from numerical._ivp import BDF as BDF
 from numerical._ivp import DOP853 as DOP853
+from numerical._ivp import LSODA as LSODA
 from numerical._ivp import RK23 as RK23
 from numerical._ivp import RK45 as RK45
 from numerical._ivp import DenseOutput as DenseOutput
@@ -13,7 +14,7 @@ from numerical._ivp import solve_ivp as solve_ivp
 from numerical._numerical import Tensor
 
 __all__ = ["quad", "dblquad", "tplquad", "nquad", "IntegrationWarning", "trapezoid", "cumulative_trapezoid", "simpson", "cumulative_simpson", "romb",
-           "solve_ivp", "OdeSolver", "DenseOutput", "OdeSolution", "RK23", "RK45", "DOP853", "Radau", "BDF"]
+           "solve_ivp", "OdeSolver", "DenseOutput", "OdeSolution", "RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA"]
 
 class IntegrationWarning(UserWarning): ...
 class error(Exception): ...

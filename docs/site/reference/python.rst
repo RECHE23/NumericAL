@@ -648,6 +648,7 @@ Initial value problems, as ``scipy.integrate``'s:
 .. autoclass:: numerical.integrate.DOP853
 .. autoclass:: numerical.integrate.Radau
 .. autoclass:: numerical.integrate.BDF
+.. autoclass:: numerical.integrate.LSODA
 .. autoclass:: numerical.integrate.OdeSolver
    :members: step, dense_output, fun, step_size
 .. autoclass:: numerical.integrate.DenseOutput

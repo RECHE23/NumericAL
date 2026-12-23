@@ -20,7 +20,7 @@ try:
 except ImportError:  # pragma: no cover
     si = None
 
-METHODS = ("RK23", "RK45", "DOP853", "Radau", "BDF")
+METHODS = ("RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA")
 IMPLICIT = ("Radau", "BDF")
 
 
@@ -152,7 +152,7 @@ class Failures(unittest.TestCase):
         for value in (math.nan, math.inf):
             for method in ("RK23", "RK45", "DOP853"):
                 self.assertEqual(ni.solve_ivp(lambda t, y: y * value, (0, 1), [1.0], method=method).status, -1)
-        for method in METHODS:
+        for method in METHODS[:-1]:
             self.assertEqual(ni.solve_ivp(lambda t, y: -y, (0, 1), [1.0], method=method, first_step=math.nan).status, -1)
         for method in IMPLICIT:
             with self.assertRaises(ValueError):
@@ -163,7 +163,7 @@ class Failures(unittest.TestCase):
     def test_the_refusals(self):
         decay = lambda t, y: -0.5 * y  # noqa: E731
         for options, message in (
-                ({"method": "LSODA"}, "`method` must be one of"), ({"method": dict}, "`method` must be one of"),
+                ({"method": "LSODE"}, "`method` must be one of"), ({"method": dict}, "`method` must be one of"),
                 ({"y0": [[1.0]]}, "`y0` must be 1-dimensional."), ({"y0": [math.inf]}, "All components of the initial state"),
                 ({"atol": [1.0, 2.0]}, "`atol` has wrong shape."), ({"atol": -1.0}, "`atol` must be positive."),
                 ({"max_step": 0}, "`max_step` must be positive."), ({"first_step": 0}, "`first_step` must be positive."),
@@ -185,7 +185,7 @@ class Failures(unittest.TestCase):
             ni.solve_ivp(lambda t, y: -y, (0, 1), [1.0], jac=None, foo=3)
         with self.assertWarnsRegex(UserWarning, "At least one element of `rtol` is too small."):
             ni.solve_ivp(lambda t, y: -y, (0, 0.01), [1.0, 1.0], rtol=[1e-20, 1e-3])
-        for method in (ni.RK45, ni.Radau, ni.BDF):  # of a class called by hand, this file's line
+        for method in (ni.RK45, ni.Radau, ni.BDF, ni.LSODA):  # of a class called by hand, this file's line
             for options in ({"foo": 3}, {"rtol": 1e-20}):
                 with warnings.catch_warnings(record=True) as by_hand:
                     warnings.simplefilter("always")
@@ -336,9 +336,9 @@ class Classes(unittest.TestCase):
             solution([[1.0]])
 
     def test_the_interpolant_at_a_step_s_end(self):
-        for method in METHODS:  # BDF's is the next step's, which passes through it
+        for method in METHODS:  # BDF's and LSODA's are the next step's, which passes through it
             res = ni.solve_ivp(oscillator, (0, 5), [1.0, 0.0], method=method, dense_output=True)
-            self.assertEqual(res.sol.side, "right" if method == "BDF" else "left")
+            self.assertEqual(res.sol.side, "right" if method in ("BDF", "LSODA") else "left")
             self.assertTrue(bool(numerical.allclose(res.sol(res.t), res.y, atol=1e-12)), method)
 
     def test_a_singular_system_is_solved_by_infinities(self):
@@ -362,6 +362,98 @@ class Classes(unittest.TestCase):
             self.assertAlmostEqual(float(numerical.sum(solver.B)), 1.0, places=14)
         for row, c in zip(ni.DOP853._A_EXTRA, ni.DOP853._C_EXTRA):
             self.assertAlmostEqual(float(numerical.sum(row)), c, places=14)
+
+
+class Lsoda(unittest.TestCase):
+
+    def test_a_right_hand_side_s_answers(self):
+        def solved(fun, **options):
+            res = ni.solve_ivp(fun, (0, 3), [1.0, 0.0], method="LSODA", rtol=1e-8, atol=1e-10, **options)
+            self.assertAlmostEqual(float(res.y[0, -1]), math.cos(3.0), places=6)
+            return res.nfev
+        counts = {solved(fun) for fun in (oscillator, lambda t, y: (y[1], -y[0]), lambda t, y: [float(y[1]), float(-y[0])],
+                                          lambda t, y: [float(y[1]), -y[0]], lambda t, y: numerical.stack([y[1], -y[0]]),
+                                          lambda t, y: numerical.asarray([[0.0, 1.0], [-1.0, 0.0]]) @ y)}
+        counts.add(solved(lambda t, y: numerical.stack([y[1], -y[0]]), vectorized=True))
+        self.assertEqual(len(counts), 1)
+        res = ni.solve_ivp(lambda t, y: 2, (0, 3), [1.0, 0.0], method="LSODA")  # an int for all the components
+        self.assertAlmostEqual(float(res.y[1, -1]), 6.0)
+        for answer in ([1.0, 2.0, 3.0], numerical.ones(3), [1.0, "x"], None):
+            with self.assertRaises((ValueError, TypeError)):
+                ni.solve_ivp(lambda t, y: answer, (0, 3), [1.0, 0.0], method="LSODA")
+
+    def test_the_states_given_are_kept(self):
+        kept = []
+        ni.solve_ivp(lambda t, y: (kept.append((y, y.tolist())), [-y[0]])[1], (0, 1), [1.0], method="LSODA")
+        self.assertTrue(all(y.tolist() == values for y, values in kept))
+        self.assertGreater(len({values[0] for _, values in kept}), 3)
+
+    def test_the_jacobian_s_forms(self):
+        fun, matrix = heat(numerical)
+        diagonals = [[0.0] + [50.0] * 9, [-100.0] * 10, [50.0] * 9 + [0.0]]
+        start = [math.sin(k / 3) for k in range(10)]
+        ends, counts = [], []
+        for options in ({}, {"jac": matrix}, {"jac": lambda t, y: matrix}, {"jac": lambda t, y, *args: numerical.asarray(matrix)},
+                        {"lband": 1, "uband": 1}, {"lband": 1, "uband": 1, "jac": diagonals}, {"lband": 1, "uband": 1, "jac": lambda t, y: diagonals},
+                        {"lband": 9, "uband": 9}):
+            res = ni.solve_ivp(fun, (0, 2), start, method="LSODA", rtol=1e-6, atol=1e-8, **options)
+            self.assertTrue(res.success)
+            self.assertEqual(res.njev, res.nlu)
+            self.assertGreater(res.njev, 0)
+            ends.append(res.y[:, -1])
+            counts.append(res.nfev)
+        for end in ends:
+            self.assertLess(float(numerical.max(numerical.abs(end - ends[0]))), 1e-6)
+        self.assertLess(counts[1], counts[4])
+        self.assertLess(counts[4], counts[0])
+        # a matrix that is not symmetric, by one side alone of its band
+        lower = [[-300.0 if i == j else 200.0 if i == j + 1 else 0.0 for j in range(10)] for i in range(10)]
+        pair = [ni.solve_ivp(lambda t, y: numerical.matmul(numerical.asarray(lower), y), (0, 1), start, method="LSODA", **options).y[:, -1]
+                for options in ({"jac": lower}, {"lband": 1}, {"lband": 1, "jac": [[-300.0] * 10, [200.0] * 9 + [0.0]]})]
+        for end in pair:
+            self.assertLess(float(numerical.max(numerical.abs(end - pair[0]))), 1e-6)
+
+    def test_the_refusals(self):
+        for options, message in (({"lband": 0, "uband": 0, "jac": [[1.0], [2.0]]}, r"`jac` is expected to have shape \(1, 1\)"), ({"min_step": -1}, "`min_step` must be nonnegative."),
+                                 ({"lband": 1}, "`lband` and `uband` must be at least 0 and less than 1."), ({"uband": -1}, "`lband` and `uband`"),
+                                 ({"jac": lambda t, y: [[1.0, 2.0]]}, r"`jac` is expected to have shape \(1, 1\)"),
+                                 ({"first_step": math.nan}, "`first_step` must be positive."), ({"first_step": 5}, "`first_step` exceeds bounds."),
+                                 ({"max_step": 0}, "`max_step` must be positive.")):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                ni.solve_ivp(lambda t, y: -1e4 * y, (0, 4), [1.0], method="LSODA", **options)  # a Jacobian's where it turns stiff
+
+    def test_an_exception_goes_through(self):
+        def fun(t, y):
+            if t > 0.5:
+                raise KeyError("past")
+            return -y
+        with self.assertRaises(KeyError):
+            ni.solve_ivp(fun, (0, 1), [1.0], method="LSODA")
+
+    def test_a_step_from_within_a_step(self):
+        def fun(t, y):
+            if solver is not None:
+                solver.step()
+            return -y
+        solver = None
+        solver = ni.LSODA(fun, 0.0, [1.0], 1.0)
+        with self.assertRaisesRegex(RuntimeError, "a step of this solver is being taken"):
+            solver.step()
+
+    def test_the_least_step(self):
+        fun = lambda t, y: [y[1], 1000 * (1 - y[0] ** 2) * y[1] - y[0]]  # noqa: E731
+        res = ni.solve_ivp(fun, (0, 900), [2.0, 0.0], method="LSODA", min_step=0.1)
+        self.assertEqual((res.status, res.message.split()[0]), (-1, "Repeated"))
+        steps = numerical.diff(ni.solve_ivp(oscillator, (0, 9), [1.0, 0.0], method="LSODA", min_step=0.05, first_step=0.05, rtol=0.1, atol=0.1).t)
+        self.assertGreater(float(numerical.min(steps[:-1])), 0.0499)
+
+    def test_failures_name_their_cause(self):
+        for fun, y0, options, message in (
+                (lambda t, y: -y, [0.0], {"atol": 0.0}, "Error weight became zero during problem."),
+                (lambda t, y: y * math.nan, [1.0], {}, "Repeated convergence failures (perhaps bad Jacobian or tolerances)."),
+                (lambda t, y: [1e40 if t > 0 else 0.0], [1.0], {}, "Repeated error test failures (internal error).")):
+            res = ni.solve_ivp(fun, (0, 1), y0, method="LSODA", **options)
+            self.assertEqual((res.status, res.message), (-1, message))
 
 
 @unittest.skipIf(si is None, "SciPy is not installed")
@@ -401,17 +493,17 @@ class BesideScipy(unittest.TestCase):
             for number, (fun, span, y0) in enumerate(((lotka, (0, 8), [10.0, 5.0]), (van_der_pol, (0, 9), [2.0, 0.0]),
                                                       (van_der_pol, (2, 0), [2.0, 0.0]), (robertson, (0, 100), [1.0, 0.0, 0.0]),
                                                       (relaxation, (0, 60), [2.0, 0.0]))):
-                if number >= 3 and method not in IMPLICIT:
+                if number >= 3 and method not in (*IMPLICIT, "LSODA"):
                     continue
                 for options in ({}, {"rtol": 1e-5, "atol": 1e-7, "dense_output": True}, {"max_step": 0.5 if number < 3 else 10},
                                 {"first_step": 0.5}):
                     with self.subTest(method=method, problem=number, options=options):
-                        if number < 4:
+                        if number < (3 if method == "LSODA" else 4):
                             self.assertAlike(lambda M, m: M.solve_ivp(fun, span, y0, method=method, **options))
                             continue
                         got, want = (M.solve_ivp(fun, span, y0, method=method, **options) for M in (ni, si))  # rounding moves its steps
                         for name in ("nfev", "njev", "nlu"):
-                            self.assertAlmostEqual(got[name], want[name], delta=2 + 0.02 * want[name], msg=name)
+                            self.assertAlmostEqual(got[name], want[name], delta=2 + (0.1 if method == "LSODA" else 0.02) * want[name], msg=name)
 
     def test_events_times_and_arguments(self):
         start, asked = [1.0, 0.5], np.linspace(0, 9, 20)
@@ -435,6 +527,19 @@ class BesideScipy(unittest.TestCase):
                             {"jac_sparsity": matrix != 0}, {"jac_sparsity": scipy.sparse.csc_matrix(matrix), "vectorized": True}):
                 with self.subTest(method=method, options=list(options)):
                     self.assertAlike(lambda M, m: M.solve_ivp(heat(m)[0], (0, 0.3), start, method=method, **options), tolerance=1e-3)
+
+    def test_lsoda_s_bands(self):
+        start = np.sin(np.linspace(0, 3, 10))
+        diagonals = np.asarray([[0.0] + [50.0] * 9, [-100.0] * 10, [50.0] * 9 + [0.0]])
+        for options in ({}, {"lband": 1, "uband": 1}, {"lband": 1, "uband": 1, "jac": lambda t, y: diagonals}, {"lband": 2, "uband": 3},
+                        {"jac": lambda t, y: np.asarray(heat(np)[1])}):
+            with self.subTest(options=list(options)):
+                got, want = (M.solve_ivp(heat(m)[0], (0, 3), start, method="LSODA", dense_output=True, **options) for M, m in ((ni, numerical), (si, np)))
+                self.assertGreater(got.njev, 0)
+                for name in ("nfev", "njev", "nlu"):
+                    self.assertAlmostEqual(got[name], want[name], delta=3 + 0.15 * want[name], msg=name)
+                t = np.linspace(0, 3, 23)
+                np.testing.assert_allclose(np.asarray(got.sol(t)), want.sol(t), atol=2e-3)
 
     def test_the_differences_steps(self):
         """Coordinates of scales far apart, one whose change is lost in rounding: the same Jacobian and factors."""
@@ -472,7 +577,7 @@ class BesideScipy(unittest.TestCase):
             np.testing.assert_allclose(*called, rtol=1e-6, atol=1e-14)
 
     def test_the_signatures(self):
-        for name in ("solve_ivp", "RK23", "RK45", "DOP853", "Radau", "BDF", "OdeSolution", "DenseOutput", "OdeSolver"):
+        for name in ("solve_ivp", "RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA", "OdeSolution", "DenseOutput", "OdeSolver"):
             self.assertEqual(str(inspect.signature(getattr(ni, name))), str(inspect.signature(getattr(si, name))), name)
 
 
