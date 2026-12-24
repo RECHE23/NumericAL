@@ -106,8 +106,19 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
   one order, a complex matrix's too. The signs, or phases, of the vectors are not SciPy's.
 - **`expm_multiply` over an interval** is accurate for any `start` and `stop`, where SciPy 1.18's answers are wrong for a `start` far from
   zero or after `stop`.
-- **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's.
+- **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's; a limit that is NaN makes the integral NaN, where
+  SciPy 1.18 answers 0 for the second one.
+- **`solve_ivp`** refuses a `t_span` that holds NaN, which SciPy 1.18's explicit solvers never leave.
 - **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
-Not there: `lil_array` and `dok_array`, which are changed element by element, `LSODA`, `lobpcg`, `scipy.interpolate`'s B-splines and
-interpolants of several variables.
+## What is not there
+
+- **`scipy.sparse`**: `lil_array` and `dok_array`, which are changed element by element; the older matrices (`csr_matrix` and its kin, whose `*`
+  is a matrix product) and the functions that make them (`diags`, `eye`, `rand`): use the arrays and `diags_array`, `eye_array`,
+  `random_array`.
+- **`scipy.sparse.linalg`**: `lobpcg`, `funm_multiply_krylov`, `LaplacianNd`.
+- **`scipy.integrate`**: `solve_ivp`'s `LSODA`; the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,
+  `newton_cotes`, `lebedev_rule` and `qmc_quad`.
+- **`scipy.interpolate`**: B-splines (`BSpline`, `make_interp_spline`, `splrep`, `UnivariateSpline`), `interp1d`, `BPoly`, the barycentric,
+  Krogh, Padé, `AAA` and Floater–Hormann interpolants, and everything of several variables; of `PPoly` and the cubic interpolants, `roots`,
+  `solve` and `extend`.

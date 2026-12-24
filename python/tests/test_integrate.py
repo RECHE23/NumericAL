@@ -301,6 +301,26 @@ class QuadAgainstSciPy(unittest.TestCase):
 class QuadExactValues(unittest.TestCase):
     """quad's answers where they are exact, SciPy or not."""
 
+    def test_a_limit_that_is_nan(self):
+        nan, inf = math.nan, math.inf
+        for a, b in ((0.0, nan), (nan, 0.0), (nan, nan), (-inf, nan), (nan, inf), (inf, nan), (0, numerical.asarray(nan))):
+            for options in ({}, {"weight": "cos", "wvar": 3.0}, {"weight": "cauchy", "wvar": 0.5}, {"points": [0.5]}):
+                with self.subTest(a=a, b=b, options=options), warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    try:
+                        value = ni.quad(math.cos, a, b, **options)[0]
+                    except ValueError:  # break points that lie within no limits
+                        self.assertIn("points", options)
+                    else:
+                        self.assertTrue(math.isnan(value))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            value = ni.quad(lambda x: complex(x, 1.0), 0.0, nan, complex_func=True)[0]
+            self.assertTrue(math.isnan(value.real) and math.isnan(value.imag))
+            self.assertTrue(math.isnan(ni.quad(math.cos, 0.0, nan, full_output=1)[0]))
+            self.assertTrue(math.isnan(ni.dblquad(lambda y, x: 1.0, 0.0, nan, 0.0, 1.0)[0]))
+            self.assertTrue(math.isnan(ni.dblquad(lambda y, x: 1.0, 0.0, 1.0, 0.0, nan)[0]))
+
     def test_without_scipy_the_platform_decides_the_fused_rule(self):
         import platform
         import sys

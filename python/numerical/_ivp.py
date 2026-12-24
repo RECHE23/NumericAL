@@ -59,6 +59,8 @@ class OdeSolver:
     TOO_SMALL_STEP = "Required step size is less than spacing between numbers."
 
     def __init__(self, fun, t0, y0, t_bound, vectorized, support_complex=False):
+        if t0 != t0 or t_bound != t_bound:  # no step would reach it
+            raise ValueError("The first and the last time must not be NaN.")
         y0 = _nl.asarray(y0)
         if _is_complex(y0) and not support_complex:
             raise ValueError("`y0` is complex, but the chosen solver does not support integration in a complex domain.")

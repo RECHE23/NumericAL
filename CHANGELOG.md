@@ -95,7 +95,7 @@ numerical` takes the time it did.
   or by finite differences, with `jac_sparsity` (scipy.sparse's matrices are taken, written out). The classes too, with
   `OdeSolver`, `DenseOutput` and `OdeSolution`. The states agree with SciPy's to the rounding a problem amplifies, the
   counts of evaluations being the same on all but the stiffest. A right-hand side that gives NaN from the start fails (status
-  -1), where SciPy 1.18 never returns.
+  -1), where SciPy 1.18 never returns. A `t_span` that holds NaN is refused, for the same reason.
 - **`numerical.differentiate`: `scipy.differentiate`'s `derivative`, `jacobian` and `hessian`**, finite differences of any
   even order, central or on one side, their step reduced until two estimates agree, with SciPy's names, arguments,
   statuses, refusals and messages (`status`, `nit` and `nfev` in `int64`). The formula's weights are the exact ones of
@@ -111,8 +111,8 @@ numerical` takes the time it did.
   one fused multiply-add where SciPy's build contracts it (its arm64 builds). Finite and infinite bounds, break
   points, `complex_func`, and every weight: `'cos'`/`'sin'` (with `wopts`' moments, over a half-line by cycles),
   `'alg'`, `'alg-loga'`, `'alg-logb'`, `'alg-log'` and `'cauchy'`; SciPy's warnings (`IntegrationWarning`), messages
-  and refusals. Two answers differ from SciPy 1.18's: a reversed interval with `complex_func=True` is negated (1.18
-  returns the forward integral), and the zero frequency over a half-line starts at `a` (as SciPy since its #26809).
+  and refusals. Three answers differ from SciPy 1.18's: a reversed interval with `complex_func=True` is negated (1.18
+  returns the forward integral), a limit that is NaN makes the integral NaN (1.18 answers 0 for the second), and the zero frequency over a half-line starts at `a` (as SciPy since its #26809).
   The weights' moments call the platform's cos, sin, log and pow, as SciPy's do.
   A Fourier integral whose integrand gives NaN stops at its `limlst` cycles (SciPy 1.18 crashes past 50), and moments
   in `wopts` that do not fit their table are refused.

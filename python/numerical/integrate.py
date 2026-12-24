@@ -529,7 +529,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
     first (``qagpe``). Returns ``(y, abserr)``, with SciPy's ``infodict`` (its arrays Tensors) and message where
     `full_output`; a diagnosis as SciPy's :class:`IntegrationWarning`, invalid input as its ValueError. A complex
     `func` with ``complex_func=True``: its real and imaginary parts integrated apart, `a` > `b` negating both (where
-    SciPy 1.18 forgets the sign). With `weight`: ``'cos'`` or ``'sin'`` of ``wvar · x`` (``qawoe`` over a finite
+    SciPy 1.18 forgets the sign). A limit that is NaN makes the integral NaN (SciPy 1.18 answers 0 for a NaN `b`). With `weight`: ``'cos'`` or ``'sin'`` of ``wvar · x`` (``qawoe`` over a finite
     interval, its moments reused from `wopts`; ``qawfe`` over a half-line, `limlst` cycles), ``'alg'``,
     ``'alg-loga'``, ``'alg-logb'``, ``'alg-log'`` (``(x − a)^α (b − x)^β`` and their logarithms, ``wvar = (α, β)``:
     ``qawse``) or ``'cauchy'`` (the principal value of ``f(x) / (x − wvar)``: ``qawce``); the zero frequency over a
@@ -550,6 +550,8 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
         if complex_func:
             return (0. + 0.j, 0. + 0.j, {"real": infodict, "imag": infodict})
         return (0., 0., infodict)
+    if a != a or b != b:  # min and max may lose a NaN
+        a = b = _math.nan
     flip, a, b = b < a, min(a, b), max(a, b)
     if complex_func:
         def imfunc(x, *args):

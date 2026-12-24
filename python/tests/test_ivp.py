@@ -177,6 +177,10 @@ class Failures(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(ValueError) as refused:
                 ni.solve_ivp(decay, **{"t_span": (0, 1), "y0": [1.0], **options})
             self.assertIn(message, str(refused.exception))
+        for method in METHODS:  # no step would reach it
+            for span in ((0.0, math.nan), (math.nan, 1.0), (math.nan, math.nan)):
+                with self.assertRaisesRegex(ValueError, "The first and the last time must not be NaN."):
+                    ni.solve_ivp(decay, span, [1.0], method=method)
         with self.assertRaisesRegex(TypeError, r"Supplied 'args' cannot be unpacked.*\(e.g. `args=\(2.0,\)`\)"):
             ni.solve_ivp(decay, (0, 1), [1.0], args=2.0)
 

@@ -18,9 +18,10 @@ vulnerability reporting). Do **not** open a public issue for a security report.
 
 ## Threat model
 
-NumericAL is a dense linear-algebra library: a header-only C++20 core, an abi3 Python binding
+NumericAL is a numerical library (tensors, dense and sparse linear algebra, FFT, and SciPy's quadrature, initial
+value problems and interpolants): a header-only C++20 core, an abi3 Python binding
 (`numeric-al`) and a BLAS/LAPACK ABI library (`numerical_blas`, in the Linux wheels and built by CMake on request). Its input is
-numbers and shapes, and the boundary is the same through all three.
+numbers and shapes, a sparse array's indices, the files `load_npz` reads and the functions a caller hands over.
 
 **Values.** Any value is accepted, adversarial ones included (extreme scales, denormals, exact integers,
 repeated or clustered spectra): the differential fuzzer (`make fuzz-linalg`) runs every decomposition on
@@ -36,6 +37,18 @@ input-dependent blow-up past that: an iteration that does not converge (an eigen
 bounded and raises. Bound the order of what you accept from untrusted callers by the time and memory you
 can give it; a shape that makes the library exceed those bounds, or any memory-safety issue from a shape,
 is in scope.
+
+**Sparse arrays.** The index arrays of a compressed or coordinate format are checked as they are read (pointers that rise
+from 0 to the count, every index inside the shape): inconsistent ones raise, and are never followed. A sparse array may
+state a shape far larger than its elements: `toarray()` asks for the whole of it, so bound the shape too.
+
+**Files.** `numerical.sparse.load_npz` reads arrays of numbers alone, never pickled objects, and checks them as above; a
+file that is damaged or made to harm must raise. An `.npz` is a ZIP archive and may expand far past its size on disk:
+bound the memory of a process that reads one from a stranger.
+
+**Functions.** `quad`, `solve_ivp`, `derivative`, the events and a `LinearOperator` call the functions they are given, which run
+with the caller's rights: never take one from a stranger. What they return is an input like any other. A solver whose
+limits ask for an unbounded number of steps (an infinite interval, a tiny `max_step`) takes them: bound its time.
 
 **The BLAS ABI.** `numerical_blas` checks its arguments as reference BLAS/LAPACK do (`xerbla`, `info < 0`)
 and reads and writes only the leading dimensions it is given. A caller that passes a leading dimension or a
