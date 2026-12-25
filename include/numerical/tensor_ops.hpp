@@ -1788,7 +1788,7 @@ namespace numerical {
         }
       }
 #  endif
-#  if defined(__GNUC__)
+#  if defined(NUMERICAL_NATIVE_VECTORS)
       using lane = typename native_vector<T>::type;
       constexpr std::size_t width {native_vector_bytes / sizeof(T)};
       constexpr std::size_t lanes {4}; // independent vectors, so no comparison waits on the one before it

@@ -158,6 +158,8 @@ numerical` takes the time it did.
 
 ### Changed
 
+- **Dot products, norms and matrix-vector products add in one order under every compiler**: on Windows, whose compiler has no vector type, they
+  ran one after the other, and a build for AVX kept vectors twice as wide. Their last bits change there, to those of the other wheels' portable kernel.
 - **An element read and the arithmetic of rank-0 Tensors take a third to a half of the time**, their answers the same to the bit: `t[0]` 110 ns for
   223, `a + 1.0` 119 for 186, `a ** 2` 131 for 386, `float(t[0])` 141 for 305, `a.item()` 18 for 1079, on one M1 Pro. What reads a Tensor
   element by element in Python gains by it: a right-hand side of `solve_ivp`, an integrand, an objective.

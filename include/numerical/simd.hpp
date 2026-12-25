@@ -33,6 +33,19 @@
 #  define NUMERICAL_INLINE_LAMBDA __attribute__((always_inline)) // NOLINT(cppcoreguidelines-macro-usage): an attribute, which no function can stand for
 #endif
 
+// Whether the compiler has GNU's vector types (tested with #ifdef only); defined NUMERICAL_NO_NATIVE_VECTORS, as one that has
+// not: MSVC's paths, tried under another.
+#if defined(__GNUC__) && !defined(NUMERICAL_NO_NATIVE_VECTORS)
+#  define NUMERICAL_NATIVE_VECTORS
+#endif
+
+// A loop over a block's vectors unrolled, its sums in registers: GCC keeps a rolled array of vectors in memory.
+#if defined(__GNUC__)
+#  define NUMERICAL_UNROLL_LANES _Pragma("GCC unroll 4") // NOLINT(cppcoreguidelines-macro-usage): a pragma, which no function can stand for
+#else
+#  define NUMERICAL_UNROLL_LANES
+#endif
+
 namespace numerical::detail {
 
   //! \brief \p x, held in a register as its rounded value: GCC on arm64 with the complex-arithmetic unit (ARMv8.3's FCMLA:
@@ -213,7 +226,15 @@ namespace numerical::detail {
   template <typename T>
   concept split_complex = std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>;
 
-#if defined(__GNUC__)
+  //! \brief The width of the vectors the ordered sums keep, in bytes: one on every processor and under every compiler, since
+  //!        their lanes are summed apart (a build for AVX, whose vectors are wider, keeps two of them to a register).
+  inline constexpr std::size_t summing_vector_bytes {16};
+
+  //! \brief A vector of `T` of \ref summing_vector_bytes.
+  template <typename T>
+  struct summing_vector;
+
+#if defined(NUMERICAL_NATIVE_VECTORS)
   //! \brief The native vector width, in bytes.
 #  if defined(__AVX__)
   inline constexpr std::size_t native_vector_bytes {32};
@@ -247,12 +268,83 @@ namespace numerical::detail {
     using type = std::uint64_t __attribute__((vector_size(native_vector_bytes))); //!< The vector.
   };
 
-  //! \brief Whether `T` is held in \ref native_vector.
+  //! \brief The ordered sums' vector of `float`.
+  template <>
+  struct summing_vector<float>
+  {
+    using type = float __attribute__((vector_size(summing_vector_bytes))); //!< The vector.
+  };
+
+  //! \brief The ordered sums' vector of `double`.
+  template <>
+  struct summing_vector<double>
+  {
+    using type = double __attribute__((vector_size(summing_vector_bytes))); //!< The vector.
+  };
+
+#else
+  /*!
+   * \brief The lanes of `summing_vector` where the compiler has no vector type (MSVC), with the operations the sums
+   *        below take: they then add in the order every compiler's do, to the same bits.
+   */
+  template <typename T>
+  struct lane_array
+  {
+    std::array<T, summing_vector_bytes / sizeof(T)> elements; //!< The lanes.
+
+    //! \brief The lane \p k.
+    [[nodiscard]] T operator[](std::size_t k) const noexcept
+    {
+      return elements[k];
+    }
+
+    //! \brief Adds \p other lane by lane.
+    lane_array& operator+=(const lane_array& other) noexcept
+    {
+      for (std::size_t k {0}; k < elements.size(); ++k) {
+        elements[k] += other.elements[k];
+      }
+      return *this;
+    }
+
+    //! \brief The product, lane by lane.
+    [[nodiscard]] friend lane_array operator*(const lane_array& a,
+                                              const lane_array& b) noexcept
+    {
+      lane_array out;
+      for (std::size_t k {0}; k < a.elements.size(); ++k) {
+        out.elements[k] = a.elements[k] * b.elements[k];
+      }
+      return out;
+    }
+
+    //! \brief \p a less each lane.
+    [[nodiscard]] friend lane_array operator-(T                 a,
+                                              const lane_array& b) noexcept
+    {
+      lane_array out;
+      for (std::size_t k {0}; k < b.elements.size(); ++k) {
+        out.elements[k] = a - b.elements[k];
+      }
+      return out;
+    }
+  };
+
+  //! \brief The lanes of `float`s or `double`s.
+  template <typename T>
+  struct summing_vector
+  {
+    using type = lane_array<T>; //!< The lanes.
+  };
+
+#endif
+
+  //! \brief Whether `T` is held in `native_vector` and `summing_vector`.
   template <typename T>
   concept native_scalar = std::is_same_v<T, float> || std::is_same_v<T, double>;
 
   /*!
-   * \brief `Σ x[i] · y[i]` over native vectors: four of them accumulate independently, lane by lane, then
+   * \brief `Σ x[i] · y[i]` over vectors of `summing_vector_bytes`: four of them accumulate independently, lane by lane, then
    *        their lanes and the remainder are summed in a fixed order. A single running sum waits on each
    *        addition before the next; this sum is as deterministic, in another order.
    */
@@ -261,13 +353,13 @@ namespace numerical::detail {
                               const T*    y,
                               std::size_t count)
   {
-    using lane = typename native_vector<T>::type;
-    constexpr std::size_t   width {native_vector_bytes / sizeof(T)};
+    using lane = typename summing_vector<T>::type;
+    constexpr std::size_t   width {summing_vector_bytes / sizeof(T)};
     constexpr std::size_t   lanes {4};
     std::array<lane, lanes> sum   {};
     const std::size_t       done  {count - (count % (width * lanes))};
     for (std::size_t i {0}; i < done; i += width * lanes) {
-#  pragma GCC unroll 4 // the sums in registers: GCC keeps a rolled array of vectors in memory
+      NUMERICAL_UNROLL_LANES // the sums in registers: GCC keeps a rolled array of vectors in memory
       for (std::size_t l {0}; l < lanes; ++l) {
         lane xv;
         lane yv;
@@ -303,17 +395,17 @@ namespace numerical::detail {
                                                                        std::size_t count)
   {
     using R    = typename C::value_type;
-    using lane = typename native_vector<R>::type;
-    constexpr std::size_t   width {native_vector_bytes / sizeof(R)}; // parts in a vector: an even count
+    using lane = typename summing_vector<R>::type;
+    constexpr std::size_t   width {summing_vector_bytes / sizeof(R)}; // parts in a vector: an even count
     constexpr std::size_t   lanes {4};
-    const auto* const       a     {reinterpret_cast<const R*>(x)};   // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is an array of its two parts
-    const auto* const       b     {reinterpret_cast<const R*>(y)};   // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): as above
+    const auto* const       a     {reinterpret_cast<const R*>(x)};    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is an array of its two parts
+    const auto* const       b     {reinterpret_cast<const R*>(y)};    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): as above
     const std::size_t       parts {2 * count};
     std::array<lane, lanes> same  {};
     std::array<lane, lanes> cross {};
     const std::size_t       done  {parts - (parts % (width * lanes))};
     for (std::size_t i {0}; i < done; i += width * lanes) {
-#  pragma GCC unroll 4 // the sums in registers
+      NUMERICAL_UNROLL_LANES // the sums in registers
       for (std::size_t l {0}; l < lanes; ++l) {
         lane av;
         lane bv;
@@ -386,8 +478,8 @@ namespace numerical::detail {
                 std::size_t count,
                 T*          out)
   {
-    using lane = typename native_vector<T>::type;
-    constexpr std::size_t width {native_vector_bytes / sizeof(T)};
+    using lane = typename summing_vector<T>::type;
+    constexpr std::size_t width {summing_vector_bytes / sizeof(T)};
     constexpr std::size_t lanes {4};
     constexpr std::size_t group {4};
     const std::size_t     done  {count - (count % (width * lanes))};
@@ -395,11 +487,11 @@ namespace numerical::detail {
     for (; r0 + group <= rows; r0 += group) {
       std::array<std::array<lane, lanes>, group> sum {};
       for (std::size_t i {0}; i < done; i += width * lanes) {
-#  pragma GCC unroll 4 // the sums in registers: GCC keeps a rolled array of vectors in memory
+        NUMERICAL_UNROLL_LANES // the sums in registers: GCC keeps a rolled array of vectors in memory
         for (std::size_t l {0}; l < lanes; ++l) {
           lane xv;
           std::memcpy(&xv, x + i + (l * width), sizeof(lane));
-#  pragma GCC unroll 4
+          NUMERICAL_UNROLL_LANES
           for (std::size_t r {0}; r < group; ++r) {
             lane mv;
             std::memcpy(&mv, m + ((r0 + r) * ld) + i + (l * width), sizeof(lane));
@@ -410,14 +502,14 @@ namespace numerical::detail {
       std::array<T, group> total {};
       for (std::size_t l {0}; done != 0 && l < lanes; ++l) { // as dot_product's, the four rows side by side
         for (std::size_t k {0}; k < width; ++k) {
-#  pragma GCC unroll 4
+          NUMERICAL_UNROLL_LANES
           for (std::size_t r {0}; r < group; ++r) {
             total[r] += sum[r][l][k];
           }
         }
       }
       for (std::size_t i {done}; i < count; ++i) { // the remainders' four chains side by side, each in its order
-#  pragma GCC unroll 4
+        NUMERICAL_UNROLL_LANES
         for (std::size_t r {0}; r < group; ++r) {
           total[r] += m[((r0 + r) * ld) + i] * x[i];
         }
@@ -447,8 +539,8 @@ namespace numerical::detail {
                         const T*    x,
                         T*          y)
   {
-    using lane = typename native_vector<T>::type;
-    constexpr std::size_t      width    {native_vector_bytes / sizeof(T)};
+    using lane = typename summing_vector<T>::type;
+    constexpr std::size_t      width    {summing_vector_bytes / sizeof(T)};
     constexpr std::size_t      partials {4 * width};
     const std::size_t          done     {cols - (cols % partials)};
     std::array<lane, partials> sum {};
@@ -517,13 +609,13 @@ namespace numerical::detail {
                                 C*          y)
   {
     using R    = typename C::value_type;
-    using lane = typename native_vector<R>::type;
-    constexpr std::size_t   width {native_vector_bytes / sizeof(R)}; // parts in a vector: an even count
-    constexpr std::size_t   per   {width / 2};                       // rows in a vector
-    constexpr std::size_t   slots {2 * width};                       // the elements of a row the kernel takes a step
+    using lane = typename summing_vector<R>::type;
+    constexpr std::size_t   width {summing_vector_bytes / sizeof(R)}; // parts in a vector: an even count
+    constexpr std::size_t   per   {width / 2};                        // rows in a vector
+    constexpr std::size_t   slots {2 * width};                        // the elements of a row the kernel takes a step
     const std::size_t       done  {cols - (cols % slots)};
-    const auto* const       parts {reinterpret_cast<const R*>(a)};   // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is an array of its two parts
-    std::vector<R>          ahead (2 * width * done);                // x[j]'s parts in a vector, then swapped
+    const auto* const       parts {reinterpret_cast<const R*>(a)};    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a complex number is an array of its two parts
+    std::vector<R>          ahead (2 * width * done);                 // x[j]'s parts in a vector, then swapped
     for (std::size_t j {0}; j < done; ++j) {
       for (std::size_t k {0}; k < width; ++k) {
         ahead[(2 * j * width) + k]         = (k % 2 == 0) ? x[j].real() : x[j].imag();
@@ -610,15 +702,15 @@ namespace numerical::detail {
                                 T*          out,
                                 std::size_t count)
   {
-    using lane = typename native_vector<T>::type;
-    constexpr std::size_t   width                  {native_vector_bytes / sizeof(T)};
+    using lane = typename summing_vector<T>::type;
+    constexpr std::size_t   width                  {summing_vector_bytes / sizeof(T)};
     constexpr std::size_t   lanes                  {4};
     const T                 factor                 {f}; // read once: it may be an element of v
     const lane              splat  = factor - lane {};  // factor in every lane
     std::array<lane, lanes> sum                    {};
     const std::size_t       done                   {count - (count % (width * lanes))};
     for (std::size_t i {0}; i < done; i += width * lanes) {
-#  pragma GCC unroll 4 // the sums in registers: GCC keeps a rolled array of vectors in memory
+      NUMERICAL_UNROLL_LANES // the sums in registers: GCC keeps a rolled array of vectors in memory
       for (std::size_t l {0}; l < lanes; ++l) {
         lane rv;
         lane vv;
@@ -657,8 +749,8 @@ namespace numerical::detail {
                                                                   T*          out,
                                                                   std::size_t i)
   {
-    using lane = typename native_vector<T>::type;
-    constexpr std::size_t                 width {native_vector_bytes / sizeof(T)};
+    using lane = typename summing_vector<T>::type;
+    constexpr std::size_t                 width {summing_vector_bytes / sizeof(T)};
     std::array<lane, symmetric_row_group> sum   {};
     std::array<lane, symmetric_row_group> splat {};
     for (std::size_t r {0}; r < symmetric_row_group; ++r) {
@@ -670,7 +762,7 @@ namespace numerical::detail {
       lane ov;
       std::memcpy(&vv, v + j, sizeof(lane));
       std::memcpy(&ov, out + j, sizeof(lane));
-#  pragma GCC unroll 4 // the sums in registers: GCC keeps a rolled array of vectors in memory
+      NUMERICAL_UNROLL_LANES // the sums in registers: GCC keeps a rolled array of vectors in memory
       for (std::size_t r {0}; r < symmetric_row_group; ++r) {
         lane rv;
         std::memcpy(&rv, rows + (r * n) + j, sizeof(lane));
@@ -688,6 +780,7 @@ namespace numerical::detail {
     return symmetric_rows_tail(rows, n, v, out, i, done, sums);
   }
 
+#if defined(NUMERICAL_NATIVE_VECTORS)
   /*!
    * \brief The first largest magnitude of `x[0…count)` over native vectors, as the scalar search finds it: \p best
    *        and \p at come in as `|x[0]|` and 0, and leave as the largest of the elements this did and the first

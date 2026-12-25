@@ -20,9 +20,9 @@ namespace {
   namespace own = numerical::detail;
   using numerical::detail::number_pair;
 
-  constexpr double infinite {std::numeric_limits<double>::infinity()};
-  constexpr double quiet    {std::numeric_limits<double>::quiet_NaN()};
-  constexpr double largest  {std::numeric_limits<double>::max()};
+  constexpr double unbounded       {std::numeric_limits<double>::infinity()};
+  constexpr double not_a_number    {std::numeric_limits<double>::quiet_NaN()};
+  constexpr double widest          {std::numeric_limits<double>::max()};
 
   //! \brief The reproducible mode on for a scope, then as it was.
   class reproducible_scope
@@ -70,7 +70,7 @@ namespace {
     if (std::isnan(expected) || std::isinf(expected) || expected == 0.0) {
       return std::isnan(expected) ? std::isnan(got) : (got == expected && std::signbit(got) == std::signbit(expected));
     }
-    return got >= std::nextafter(expected, -infinite) && got <= std::nextafter(expected, infinite);
+    return got >= std::nextafter(expected, -unbounded) && got <= std::nextafter(expected, unbounded);
   }
 
   template <std::size_t N>
@@ -216,9 +216,9 @@ namespace {
     {.a = -0x1p+1, .b = 0x1.8p+1, .value = -0x1p+3},
     {.a = -0x1p+1, .b = 0x1p+2, .value = 0x1p+4},
     {.a = 0x1.8p+1, .b = -0x1.5ep+9, .value = 0x0p+0},
-    {.a = 0x1.8p+1, .b = 0x1.5ep+9, .value = infinite},
+    {.a = 0x1.8p+1, .b = 0x1.5ep+9, .value = unbounded},
     {.a = 0x1.2688b70e62bp-1030, .b = 0x1p-2, .value = 0x1.76f469c18674cp-258},
-    {.a = -0x1.8p+0, .b = 0x1p+53, .value = infinite},
+    {.a = -0x1.8p+0, .b = 0x1p+53, .value = unbounded},
   }};
 
   constexpr std::array<pair_sample, 10> atan2_samples {{
@@ -249,8 +249,8 @@ TEST(own_logarithms)
   EXPECT(all_close(&own::own_log, log_samples) && all_close(&own::own_log2, log2_samples) && all_close(&own::own_log10, log10_samples));
   EXPECT(own::own_log2(0x1p-1074) == -1074.0 && own::own_log10(1e22) == 22.0);
   for (const auto f : {&own::own_log, &own::own_log2, &own::own_log10}) {
-    EXPECT(f(1.0) == 0.0 && f(0.0) == -infinite && f(-0.0) == -infinite && f(infinite) == infinite);
-    EXPECT(std::isnan(f(-1.0)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+    EXPECT(f(1.0) == 0.0 && f(0.0) == -unbounded && f(-0.0) == -unbounded && f(unbounded) == unbounded);
+    EXPECT(std::isnan(f(-1.0)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
 }
 
@@ -258,10 +258,10 @@ TEST(own_exponentials)
 {
   EXPECT(all_close(&own::own_exp, exp_samples) && all_close(&own::own_exp2, exp2_samples));
   for (const auto f : {&own::own_exp, &own::own_exp2}) {
-    EXPECT(f(0.0) == 1.0 && f(-infinite) == 0.0 && f(-2000.0) == 0.0 && f(infinite) == infinite && f(2000.0) == infinite && std::isnan(f(quiet)));
+    EXPECT(f(0.0) == 1.0 && f(-unbounded) == 0.0 && f(-2000.0) == 0.0 && f(unbounded) == unbounded && f(2000.0) == unbounded && std::isnan(f(not_a_number)));
   }
   EXPECT(close(own::own_exp(own::own_log(27.0) / 3.0), 3.0) && own::own_cbrt(27.0) == 3.0 && close(own::own_cbrt(-1e-310), -0x1.a9d1b0b5d7427p-344));
-  EXPECT(own::own_cbrt(0.0) == 0.0 && std::signbit(own::own_cbrt(-0.0)) && own::own_cbrt(-infinite) == -infinite && std::isnan(own::own_cbrt(quiet)));
+  EXPECT(own::own_cbrt(0.0) == 0.0 && std::signbit(own::own_cbrt(-0.0)) && own::own_cbrt(-unbounded) == -unbounded && std::isnan(own::own_cbrt(not_a_number)));
 }
 
 TEST(own_circular_functions)
@@ -269,10 +269,10 @@ TEST(own_circular_functions)
   EXPECT(all_close(&own::own_sine<false>, sine_samples) && all_close(&own::own_sine<true>, cosine_samples) && all_close(&own::own_tan, tan_samples));
   EXPECT(all_close(&own::own_asin, asin_samples) && all_close(&own::own_acos, acos_samples));
   for (const auto f : {&own::own_sine<false>, &own::own_sine<true>, &own::own_tan}) {
-    EXPECT(std::isnan(f(infinite)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+    EXPECT(std::isnan(f(unbounded)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
   for (const auto f : {&own::own_asin, &own::own_acos}) {
-    EXPECT(std::isnan(f(1.5)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+    EXPECT(std::isnan(f(1.5)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
   EXPECT(std::signbit(own::own_sine<false>(-0.0)) && std::signbit(own::own_tan(-0.0)) && std::signbit(own::own_asin(-0.0)));
 }
@@ -293,20 +293,20 @@ TEST(own_reduction_of_far_angles)
 TEST(own_hyperbolic_functions)
 {
   EXPECT(all_close(&own::own_asinh, asinh_samples) && all_close(&own::own_acosh, acosh_samples) && all_close(&own::own_atanh, atanh_samples));
-  EXPECT(std::signbit(own::own_asinh(-0.0)) && own::own_asinh(-infinite) == -infinite && std::isnan(own::own_asinh(quiet)));
-  EXPECT(own::own_acosh(infinite) == infinite && std::isnan(own::own_acosh(0.5)) && std::isnan(own::own_acosh(quiet)));
-  EXPECT(own::own_atanh(1.0) == infinite && own::own_atanh(-1.0) == -infinite && std::isnan(own::own_atanh(1.5)) && std::isnan(own::own_atanh(quiet)));
+  EXPECT(std::signbit(own::own_asinh(-0.0)) && own::own_asinh(-unbounded) == -unbounded && std::isnan(own::own_asinh(not_a_number)));
+  EXPECT(own::own_acosh(unbounded) == unbounded && std::isnan(own::own_acosh(0.5)) && std::isnan(own::own_acosh(not_a_number)));
+  EXPECT(own::own_atanh(1.0) == unbounded && own::own_atanh(-1.0) == -unbounded && std::isnan(own::own_atanh(1.5)) && std::isnan(own::own_atanh(not_a_number)));
 }
 
 TEST(own_power)
 {
   EXPECT(all_close(&own::own_pow, pow_samples) && own::own_pow(10.0, 22.0) == 1e22 && own::own_pow(0.0, 0.0) == 1.0);
-  EXPECT(own::own_pow(quiet, 0.0) == 1.0 && own::own_pow(1.0, quiet) == 1.0 && std::isnan(own::own_pow(quiet, 1.0)) && std::isnan(own::own_pow(2.0, quiet)));
-  EXPECT(own::own_pow(-1.0, infinite) == 1.0 && own::own_pow(2.0, infinite) == infinite && own::own_pow(0.5, infinite) == 0.0);
-  EXPECT(own::own_pow(2.0, -infinite) == 0.0 && own::own_pow(-0.5, -infinite) == infinite);
-  EXPECT(own::own_pow(0.0, 2.5) == 0.0 && own::own_pow(-0.0, -3.0) == -infinite && own::own_pow(-0.0, -2.0) == infinite && std::signbit(own::own_pow(-0.0, 3.0)));
-  EXPECT(own::own_pow(infinite, 0.1) == infinite && own::own_pow(-infinite, 3.0) == -infinite && own::own_pow(-infinite, -3.0) == 0.0);
-  EXPECT(std::isnan(own::own_pow(-8.0, 1.0 / 3.0)) && own::own_pow(10.0, 400.0) == infinite && own::own_pow(10.0, -400.0) == 0.0);
+  EXPECT(own::own_pow(not_a_number, 0.0) == 1.0 && own::own_pow(1.0, not_a_number) == 1.0 && std::isnan(own::own_pow(not_a_number, 1.0)) && std::isnan(own::own_pow(2.0, not_a_number)));
+  EXPECT(own::own_pow(-1.0, unbounded) == 1.0 && own::own_pow(2.0, unbounded) == unbounded && own::own_pow(0.5, unbounded) == 0.0);
+  EXPECT(own::own_pow(2.0, -unbounded) == 0.0 && own::own_pow(-0.5, -unbounded) == unbounded);
+  EXPECT(own::own_pow(0.0, 2.5) == 0.0 && own::own_pow(-0.0, -3.0) == -unbounded && own::own_pow(-0.0, -2.0) == unbounded && std::signbit(own::own_pow(-0.0, 3.0)));
+  EXPECT(own::own_pow(unbounded, 0.1) == unbounded && own::own_pow(-unbounded, 3.0) == -unbounded && own::own_pow(-unbounded, -3.0) == 0.0);
+  EXPECT(std::isnan(own::own_pow(-8.0, 1.0 / 3.0)) && own::own_pow(10.0, 400.0) == unbounded && own::own_pow(10.0, -400.0) == 0.0);
 }
 
 TEST(own_angle_and_length)
@@ -314,11 +314,11 @@ TEST(own_angle_and_length)
   EXPECT(all_close(&own::own_atan2, atan2_samples) && all_close(&own::own_hypot, hypot_samples));
   const double pi {std::numbers::pi};
   EXPECT(own::own_atan2(0.0, 1.0) == 0.0 && own::own_atan2(0.0, -1.0) == pi && own::own_atan2(-0.0, -0.0) == -pi && std::signbit(own::own_atan2(-0.0, 0.0)));
-  EXPECT(own::own_atan2(1.0, 0.0) == pi / 2 && own::own_atan2(-infinite, 3.0) == -pi / 2 && own::own_atan2(1.0, infinite) == 0.0 && own::own_atan2(1.0, -infinite) == pi);
-  EXPECT(own::own_atan2(infinite, infinite) == pi / 4 && close(own::own_atan2(infinite, -infinite), 3 * pi / 4));
-  EXPECT(std::isnan(own::own_atan2(quiet, 1.0)) && std::isnan(own::own_atan2(1.0, quiet)));
-  EXPECT(own::own_hypot(infinite, quiet) == infinite && own::own_hypot(quiet, -infinite) == infinite && std::isnan(own::own_hypot(quiet, 1.0)) && std::isnan(own::own_hypot(1.0, quiet)));
-  EXPECT(own::own_hypot(0.0, 0.0) == 0.0 && own::own_hypot(-3.0, 0.0) == 3.0 && own::own_hypot(largest, largest) == infinite);
+  EXPECT(own::own_atan2(1.0, 0.0) == pi / 2 && own::own_atan2(-unbounded, 3.0) == -pi / 2 && own::own_atan2(1.0, unbounded) == 0.0 && own::own_atan2(1.0, -unbounded) == pi);
+  EXPECT(own::own_atan2(unbounded, unbounded) == pi / 4 && close(own::own_atan2(unbounded, -unbounded), 3 * pi / 4));
+  EXPECT(std::isnan(own::own_atan2(not_a_number, 1.0)) && std::isnan(own::own_atan2(1.0, not_a_number)));
+  EXPECT(own::own_hypot(unbounded, not_a_number) == unbounded && own::own_hypot(not_a_number, -unbounded) == unbounded && std::isnan(own::own_hypot(not_a_number, 1.0)) && std::isnan(own::own_hypot(1.0, not_a_number)));
+  EXPECT(own::own_hypot(0.0, 0.0) == 0.0 && own::own_hypot(-3.0, 0.0) == 3.0 && own::own_hypot(widest, widest) == unbounded);
   EXPECT(own::pair_sqrt(number_pair {}).high == 0.0);
 }
 

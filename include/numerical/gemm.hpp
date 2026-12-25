@@ -901,16 +901,15 @@ namespace numerical::detail {
   }
 
   /*!
-   * \brief \ref conjugate_dot_product for `std::complex<double>`: on the x86-64 units of a baseline GCC or clang
-   *        build (16-byte native vectors) by `avx2_conjugate_dot`, the same sums two lanes to a register, so the same
-   *        bits; elsewhere the template.
+   * \brief \ref conjugate_dot_product for `std::complex<double>`: on the x86-64 units by `avx2_conjugate_dot`, the same sums
+   *        two lanes to a register, so the same bits; elsewhere the template.
    */
   [[nodiscard]] inline std::complex<double> conjugate_dot_product(const std::complex<double>* x,
                                                                   const std::complex<double>* y,
                                                                   std::size_t                 count)
   {
-#if defined(NUMERICAL_X86_COMPILED) && defined(__GNUC__) // MSVC's template sums one product at a time, not by these lanes
-    if (native_vector_bytes == 16 && gemm_path_current() != gemm_path::portable) {
+#if defined(NUMERICAL_X86_COMPILED)
+    if (gemm_path_current() != gemm_path::portable) {
       return avx2_conjugate_dot(x, y, count);
     }
 #endif
@@ -1098,7 +1097,7 @@ namespace numerical::detail {
     }
   }
 
-#if defined(__GNUC__)
+#if defined(NUMERICAL_NATIVE_VECTORS)
   /*!
    * \brief \ref gemm_kernel for `float`, `double` and `std::uint64_t` (the integers' products, signed ones through it),
    *        the tile held in native vectors. Each lane sums its element in the same order as the scalar kernel. No
@@ -6180,7 +6179,7 @@ namespace numerical::detail {
                    columns_finish(part, lda, height, done, cols, x, sums.data(), y + first);
                  });
     return true;
-#elif defined(__GNUC__)
+#elif defined(NUMERICAL_NATIVE_VECTORS)
     // Elsewhere the portable vectors' row_dots (columns_row_dots, its partials), or the AMX's lanes where the row-major
     // product takes the AMX (amx_dot_rows_f64), except for rows longer than a chunk.
     if (cols > dot_chunk) {
@@ -6224,7 +6223,7 @@ namespace numerical::detail {
                                           const C*    x,
                                           C*          y)
   {
-#if defined(__GNUC__)
+#if defined(NUMERICAL_NATIVE_VECTORS)
     if (cols > dot_chunk) {
       return false;
     }
