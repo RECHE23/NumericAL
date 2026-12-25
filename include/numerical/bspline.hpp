@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "banded.hpp"
 #include "interpolate.hpp"
 #include "parallel.hpp"
@@ -1099,7 +1100,7 @@ namespace numerical {
         }
         const std::size_t j      {intervals[i] - k + a};
         double* const     above  {r.data() + (j * order)};
-        const double      length {std::hypot(above[0], row[a])};
+        const double      length {detail::libm::hypot(above[0], row[a])};
         const double      cosine {above[0] / length};
         const double      sine   {row[a] / length};
         above[0] = length;

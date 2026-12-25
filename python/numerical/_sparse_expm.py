@@ -2,12 +2,12 @@
 and Higham's algorithm, SIAM J. Sci. Comput. 33) and onenormest (Higham and Tisseur's), with scipy.sparse.linalg's names, arguments
 and refusals."""
 
-import cmath as _cmath
 import math as _math
 import random as _random
 import warnings as _warnings
 
 import numerical as _nl
+from numerical._complex import number_of
 from numerical._linear_operator import IdentityOperator, LinearOperator, aslinearoperator
 from numerical._sparse import _foreign, _is_complex, _of_dtype, csr_array, eye_array, sparray
 
@@ -135,7 +135,7 @@ class _Steps:
 
     def _root(self, p):
         if p not in self._roots:
-            self._roots[p] = onenormest(aslinearoperator(self._matrix) ** p) ** (1.0 / p)
+            self._roots[p] = _nl._libm("pow", onenormest(aslinearoperator(self._matrix) ** p), 1.0 / p)
         return self._roots[p]
 
     def __call__(self, t):
@@ -182,13 +182,13 @@ def _moved(A, B, t, mean, terms, steps):
 
 
 def _exp(x):
-    return _cmath.exp(x) if isinstance(x, complex) else _math.exp(x)
+    return _nl._libm("exp", x)
 
 
 def _trace(A, vectors):
     """The trace of `A`; of an operator an estimate by its products, on `vectors` drawn ones twice (Meyer and others' Hutch++)."""
     if not isinstance(A, LinearOperator):
-        return (A.trace() if isinstance(A, sparray) else _nl.trace(A)).item()
+        return number_of((A.trace() if isinstance(A, sparray) else _nl.trace(A)).item())
     _warnings.warn("Trace of LinearOperator not available, it will be estimated. Provide `traceA` to ensure performance.", stacklevel=3)
     n, generator = A.shape[0], _random.Random(0)
 
@@ -196,10 +196,10 @@ def _trace(A, vectors):
         return _nl.stack([_signs(n, generator) for _ in range(min(vectors, n))], axis=1)
 
     basis = _nl.linalg.qr(A.matmat(drawn()))[0]
-    found = _nl.vdot(basis, A.matmat(basis)).item()
+    found = number_of(_nl.vdot(basis, A.matmat(basis)).item())
     rest = drawn()
     rest = rest - basis @ (basis.conj().T @ rest)
-    return found + _nl.vdot(rest, A.matmat(rest)).item() / rest.shape[1]
+    return found + number_of(_nl.vdot(rest, A.matmat(rest)).item()) / rest.shape[1]
 
 
 def _operand(x):
@@ -263,7 +263,7 @@ def expm_multiply(A, B, start=None, stop=None, num=None, endpoint=None, traceA=N
         times = _nl.linspace(float(start), float(stop), 50 if num is None else num, endpoint=endpoint is None or bool(endpoint)).tolist()
         if len(times) < 2:
             raise ValueError("at least two time points are required")
-    trace = _trace(A, 1 if single else 5) if traceA is None else _nl.asarray(traceA).item()
+    trace = _trace(A, 1 if single else 5) if traceA is None else number_of(_nl.asarray(traceA).item())
     mean = trace / n if n else 0.0
     if mean:
         if isinstance(A, LinearOperator):
@@ -292,7 +292,7 @@ def expm_multiply(A, B, start=None, stop=None, num=None, endpoint=None, traceA=N
             for p in range(1, terms + 1):
                 if p == len(powers):
                     powers.append((A @ powers[p - 1]) * (step / p))
-                factor = float(k) ** p
+                factor = _nl._libm("pow", float(k), p)
                 total = total + powers[p] * factor
                 size = factor * _norm(powers[p], _math.inf)
                 if before + size <= _UNIT * _norm(total, _math.inf):

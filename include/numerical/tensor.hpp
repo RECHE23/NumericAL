@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "gemm.hpp"
 #include "matrix.hpp"
 #include "parallel.hpp"
@@ -637,7 +638,7 @@ namespace numerical {
     for (std::size_t i {0}; i < a.size(); ++i) {
       // Equal, or within the tolerance: a NaN is neither, so it is never close, and two equal
       // infinities are equal although their difference is NaN.
-      if (!(a.data()[i] == b.data()[i]) && !(std::abs(a.data()[i] - b.data()[i]) <= tolerance)) {
+      if (!(a.data()[i] == b.data()[i]) && !(detail::libm::abs(a.data()[i] - b.data()[i]) <= tolerance)) {
         return false;
       }
     }
@@ -1969,7 +1970,7 @@ namespace numerical {
       // vectorizes it, where it kept `p == 0 || q == 0` a branch per element (einsum `ij,j->ij` of 30 × 134 on eight
       // AVX2 cores, 9.8 → 5.5 µs). On arm64 the two comparisons are the faster (Clang, 40 200 elements: 9.8 µs
       // against 12.8).
-      return product + (std::min(std::abs(p), std::abs(q)) == T {} ? T {} : -T {});
+      return product + (std::min(detail::libm::abs(p), detail::libm::abs(q)) == T {} ? T {} : -T {});
 #else
       return p == T {} || q == T {} ? product + T {} : product;
 #endif

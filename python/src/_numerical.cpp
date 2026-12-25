@@ -112,6 +112,8 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&set_numpy_loops>("_set_numpy_loops",
                             "_set_numpy_loops(products, scalar_products, quotients, reductions, late_reductions)\nWhich of NumPy's complex loops fuse (see numerical._numpy_loops).");
     m.def<&get_num_threads>("get_num_threads", "get_num_threads() -> int\nThe threads a kernel may use.");
+    m.def<&set_reproducible_mode>("_set_reproducible", "_set_reproducible(on) -> bool\nWhether it was on (see numerical.set_reproducible).");
+    m.def<&reproducible_mode>("reproducible", "reproducible() -> bool\nWhether the reproducible mode is on (see numerical.set_reproducible).");
     m.def<&limit_gemm_path_code>("_limit_gemm_path", "_limit_gemm_path(code) -> int\nThe path code now in use (see numerical.limit_gemm_path).");
     m.def<&gemm_path_code>("_gemm_path", "_gemm_path() -> int\nThe path code float64 matrix products take.");
     m.def<&amx_probed>("_amx_probed", "_amx_probed() -> bool\nWhether the AMX's self-test has run in this process.");

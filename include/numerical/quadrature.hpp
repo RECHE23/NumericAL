@@ -20,6 +20,7 @@
 #include <limits>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "tensor_ops.hpp"
 
 namespace numerical {
@@ -73,7 +74,7 @@ namespace numerical {
     {
       double abserr {std::abs(difference)};
       if ((resasc != 0.0) && (abserr != 0.0)) {
-        abserr = resasc * std::fmin(1.0, std::pow(200.0 * abserr / resasc, 1.5));
+        abserr = resasc * std::fmin(1.0, detail::libm::pow(200.0 * abserr / resasc, 1.5));
       }
       if (resabs > quadrature_underflow / (50.0 * quadrature_epsilon)) {
         abserr = std::fmax(quadrature_epsilon * 50.0 * resabs, abserr);
@@ -933,7 +934,7 @@ namespace numerical {
       std::array<double, 13> cheb12 {};
       std::array<double, 25> cheb24 {};
       chebyshev_series(fval, cheb12, cheb24, fused);
-      double amom0                  {std::log(std::abs((1.0 - cc) / (1.0 + cc)))};
+      double amom0                  {detail::libm::log(std::abs((1.0 - cc) / (1.0 + cc)))};
       double amom1                  {numpy_muladd(cc, amom0, 2.0, fused)};
       double res12                  {products_sum(cheb12[0], amom0, cheb12[1], amom1, fused)};
       double res24                  {products_sum(cheb24[0], amom0, cheb24[1], amom1, fused)};
@@ -977,8 +978,8 @@ namespace numerical {
       const double   betp1 {beta + 1.0};
       const double   alfp2 {alfa + 2.0};
       const double   betp2 {beta + 2.0};
-      const double   ralf  {std::pow(2.0, alfp1)};
-      const double   rbet  {std::pow(2.0, betp1)};
+      const double   ralf  {detail::libm::pow(2.0, alfp1)};
+      const double   rbet  {detail::libm::pow(2.0, betp1)};
       ri[0] = ralf / alfp1;
       rj[0] = rbet / betp1;
       ri[1] = ri[0] * alfa / alfp2;
@@ -1058,15 +1059,15 @@ namespace numerical {
         const auto w = [&](double t) {
                          const double xma {t - a};
                          const double bmx {b - t};
-                         double       ret {std::pow(xma, alfa) * std::pow(bmx, beta)};
+                         double       ret {detail::libm::pow(xma, alfa) * detail::libm::pow(bmx, beta)};
                          if (integr == 2) {
-                           ret = ret * std::log(xma);
+                           ret = ret * detail::libm::log(xma);
                          }
                          else if (integr == 3) {
-                           ret = ret * std::log(bmx);
+                           ret = ret * detail::libm::log(bmx);
                          }
                          else if (integr == 4) {
-                           ret = ret * std::log(xma) * std::log(bmx);
+                           ret = ret * detail::libm::log(xma) * detail::libm::log(bmx);
                          }
                          return ret;
                        };
@@ -1081,28 +1082,28 @@ namespace numerical {
       // the regular factor at the point centr + s·u: (fix − s·u)^β on the left, (fix + s·u)^α on the right
       const auto             regular = [&](double offset) { return left ? fix - offset : fix + offset; };
       std::array<double, 25> fval {};
-      fval[0]  = 0.5 * f(centr + hlgth) * std::pow(regular(hlgth), power);
-      fval[12] = f(centr) * std::pow(fix, power);
-      fval[24] = 0.5 * f(centr - hlgth) * std::pow(regular(-hlgth), power);
+      fval[0]  = 0.5 * f(centr + hlgth) * detail::libm::pow(regular(hlgth), power);
+      fval[12] = f(centr) * detail::libm::pow(fix, power);
+      fval[24] = 0.5 * f(centr - hlgth) * detail::libm::pow(regular(-hlgth), power);
       for (std::size_t i {1}; i < 12; ++i) {
         const double u {hlgth * x[i - 1]};
-        fval[i]      = f(centr + u) * std::pow(regular(u), power);
-        fval[24 - i] = f(centr - u) * std::pow(regular(-u), power);
+        fval[i]      = f(centr + u) * detail::libm::pow(regular(u), power);
+        fval[24 - i] = f(centr - u) * detail::libm::pow(regular(-u), power);
       }
-      const double factor {std::pow(hlgth, (left ? alfa : beta) + 1.0)};
+      const double factor {detail::libm::pow(hlgth, (left ? alfa : beta) + 1.0)};
       const auto&  plain  = left ? m.ri : m.rj;
       const auto&  logged = left ? m.rg : m.rh;
       // whether the regular factor carries its logarithm, and whether the singular one does
       const bool regular_log  {left ? (integr == 3 || integr == 4) : (integr == 2 || integr == 4)};
       const bool singular_log {left ? (integr == 2 || integr == 4) : (integr == 3 || integr == 4)};
       if (regular_log) {
-        fval[0]  = fval[0] * std::log(regular(hlgth));
-        fval[12] = fval[12] * std::log(fix);
-        fval[24] = fval[24] * std::log(regular(-hlgth));
+        fval[0]  = fval[0] * detail::libm::log(regular(hlgth));
+        fval[12] = fval[12] * detail::libm::log(fix);
+        fval[24] = fval[24] * detail::libm::log(regular(-hlgth));
         for (std::size_t i {1}; i < 12; ++i) {
           const double u {hlgth * x[i - 1]};
-          fval[i]      = fval[i] * std::log(regular(u));
-          fval[24 - i] = fval[24 - i] * std::log(regular(-u));
+          fval[i]      = fval[i] * detail::libm::log(regular(u));
+          fval[24 - i] = fval[24 - i] * detail::libm::log(regular(-u));
         }
       }
       std::array<double, 13> cheb12 {};
@@ -1113,7 +1114,7 @@ namespace numerical {
       double res12                  {moment_sum(cheb12, plain, fused)};
       double res24                  {moment_sum(cheb24, plain, fused)};
       if (singular_log) {
-        const double dc {std::log(br - bl)};
+        const double dc {detail::libm::log(br - bl)};
         result = res24 * dc;
         abserr = std::abs((res24 - res12) * dc);
         res12  = moment_sum(cheb12, logged, fused);
@@ -1256,13 +1257,13 @@ namespace numerical {
       if (std::abs(parint) <= 2.0) {
         const auto w = [omega, integr](double x) {
                          const double omx {omega * x};
-                         return integr == 1 ? std::cos(omx) : std::sin(omx);
+                         return integr == 1 ? detail::libm::cos(omx) : detail::libm::sin(omx);
                        };
         const kronrod_estimate r {kronrod15_weighted(f, w, a, b, fused)};
         return {r.result, r.abserr, 15, r.resabs, r.resasc};
       }
-      const double conc {hlgth * std::cos(centr * omega)};
-      const double cons {hlgth * std::sin(centr * omega)};
+      const double conc {hlgth * detail::libm::cos(centr * omega)};
+      const double cons {hlgth * detail::libm::sin(centr * omega)};
       const int    maxp1 {moments.maxp1};
       auto&        chebmo = moments.chebmo;
       const auto   at = [maxp1](int m, int j) { return static_cast<std::size_t>(m) + (static_cast<std::size_t>(maxp1) * static_cast<std::size_t>(j)); };
@@ -1271,8 +1272,8 @@ namespace numerical {
         m = moments.momcom;
         const double           par2   {parint * parint};
         const double           par22  {par2 + 2.0};
-        const double           sinpar {std::sin(parint)};
-        const double           cospar {std::cos(parint)};
+        const double           sinpar {detail::libm::sin(parint)};
+        const double           cospar {detail::libm::cos(parint)};
         std::array<double, 28> v      {};
         v[0] = 2.0 * sinpar / parint;
         v[1] = numpy_muladd(8.0, cospar, (par2 + par2 - 8.0) * sinpar / parint, fused) / par2;

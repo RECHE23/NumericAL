@@ -31,6 +31,7 @@ import builtins as _builtins
 import collections as _collections
 import functools as _functools
 import itertools as _itertools
+import cmath as _cmath
 import math as _math
 import numbers as _numbers
 import operator as _operator
@@ -40,7 +41,7 @@ import warnings as _warnings
 
 from numerical import _numerical
 from numerical._numerical import Tensor, asarray as _asarray, _asarray_nested, error, get_num_threads
-from numerical._numerical import _gemm_path, _limit_gemm_path, _set_num_threads, release_memory
+from numerical._numerical import _gemm_path, _limit_gemm_path, _set_num_threads, _set_reproducible, release_memory, reproducible
 
 __all__ = [
     "Tensor", "DType", "einsum", "solve", "asarray", "error", "LinAlgError", "AxisError",
@@ -53,7 +54,8 @@ __all__ = [
     "matrix_rank", "cholesky", "ldl", "qr", "eig",
     "eigvals", "eigh", "eigvalsh", "svd", "svdvals", "norm", "vector_norm", "matrix_norm", "cond", "matrix_power", "multi_dot",
     "trace", "outer", "cross", "tensordot", "vecdot", "conj", "conjugate", "matmul",
-    "array_equal", "set_num_threads", "get_num_threads", "gemm_path", "limit_gemm_path", "release_memory",
+    "array_equal", "set_num_threads", "get_num_threads", "gemm_path", "limit_gemm_path", "release_memory", "reproducible",
+    "set_reproducible",
     "get_include", "get_config", "blas_library",
     "schur", "solve_triangular", "lu", "lu_factor", "lu_solve", "cho_factor", "cho_solve", "LUFactor", "CholeskyFactor",
 ]
@@ -175,6 +177,57 @@ if _cap != _GEMM_PATHS[-1]:
 del _cap
 
 
+def set_reproducible(on):
+    """Turn the reproducible mode on or off for the whole process; it is off at first. On, the same operands give the same
+    bits on every processor, operating system and compiler, on any number of threads: products run on the ``"portable"``
+    kernel whatever :func:`limit_gemm_path` allows, the elementary functions (``log``, ``sin``, ``power``…) are NumericAL's
+    own, and nothing is rounded as the NumPy, the SciPy or the C library beside this process rounds it. Slower: see the
+    guide's page on reproducibility, and what the mode leaves out. Set it before the first call it is to cover, no other
+    thread computing. Returns whether it was on.
+
+    Examples:
+        >>> import numerical
+        >>> before = numerical.set_reproducible(True)
+        >>> numerical.reproducible(), numerical.gemm_path()
+        (True, 'portable')
+        >>> before = numerical.set_reproducible(before)
+    """
+    return _set_reproducible(bool(on))
+
+
+def _environment_reproducible():
+    """Whether NUMERICAL_REPRODUCIBLE turns the mode on at import: 1, true, yes or on. A value that is neither on nor off is
+    ignored, with a warning."""
+    value = _os.environ.get("NUMERICAL_REPRODUCIBLE", "").strip().lower()
+    if value not in ("", "0", "false", "no", "off", "1", "true", "yes", "on"):
+        _warnings.warn(f"NUMERICAL_REPRODUCIBLE={value!r} is neither on nor off; ignored", RuntimeWarning, stacklevel=2)
+    return value in ("1", "true", "yes", "on")
+
+
+if _environment_reproducible():
+    set_reproducible(True)
+
+
+def _libm(name, *x):
+    """``math``'s function `name` (``cmath``'s of a complex number) of the numbers `x`, or NumericAL's own in the reproducible
+    mode, the C library's being each system's."""
+    if reproducible():
+        if name == "hypot" and len(x) != 2:
+            return linalg.norm(asarray(x)).item()
+        own = {"asin": arcsin, "acos": arccos, "exp": exp, "hypot": hypot, "log2": log2, "pow": power, "abs": absolute}[name]
+        return own(*x).item()
+    if name == "abs":
+        return _builtins.abs(*x)
+    if name == "pow":
+        return x[0] ** x[1]
+    return getattr(_cmath if isinstance(x[0], complex) else _math, name)(*x)
+
+
+def _squared(x):
+    """``x ** 2`` of a number, whose C ``pow`` is each system's: ``x * x`` in the reproducible mode."""
+    return x * x if reproducible() else x ** 2
+
+
 def get_include():
     """Return the directory to add to a C++ include path for NumericAL's headers.
 
@@ -224,7 +277,8 @@ def get_config():
 
     Returns:
         dict: ``version`` (str), ``include`` (str, see :func:`get_include`), ``cxx_standard`` (str),
-        ``gemm_path`` (str, the kernel float64 matrix products run on, see :func:`gemm_path`) and ``threads`` (int).
+        ``gemm_path`` (str, the kernel float64 matrix products run on, see :func:`gemm_path`), ``threads`` (int) and
+        ``reproducible`` (bool, see :func:`set_reproducible`).
     """
     return {
         "version": __version__,
@@ -232,6 +286,7 @@ def get_config():
         "cxx_standard": "c++20",
         "gemm_path": gemm_path(),
         "threads": get_num_threads(),
+        "reproducible": reproducible(),
     }
 
 
@@ -1674,6 +1729,7 @@ def _step_growth(A, h):
     """``‖e^{hA}‖₁`` estimated as Hager and Higham's ``onenormest`` (LAPACK's ``lacn2``), from products of ``e^{hA}``
     and its adjoint with vectors (:func:`_expm_multiply`), at most five rounds: a step of a sequence of times grows
     the error it carries by at most this."""
+    from numerical._complex import number_of, total_of
     n = A.shape[0]
     if n == 0:
         return 0.0
@@ -1684,12 +1740,13 @@ def _step_growth(A, h):
     for _ in range(5):
         y = _expm_multiply(A, x, h)
         estimate = _builtins.max(estimate, _column_norm(y))
-        values = y.tolist()
+        values = number_of(y.tolist())
         signs = [v / _builtins.abs(v) if v != 0 else 1.0 for v in values] if complex_ else [1.0 if v >= 0 else -1.0 for v in values]
         z = _expm_multiply(adjoint, asarray(signs, A.dtype), h).tolist()
+        z = number_of(z)
         moduli = [_builtins.abs(v) for v in z]
         j = moduli.index(_builtins.max(moduli))
-        here = _builtins.sum((complex(zi).conjugate() * xi).real for zi, xi in zip(z, x.tolist()))
+        here = total_of((zi.conjugate() * xi).real for zi, xi in zip(z, number_of(x.tolist())))
         if moduli[j] <= here:
             break
         unit = [0.0] * n
@@ -1895,8 +1952,9 @@ def _eigenvalues_of(alpha, beta, homogeneous):
     if homogeneous:
         return stack([alpha, beta])
     alphas, betas = alpha.tolist(), beta.tolist()
+    from numerical._complex import number_of
     real = _builtins.all(complex(x).imag == 0 for x in alphas)
-    values = [complex(x) / complex(y) if y != 0 else complex(_math.inf, 0) if x != 0
+    values = [number_of(complex(x)) / complex(y) if y != 0 else complex(_math.inf, 0) if x != 0
               else complex(_math.nan, 0 if real else _math.nan) for x, y in zip(alphas, betas)]
     return asarray(values, alpha.dtype)
 _QR_MODES = ("reduced", "complete", "r")
@@ -5499,10 +5557,10 @@ def subspace_angles(A, B):
         B = QA - QB @ conj(matrix_transpose(QA_H_QB))
     # the angles come largest first, their cosines sigma smallest first: angle k's cosine is sigma[::-1][k] (SciPy
     # builds the mask on sigma unreversed and sends the small angles through the arccosine)
-    mask = [value ** 2 >= 0.5 for value in reversed(sigma)]
+    mask = [_squared(value) >= 0.5 for value in reversed(sigma)]
     sines = svdvals(B).tolist() if _builtins.any(mask) else [0.0] * len(sigma)
-    theta = [_math.asin(_builtins.min(_builtins.max(sines[k], -1.0), 1.0)) if mask[k]
-             else _math.acos(_builtins.min(_builtins.max(sigma[::-1][k], -1.0), 1.0)) for k in range(len(sigma))]
+    theta = [_libm("asin", _builtins.min(_builtins.max(sines[k], -1.0), 1.0)) if mask[k]
+             else _libm("acos", _builtins.min(_builtins.max(sigma[::-1][k], -1.0), 1.0)) for k in range(len(sigma))]
     return _read(theta)
 
 
@@ -5655,7 +5713,7 @@ def _sign_newton(A, steps=30):
             inverse_S = inv(S)
             if scaled:
                 sign, logabsdet = slogdet(S)
-                mu = _math.exp(-float(logabsdet) / n)
+                mu = _libm("exp", -float(logabsdet) / n)
                 following = 0.5 * (mu * S + inverse_S / mu)
             else:
                 following = 0.5 * (S + inverse_S)
@@ -9874,21 +9932,21 @@ def _histogram_width(name, x, edges):
     if name == "sqrt":
         return spread / strong(_math.sqrt(size), "float64")
     if name == "sturges":
-        return spread / (strong(_math.log2(size), "float64") + 1.0)
+        return spread / (strong(_libm("log2", size), "float64") + 1.0)
     if name == "rice":
-        return spread / (2.0 * size ** (1.0 / 3))
+        return spread / (2.0 * _libm("pow", size, 1.0 / 3))
     if name == "scott":
-        return (24.0 * _math.pi ** 0.5 / size) ** (1.0 / 3.0) * strong(std(x))
+        return _libm("pow", 24.0 * _math.sqrt(_math.pi) / size, 1.0 / 3.0) * strong(std(x))
     if name == "fd":
         quartiles = percentile(x, [75, 25])
-        return 2.0 * reshape(quartiles[0:1] - quartiles[1:2], ()) * size ** (-1.0 / 3.0)
+        return 2.0 * reshape(quartiles[0:1] - quartiles[1:2], ()) * _libm("pow", size, -1.0 / 3.0)
     if name == "doane":
         if size > 2:
             sg1 = _math.sqrt(6.0 * (size - 2) / ((size + 1.0) * (size + 3)))
             sigma = strong(std(x))
             if float(sigma) > 0.0:
                 g1 = strong(mean(power((x - strong(mean(x))) / sigma, 3)))
-                return spread / (1.0 + strong(_math.log2(size), "float64") + log2(1.0 + abs(g1) / sg1))
+                return spread / (1.0 + strong(_libm("log2", size), "float64") + log2(1.0 + abs(g1) / sg1))
         return 0.0
     if name == "stone":
         if size <= 1 or float(spread) == 0:
@@ -10092,6 +10150,8 @@ def _arange_fuses():
     """Whether numpy.arange's fill fuses ``start + i · delta``: as NumPy computes it beside this process, else as its
     wheels for this platform do."""
     global _numpy_arange_fused
+    if reproducible():
+        return False
     if _numpy_arange_fused is None:
         np = _sys.modules.get("numpy")
         if np is None:
@@ -10107,6 +10167,8 @@ def _interp_fuses():
     """Whether numpy.interp's loop fuses ``slope · (x − x₀) + y₀``: as NumPy computes it beside this process (its
     macOS arm64 wheels' clang contracts it, the others do not), else as those wheels do."""
     global _numpy_interp_fused
+    if reproducible():
+        return False
     if _numpy_interp_fused is None:
         np = _sys.modules.get("numpy")
         if np is None:

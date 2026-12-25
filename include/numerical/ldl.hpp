@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "factorizations.hpp"
 
 namespace numerical {
@@ -25,20 +26,20 @@ namespace numerical {
     //! \brief LAPACK's measure of a real entry, `|x|`.
     [[nodiscard]] inline double pivot_size(double x)
     {
-      return std::abs(x);
+      return detail::libm::abs(x);
     }
 
     //! \brief LAPACK's measure of a complex entry, `CABS1`: `|Re z| + |Im z|`.
     [[nodiscard]] inline double pivot_size(const std::complex<double>& z)
     {
-      return std::abs(z.real()) + std::abs(z.imag());
+      return detail::libm::abs(z.real()) + detail::libm::abs(z.imag());
     }
 
     //! \brief A real diagonal entry's measure, `|x|`, whatever \p hermitian.
     [[nodiscard]] inline double diagonal_size(double x,
                                               bool /*hermitian*/)
     {
-      return std::abs(x);
+      return detail::libm::abs(x);
     }
 
     //! \brief A complex diagonal entry's measure: `|Re z|` for a Hermitian matrix (`hetf2`), `CABS1` for a symmetric
@@ -46,7 +47,7 @@ namespace numerical {
     [[nodiscard]] inline double diagonal_size(const std::complex<double>& z,
                                               bool                        hermitian)
     {
-      return hermitian ? std::abs(z.real()) : pivot_size(z);
+      return hermitian ? detail::libm::abs(z.real()) : pivot_size(z);
     }
 
     //! \brief A real \p x as it is.
@@ -168,7 +169,7 @@ namespace numerical {
     {
       using C = std::complex<double>;
       const C      below {a[((k + 1) * n) + k]};
-      const double d     {std::hypot(below.real(), below.imag())};
+      const double d     {detail::libm::hypot(below.real(), below.imag())};
       const double d11   {a[((k + 1) * n) + k + 1].real() / d};
       const double d22   {a[(k * n) + k].real() / d};
       const double t     {1.0 / ((d11 * d22) - 1.0)};
@@ -527,7 +528,7 @@ namespace numerical {
         auto j {static_cast<std::ptrdiff_t>(end) - 1};
         while (j > static_cast<std::ptrdiff_t>(k0)) {
           const auto        jj {static_cast<std::size_t>(j)};
-          const std::size_t jp {static_cast<std::size_t>(std::abs(pivots[jj])) - 1};
+          const std::size_t jp {static_cast<std::size_t>(detail::libm::abs(pivots[jj])) - 1};
           j -= pivots[jj] < 0 ? 2 : 1;
           if (jp != jj && j >= static_cast<std::ptrdiff_t>(k0)) {
             for (std::size_t c {k0}; c <= static_cast<std::size_t>(j); ++c) {
@@ -591,7 +592,7 @@ namespace numerical {
           ldu[(i * n) + j] = lower ? w[(i * n) + j] : w[((n - 1 - i) * n) + (n - 1 - j)];
         }
         const std::ptrdiff_t p   {lower ? found[i] : found[n - 1 - i]};
-        const std::ptrdiff_t row {lower ? std::abs(p) : static_cast<std::ptrdiff_t>(n) + 1 - std::abs(p)};
+        const std::ptrdiff_t row {lower ? detail::libm::abs(p) : static_cast<std::ptrdiff_t>(n) + 1 - detail::libm::abs(p)};
         ipiv[i] = p > 0 ? row : -row;
       }
       shape(ldu, ipiv, lower, hermitian);

@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "banded.hpp"
 #include "blas.hpp"
 #include "memory.hpp"
@@ -155,7 +156,7 @@ namespace numerical {
                                              double steps,
                                              double safety)
     {
-      return 1.0 / ((safety * std::pow(d, 1.0 / steps)) + (safety * 1e-6));
+      return 1.0 / ((safety * detail::libm::pow(d, 1.0 / steps)) + (safety * 1e-6));
     }
   } // namespace detail
 
@@ -292,7 +293,7 @@ namespace numerical {
     {
       lsoda_interpolant p {.step = h_, .order = last_order_, .columns = buffer<double>(history_.begin(), history_.begin() + static_cast<std::ptrdiff_t>((last_order_ + 1) * n_))};
       if (order_ < last_order_) {   // the last column was left at the scale of the step taken
-        const double scale {std::pow(h_ / last_h_, static_cast<double>(last_order_))};
+        const double scale {detail::libm::pow(h_ / last_h_, static_cast<double>(last_order_))};
         std::for_each(p.columns.end() - static_cast<std::ptrdiff_t>(n_), p.columns.end(), [scale](double& x) { x *= scale; });
       }
       return p;
@@ -824,7 +825,7 @@ namespace numerical {
       if (!(there * 5.0 >= 5.0 * here)) {
         return 0.0;
       }
-      return std::pow(std::max(0.001, there), 1.0 / steps) * error > 1000.0 * epsilon_ * predicted_norm_ ? there : 0.0;
+      return detail::libm::pow(std::max(0.001, there), 1.0 / steps) * error > 1000.0 * epsilon_ * predicted_norm_ ? there : 0.0;
     }
 
     //! \brief The \p ratio of an Adams step within the region of stability, \p reach the step times the Lipschitz constant.

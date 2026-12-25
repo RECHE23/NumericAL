@@ -29,7 +29,7 @@ def _norm(x):
 def _power(x, exponent):
     """``x ** exponent`` of a float, infinite where it overflows and for a zero `x` to a negative one."""
     try:
-        return x ** exponent
+        return _nl._libm("pow", x, exponent)
     except (OverflowError, ZeroDivisionError):
         return _math.inf
 
@@ -180,7 +180,7 @@ class OdeSolver:
         if d1 <= 1e-15 and d2 <= 1e-15:
             h1 = max(1e-6, h0 * 1e-3)
         else:
-            h1 = (0.01 / max(d1, d2)) ** (1 / (order + 1))
+            h1 = _nl._libm("pow", 0.01 / max(d1, d2), 1 / (order + 1))
         return min(100 * h0, h1, length, self.max_step)
 
     def _least_step(self):
@@ -454,7 +454,7 @@ class DOP853(_RungeKutta):
 
     def _error_norm(self, h, scale):
         errors = _combination(self.E, self.K) / scale
-        fifth, third = (float(_nl.linalg.norm(errors[k])) ** 2 for k in range(2))
+        fifth, third = (_nl._squared(float(_nl.linalg.norm(errors[k]))) for k in range(2))
         if fifth == 0 and third == 0:
             return 0.0
         return abs(h) * fifth / _math.sqrt((fifth + 0.01 * third) * self.n)
@@ -490,7 +490,7 @@ class _Implicit(OdeSolver):
     """What Radau and BDF share: the Jacobian, given or by finite differences, and the systems it enters."""
 
     def _prepare(self, jac, sparsity):
-        self.newton_tol = max(10 * _EPS / self.rtol, min(0.03, self.rtol ** 0.5))
+        self.newton_tol = max(10 * _EPS / self.rtol, min(0.03, _math.sqrt(self.rtol)))
         self.identity = _nl.eye(self.n, dtype=self.y.dtype)
         self.factor = None
         if jac is None:
@@ -564,7 +564,7 @@ class _Implicit(OdeSolver):
             factor = _nl.where(h == 0, factor * 10, factor)
             h = (y + factor * size) - y
         change, largest, scale = self._changes(t, y, f, h, list(range(self.n)))
-        lost = _nl.nonzero(largest < _EPS ** 0.875 * scale)[0].tolist()
+        lost = _nl.nonzero(largest < _nl._libm("pow", _EPS, 0.875) * scale)[0].tolist()
         if lost:  # those again with a longer step, kept where the change stands out more
             longer = factor * 10
             h_longer = (y + longer * size) - y
@@ -593,7 +593,7 @@ def _column_groups(structure):
     return groups
 
 
-_ROOT6 = 6 ** 0.5
+_ROOT6 = _math.sqrt(6)
 
 
 class Radau(_Implicit):
@@ -604,8 +604,9 @@ class Radau(_Implicit):
     _C = ((4 - _ROOT6) / 10, (4 + _ROOT6) / 10, 1)
     _E = _nl.asarray([(-13 - 7 * _ROOT6) / 3, (-13 + 7 * _ROOT6) / 3, -1 / 3])
     # the eigenvalues of the tableau's inverse, and the matrix that diagonalises it by blocks with its inverse
-    _REAL = 3 + 3 ** (2 / 3) - 3 ** (1 / 3)
-    _COMPLEX = 3 + 0.5 * (3 ** (1 / 3) - 3 ** (2 / 3)) - 0.5j * (3 ** (5 / 6) + 3 ** (7 / 6))
+    # (from the doubles nearest 3^(1/3), 3^(2/3), 3^(5/6) and 3^(7/6), which a C library's pow may miss)
+    _REAL = 3 + 2.080083823051904 - 1.4422495703074083
+    _COMPLEX = 3 + 0.5 * (1.4422495703074083 - 2.080083823051904) - 0.5j * (2.498049532966813 + 3.6028108655280087)
     _T = _nl.asarray([[0.09443876248897524, -0.14125529502095421, 0.03002919410514742],
                       [0.25021312296533332, 0.20412935229379994, -0.38294211275726192],
                       [1, 1, 0]])
@@ -649,7 +650,7 @@ class Radau(_Implicit):
             size = _norm(change / scale)
             if old is not None:
                 rate = size / old
-                if rate >= 1 or rate ** (self._ITERATIONS - k) / (1 - rate) * size > self.newton_tol:
+                if rate >= 1 or _nl._libm("pow", rate, self._ITERATIONS - k) / (1 - rate) * size > self.newton_tol:
                     return False, k + 1, Z, rate
             W = W + change
             Z = _nl.matmul(self._T, W)
@@ -663,7 +664,7 @@ class Radau(_Implicit):
         """The factor of the next step, from the last two errors where there are two (Hairer and Wanner, II, IV.8)."""
         multiplier = 1
         if error_norm_old is not None and h_abs_old is not None and error_norm != 0:
-            multiplier = h_abs / h_abs_old * (error_norm_old / error_norm) ** 0.25
+            multiplier = h_abs / h_abs_old * _nl._libm("pow", error_norm_old / error_norm, 0.25)
         return min(1, multiplier) * _power(error_norm, -0.25)
 
     def _step_impl(self):
@@ -795,7 +796,7 @@ class BDF(_Implicit):
             size = _norm(change / scale)
             if old is not None:
                 rate = size / old
-                if rate >= 1 or rate ** (self._ITERATIONS - k) / (1 - rate) * size > self.newton_tol:
+                if rate >= 1 or _nl._libm("pow", rate, self._ITERATIONS - k) / (1 - rate) * size > self.newton_tol:
                     return False, k + 1, y, d
             y = y + change
             d = d + change
@@ -844,7 +845,7 @@ class BDF(_Implicit):
             error_norm = _norm(self._ERROR[order] * d / scale)
             if not error_norm > 1:
                 break
-            factor = max(0.2, safety * error_norm ** (-1 / (order + 1)))
+            factor = max(0.2, safety * _nl._libm("pow", error_norm, -1 / (order + 1)))
             h_abs *= factor
             self._rescale(factor)
 

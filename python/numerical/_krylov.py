@@ -6,12 +6,13 @@ import math as _math
 import warnings as _warnings
 
 import numerical as _nl
+from numerical._complex import number_of, total_of
 from numerical._linear_operator import IdentityOperator, LinearOperator, aslinearoperator
 
 
 def _dot(x, y):
     """The inner product of `x`, conjugated, and `y`, a Python number."""
-    return _nl.vdot(x, y).item()
+    return number_of(_nl.vdot(x, y).item())
 
 
 def _norm(x):
@@ -350,11 +351,12 @@ def _rotation(f, g):
     `r`."""
     if g == 0:
         return 1.0, 0.0, f
+    size_f, size_g = _nl._libm("abs", f), _nl._libm("abs", g)
     if f == 0:
-        return 0.0, g.conjugate() / abs(g), abs(g)
-    length = _math.hypot(abs(f), abs(g))
-    phase = f / abs(f)
-    return abs(f) / length, phase * g.conjugate() / length, phase * length
+        return 0.0, g.conjugate() / size_g, size_g
+    length = _nl._libm("hypot", size_f, size_g)
+    phase = f / size_f
+    return size_f / length, phase * g.conjugate() / length, phase * length
 
 
 def _rotated(rotation, column, k):
@@ -551,11 +553,11 @@ def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None, ca
         xi = _norm(z)
         gamma_before, theta_before = gamma, theta
         theta = rho / (gamma_before * abs(beta))
-        gamma = 1 / _math.sqrt(1 + theta ** 2)
+        gamma = 1 / _math.sqrt(1 + _nl._squared(theta))
         if abs(gamma) < s.eps:
             return x, -12
-        eta *= -(rho_before / beta) * (gamma / gamma_before) ** 2
-        kept = (theta_before * gamma) ** 2
+        eta *= -(rho_before / beta) * _nl._squared(gamma / gamma_before)
+        kept = _nl._squared(theta_before * gamma)
         d = kept * d + eta * p if iteration else eta * p
         e = kept * e + eta * Ap if iteration else eta * Ap
         x = x + d
@@ -612,11 +614,11 @@ def tfqmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=N
             alpha = _over(rho, curvature)
             following = u - alpha * v
         w = w - alpha * Au
-        d = u + _over(theta ** 2, alpha) * eta * d
+        d = u + _over(_nl._squared(theta), alpha) * eta * d
         theta = _over(_norm(w), tau)
-        c = _math.sqrt(1.0 / (1 + theta ** 2))
+        c = _math.sqrt(1.0 / (1 + _nl._squared(theta)))
         tau *= theta * c
-        eta = c ** 2 * alpha
+        eta = _nl._squared(c) * alpha
         x = x + eta * s.psolve(d)
         if callback is not None:
             callback(x)
@@ -632,7 +634,7 @@ def tfqmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=N
             rho = _dot(r, w)
             beta = _over(rho, before)
             u = w + beta * u
-            v = beta * Au + beta ** 2 * v
+            v = beta * Au + _nl._squared(beta) * v
             Au = s.psolve(s.matvec(u))
             v = v + Au
     if show:
@@ -688,13 +690,13 @@ def _flexible_arnoldi(s, matvec, v0, m, atol, rpsolve=_identity, against=(), out
     if not _nl.isfinite(_nl.asarray(R[-1][-1])):
         raise _nl.LinAlgError("the Krylov basis is not finite")
     triangle = _nl.asarray([[R[j][i] if i <= j else 0.0 for j in range(n)] for i in range(n)])
-    y = _nl.lstsq(triangle, _nl.asarray(rhs[:-1]))[0].tolist()
+    y = number_of(_nl.lstsq(triangle, _nl.asarray(rhs[:-1]))[0].tolist())
     return H, triangle, B, vs, zs, y, abs(rhs[-1])
 
 
 def _hessenberg_times(H, y):
     """The product of the Hessenberg matrix of columns `H` with `y`."""
-    return [sum((H[j][i] * y[j] for j in range(max(i - 1, 0), len(H))), 0.0) for i in range(len(H) + 1)]
+    return [total_of(H[j][i] * y[j] for j in range(max(i - 1, 0), len(H))) for i in range(len(H) + 1)]
 
 
 def _finite_rhs(s):
@@ -779,7 +781,7 @@ def _recycled(s, CU):
     us = [s.vector(u) for _, u in CU]
     cs = [s.matvec(u) if c is None else s.vector(c) for (c, _), u in zip(CU, us)]
     Q, R, P = _nl.qr(_nl.stack(cs, axis=1), mode="economic", pivoting=True)
-    R = R.tolist()
+    R = number_of(R.tolist())
     found = []
     for j in range(len(R)):
         u = us[P[j]]
@@ -794,7 +796,7 @@ def _recycled(s, CU):
 def _truncated(CU, triangle, B, k):
     """The ``k - 1`` pairs of `CU`'s span to keep, by the products `B` the last cycle took out of it."""
     D = _nl.solve(triangle.T, _nl.asarray(B)).T
-    W = _nl.svd(D)[0].T.tolist()
+    W = number_of(_nl.svd(D)[0].T.tolist())
     kept = []
     for weights in W[:k - 1]:
         c = _combination(weights, [c for c, _ in CU])
@@ -878,7 +880,7 @@ def gcrotmk(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=1000, M=None, callback
         y = [size * v for v in y]
         u = _combination(y, zs)
         for i, (_, before) in enumerate(CU):
-            u = u - sum((B[j][i] * y[j] for j in range(len(y))), 0.0) * before
+            u = u - total_of(B[j][i] * y[j] for j in range(len(y))) * before
         c = _combination(_hessenberg_times(H, y), vs)
         inverse = _over(1.0, _norm(c))
         if not _math.isfinite(inverse):
@@ -945,7 +947,7 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
     if check:
         def symmetric(name, a, b, c, d):
             square = _dot(a, b).real
-            if abs(square - _dot(c, d)) > (square + eps) * eps ** (1.0 / 3.0):
+            if abs(square - _dot(c, d)) > (square + eps) * _nl._libm("pow", eps, 1.0 / 3.0):
                 raise ValueError(f"non-symmetric {name}")
 
         w = s.matvec(y)
@@ -977,7 +979,7 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         if beta < 0:
             raise ValueError("non-symmetric matrix")
         beta = _math.sqrt(beta)
-        tnorm2 += alfa ** 2 + oldb ** 2 + beta ** 2
+        tnorm2 += _nl._squared(alfa) + _nl._squared(oldb) + _nl._squared(beta)
         if iteration == 1 and beta / beta1 <= 10 * eps:
             stop = -1  # b is an eigenvector
         # the last rotation, then the next
@@ -986,9 +988,9 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         gbar = sn * dbar - cs * alfa
         epsln = sn * beta
         dbar = -cs * beta
-        root = _math.hypot(gbar, dbar)
+        root = _nl._libm("hypot", gbar, dbar)
         ar_norm = phibar * root
-        gamma = max(_math.hypot(gbar, beta), eps)
+        gamma = max(_nl._libm("hypot", gbar, beta), eps)
         cs = gbar / gamma
         sn = beta / gamma
         phi = cs * phibar
@@ -1164,7 +1166,7 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         beta = _norm(u)
         if beta > 0:
             u = 1 / beta * u
-            a_norm = _math.sqrt(a_norm ** 2 + alfa ** 2 + beta ** 2 + damp ** 2)
+            a_norm = _math.sqrt(_nl._squared(a_norm) + _nl._squared(alfa) + _nl._squared(beta) + _nl._squared(damp))
             v = A.rmatvec(u) - beta * v
             alfa = _norm(v)
             if alfa > 0:
@@ -1172,7 +1174,7 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         # the damping's rotation, then the one of the subdiagonal
         rhobar1, psi = rhobar, 0.0
         if damp > 0:
-            rhobar1 = _math.sqrt(rhobar ** 2 + damp ** 2)
+            rhobar1 = _math.sqrt(_nl._squared(rhobar) + _nl._squared(damp))
             psi = damp / rhobar1 * phibar
             phibar = rhobar / rhobar1 * phibar
         cs, sn, rho = _rotation_of_reals(rhobar1, beta)
@@ -1184,24 +1186,24 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         dk = _over(1, rho) * w
         x = x + _over(phi, rho) * w
         w = v + _over(-theta, rho) * w
-        ddnorm += _norm(dk) ** 2
+        ddnorm += _nl._squared(_norm(dk))
         if calc_var:
             var = var + dk ** 2
         # the norm of x, by a rotation on the right
         delta = sn2 * rho
         gambar = -cs2 * rho
         rhs = phi - delta * z
-        x_norm = _math.sqrt(xxnorm + _over(rhs, gambar) ** 2)
-        gamma = _math.sqrt(gambar ** 2 + theta ** 2)
+        x_norm = _math.sqrt(xxnorm + _nl._squared(_over(rhs, gambar)))
+        gamma = _math.sqrt(_nl._squared(gambar) + _nl._squared(theta))
         cs2, sn2, z = _over(gambar, gamma), _over(theta, gamma), _over(rhs, gamma)
-        xxnorm += z ** 2
+        xxnorm += _nl._squared(z)
         # the estimates and the tests
         a_cond = a_norm * _math.sqrt(ddnorm)
-        res2 += psi ** 2
-        r2_norm = r1_norm = _math.sqrt(phibar ** 2 + res2)
+        res2 += _nl._squared(psi)
+        r2_norm = r1_norm = _math.sqrt(_nl._squared(phibar) + res2)
         ar_norm = alfa * abs(tau)
         if damp > 0:
-            square = r2_norm ** 2 - damp ** 2 * xxnorm
+            square = _nl._squared(r2_norm) - _nl._squared(damp) * xxnorm
             r1_norm = -_math.sqrt(-square) if square < 0 else _math.sqrt(square)
         test1 = _over(r2_norm, b_norm)
         test2 = ar_norm / (a_norm * r2_norm + eps)
@@ -1338,7 +1340,7 @@ def lsmr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, maxiter=None, show=Fa
         tautildeold = _over(zetaold - thetatildeold * tautildeold, rhotildeold)
         taud = _over(zeta - thetatilde * tautildeold, rhodold)
         d += betacheck * betacheck
-        r_norm = _math.sqrt(d + (betad - taud) ** 2 + betadd * betadd)
+        r_norm = _math.sqrt(d + _nl._squared(betad - taud) + betadd * betadd)
         square += beta * beta
         a_norm = _math.sqrt(square)
         square += alpha * alpha

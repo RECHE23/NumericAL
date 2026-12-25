@@ -1,0 +1,447 @@
+// The reproducible mode (reproducible.hpp) and its elementary functions (own_math.hpp): the double nearest the exact value,
+// as CORE-MATH's correctly rounded functions give it, or the next; C's Annex F at the edges; the mode's reach.
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <numbers>
+#include <utility>
+#include <vector>
+
+#include <sciforge/test/framework.hpp>
+#include "numerical/numerical.hpp"
+
+namespace {
+
+  namespace own = numerical::detail;
+  using numerical::detail::number_pair;
+
+  constexpr double infinite {std::numeric_limits<double>::infinity()};
+  constexpr double quiet    {std::numeric_limits<double>::quiet_NaN()};
+  constexpr double largest  {std::numeric_limits<double>::max()};
+
+  //! \brief The reproducible mode on for a scope, then as it was.
+  class reproducible_scope
+  {
+  public:
+
+    reproducible_scope()
+      : before_ {numerical::set_reproducible(true)}
+    {}
+
+    ~reproducible_scope()
+    {
+      (void)numerical::set_reproducible(before_);
+    }
+
+    reproducible_scope(const reproducible_scope&)            = delete;
+    reproducible_scope(reproducible_scope&&)                 = delete;
+    reproducible_scope& operator=(const reproducible_scope&) = delete;
+    reproducible_scope& operator=(reproducible_scope&&)      = delete;
+
+  private:
+
+    bool before_;
+  };
+
+  //! \brief A point and a function's value there.
+  struct sample
+  {
+    double x;     //!< The point.
+    double value; //!< The double nearest the exact value.
+  };
+
+  //! \brief Two arguments and a function's value there.
+  struct pair_sample
+  {
+    double a;     //!< The first.
+    double b;     //!< The second.
+    double value; //!< The double nearest the exact value.
+  };
+
+  //! \brief Whether \p got is \p expected or a double beside it, the same zero, infinity or NaN.
+  bool close(double got,
+             double expected)
+  {
+    if (std::isnan(expected) || std::isinf(expected) || expected == 0.0) {
+      return std::isnan(expected) ? std::isnan(got) : (got == expected && std::signbit(got) == std::signbit(expected));
+    }
+    return got >= std::nextafter(expected, -infinite) && got <= std::nextafter(expected, infinite);
+  }
+
+  template <std::size_t N>
+  bool all_close(double (                    *f )(double) noexcept,
+                 const std::array<sample, N>& samples)
+  {
+    bool good {true};
+    for (const sample& s : samples) {
+      good = good && close(f(s.x), s.value);
+    }
+    return good;
+  }
+
+  template <std::size_t N>
+  bool all_close(double (*f)(double, double) noexcept,
+                 const std::array<pair_sample, N>& samples)
+  {
+    bool good {true};
+    for (const pair_sample& s : samples) {
+      good = good && close(f(s.a, s.b), s.value);
+    }
+    return good;
+  }
+
+  constexpr std::array<sample, 7> log_samples {{
+    {.x = 0x1.6666666666666p-1, .value = -0x1.6d3c324e13f5p-2},
+    {.x = 0x1.4cccccccccccdp+0, .value = 0x1.0ca937be1b9dcp-2},
+    {.x = 0x1.000001ad7f29bp+0, .value = 0x1.ad7f2847b6492p-24},
+    {.x = 0x1.4p+3, .value = std::numbers::ln10},
+    {.x = 0x1.7e43c8800759cp+996, .value = 0x1.5963447f87fb5p+9},
+    {.x = 0x1.b9cd12959408p-1029, .value = -0x1.6459f44103e87p+9},
+    {.x = 0x1p-1074, .value = -0x1.74385446d71c3p+9},
+  }};
+
+  constexpr std::array<sample, 4> log2_samples {{
+    {.x = 0x1.6666666666666p-1, .value = -0x1.0776228967d13p-1},
+    {.x = 0x1p+3, .value = 0x1.8p+1},
+    {.x = 0x1.56e1fc2f8f359p-997, .value = -0x1.f24a09f1a8b89p+9},
+    {.x = 0x1.8p+1, .value = 0x1.95c01a39fbd68p+0},
+  }};
+
+  constexpr std::array<sample, 3> log10_samples {{
+    {.x = 0x1.f4p+9, .value = 0x1.8p+1},
+    {.x = 0x1.47ae147ae147bp-6, .value = -0x1.b2efb2bd8218p+0},
+    {.x = 0x1.24a35bcdc760fp+667, .value = 0x1.91b0b0b0b78ccp+7},
+  }};
+
+  constexpr std::array<sample, 6> exp_samples {{
+    {.x = 0x1p+0, .value = std::numbers::e},
+    {.x = -0x1.a666666666666p+1, .value = 0x1.2e259bb85be85p-5},
+    {.x = 0x1.5e0cccccccccdp+9, .value = 0x1.058614179b2a5p+1010},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.000000044b83p+0},
+    {.x = -0x1.684p+9, .value = 0x1.73c23ffcp-1040},
+    {.x = -0x1.748p+9, .value = 0x1p-1074},
+  }};
+
+  constexpr std::array<sample, 4> exp2_samples {{
+    {.x = 0x1p-1, .value = std::numbers::sqrt2},
+    {.x = -0x1.cp+2, .value = 0x1p-7},
+    {.x = 0x1.f42p+9, .value = 0x1.306fe0a31b715p+1000},
+    {.x = -0x1.092p+10, .value = 0x1.6a08p-1061},
+  }};
+
+  constexpr std::array<sample, 10> sine_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.2e9cd95baba33p-2},
+    {.x = 0x1.8p+1, .value = 0x1.210386db6d55bp-3},
+    {.x = 0x1.f44p+9, .value = 0x1.fd948c50a7a0dp-1},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.12e0be826d695p-30},
+    {.x = 0x1.000018p+20, .value = 0x1.edfd304b953b9p-1},
+    {.x = -0x1.dcd65p+29, .value = -0x1.1778cae83c69bp-1},
+    {.x = 0x1.0f0cf064dd592p+73, .value = -0x1.b453ab76bf397p-1},
+    {.x = -0x1.e42d130773b76p+1023, .value = 0x1.30c567d277075p-1},
+    {.x = 0x1.921fb54442d18p+600, .value = 0x1.e36d20021864cp-1},
+    {.x = 0x1p+100, .value = -0x1.be8ed97ac1f59p-1},
+  }};
+
+  constexpr std::array<sample, 8> cosine_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.e921dd42f09bap-1},
+    {.x = 0x1.8p+1, .value = -0x1.fae04be85e5d2p-1},
+    {.x = 0x1.f44p+9, .value = 0x1.8dbff75eb664fp-4},
+    {.x = 0x1.000018p+20, .value = -0x1.0d3669fe6c521p-2},
+    {.x = -0x1.dcd65p+29, .value = 0x1.acff8c7364234p-1},
+    {.x = 0x1.0f0cf064dd592p+73, .value = 0x1.0be2cef01c8f4p-1},
+    {.x = 0x1.e42d130773b76p+1023, .value = 0x1.9b6913f41bde3p-1},
+    {.x = 0x1.6ac5b262ca1ffp+849, .value = -0x1.14ae72e6ba22fp-61},
+  }};
+
+  constexpr std::array<sample, 6> tan_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.3cc2a44e29998p-2},
+    {.x = -0x1.8p+1, .value = 0x1.23ef71254b86fp-3},
+    {.x = 0x1.921fb54442d18p+0, .value = 0x1.d02967c31cdb5p+53},
+    {.x = 0x1.e848p+19, .value = -0x1.7e9768ab734cp-2},
+    {.x = -0x1.0f0cf064dd592p+73, .value = 0x1.a0f79c1b6b257p+0},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.12e0be826d695p-30},
+  }};
+
+  constexpr std::array<sample, 6> asin_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.380159e14f6ffp-2},
+    {.x = -0x1.ccccccccccccdp-1, .value = -0x1.1ea93705fa172p+0},
+    {.x = 0x1p+0, .value = 0x1.921fb54442d18p+0},
+    {.x = -0x1p+0, .value = -0x1.921fb54442d18p+0},
+    {.x = 0x1.6a09e65dc27dfp-1, .value = 0x1.921fb535d8c9cp-1},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.12e0be826d695p-30},
+  }};
+
+  constexpr std::array<sample, 7> acos_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.441f5ecbeef59p+0},
+    {.x = -0x1.ccccccccccccdp-1, .value = 0x1.586476251e745p+1},
+    {.x = 0x1p+0, .value = 0x0p+0},
+    {.x = -0x1p+0, .value = std::numbers::pi},
+    {.x = 0x1.fffeb074a771dp-1, .value = 0x1.25160dad27316p-8},
+    {.x = -0x1.3333333333333p-1, .value = 0x1.1b6e192ebbe44p+1},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.921fb53ff74e9p+0},
+  }};
+
+  constexpr std::array<sample, 5> asinh_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.2ec4ea565fcc1p-2},
+    {.x = -0x1.4p+4, .value = -0x1.d841a9abe2ebbp+1},
+    {.x = 0x1.4f8b588e368f1p-17, .value = 0x1.4f8b588e1e8a2p-17},
+    {.x = 0x1.7e43c8800759cp+996, .value = 0x1.59bbfd8b83e44p+9},
+    {.x = -0x1.12e0be826d695p-30, .value = -0x1.12e0be826d695p-30},
+  }};
+
+  constexpr std::array<sample, 4> acosh_samples {{
+    {.x = 0x1p+0, .value = 0x0p+0},
+    {.x = 0x1.0000a7c5ac472p+0, .value = 0x1.2515eda9e793p-8},
+    {.x = 0x1.8p+1, .value = 0x1.c34366179d427p+0},
+    {.x = 0x1.7e43c8800759cp+996, .value = 0x1.59bbfd8b83e44p+9},
+  }};
+
+  constexpr std::array<sample, 4> atanh_samples {{
+    {.x = 0x1.3333333333333p-2, .value = 0x1.3cf2b50617c95p-2},
+    {.x = -0x1.fae147ae147aep-1, .value = -0x1.52c581997cd85p+1},
+    {.x = 0x1.a36e2eb1c432dp-14, .value = 0x1.a36e2ec938ff8p-14},
+    {.x = 0x1.12e0be826d695p-30, .value = 0x1.12e0be826d695p-30},
+  }};
+
+  constexpr std::array<pair_sample, 10> pow_samples {{
+    {.a = 0x1p+1, .b = 0x1p-1, .value = std::numbers::sqrt2},
+    {.a = 0x1.4p+3, .b = -0x1.8p+1, .value = 0x1.0624dd2f1a9fcp-10},
+    {.a = 0x1.00068db8bac71p+0, .b = 0x1.117p+16, .value = 0x1.120ff6a767154p+10},
+    {.a = 0x1.3333333333333p-2, .b = 0x1.9p+7, .value = 0x1.85e0ec1235ca8p-348},
+    {.a = -0x1p+1, .b = 0x1.8p+1, .value = -0x1p+3},
+    {.a = -0x1p+1, .b = 0x1p+2, .value = 0x1p+4},
+    {.a = 0x1.8p+1, .b = -0x1.5ep+9, .value = 0x0p+0},
+    {.a = 0x1.8p+1, .b = 0x1.5ep+9, .value = infinite},
+    {.a = 0x1.2688b70e62bp-1030, .b = 0x1p-2, .value = 0x1.76f469c18674cp-258},
+    {.a = -0x1.8p+0, .b = 0x1p+53, .value = infinite},
+  }};
+
+  constexpr std::array<pair_sample, 10> atan2_samples {{
+    {.a = 0x1p+0, .b = 0x1p+1, .value = 0x1.dac670561bb4fp-2},
+    {.a = 0x1p+1, .b = 0x1p+0, .value = 0x1.1b6e192ebbe44p+0},
+    {.a = -0x1p+0, .b = 0x1p+1, .value = -0x1.dac670561bb4fp-2},
+    {.a = 0x1p+0, .b = -0x1p+1, .value = 0x1.56c6e7397f5aep+1},
+    {.a = 0x1p+1, .b = -0x1p+0, .value = 0x1.0468a8ace4df6p+1},
+    {.a = -0x1.8p+1, .b = -0x1p+0, .value = -0x1.e47df3d0dd4d1p+0},
+    {.a = 0x1.79ca10c924223p-67, .b = 0x1.4p+2, .value = 0x1.2e3b40a0e9b4fp-69},
+    {.a = 0x1.79ca10c924223p-67, .b = -0x1.4p+2, .value = std::numbers::pi},
+    {.a = 0x1.2688b70e62bp-1030, .b = 0x1.2688b70e62bp-1029, .value = 0x1.dac670561bb4fp-2},
+    {.a = 0x1.2688b70e62bp-1030, .b = -0x1.b9cd12959408p-1029, .value = 0x1.68f095fdf593cp+1},
+  }};
+
+  constexpr std::array<pair_sample, 6> hypot_samples {{
+    {.a = 0x1.8p+1, .b = 0x1p+2, .value = 0x1.4p+2},
+    {.a = 0x1.7e43c8800759cp+996, .b = 0x1.7e43c8800759cp+997, .value = 0x1.ab629052228b2p+997},
+    {.a = 0x1.56e1fc2f8f359p-997, .b = 0x1.01297d23ab683p-995, .value = 0x1.0f1297202ba7fp-995},
+    {.a = 0x1p+0, .b = 0x1.79ca10c924223p-67, .value = 0x1p+0},
+    {.a = 0x1.999999999999ap-4, .b = 0x1.6666666666666p-1, .value = 0x1.6a09e667f3bccp-1},
+    {.a = 0x1.4p+2, .b = 0x1.0c6f7a0b5ed8dp-20, .value = 0x1.4000000000071p+2},
+  }};
+} // namespace
+
+TEST(own_logarithms)
+{
+  EXPECT(all_close(&own::own_log, log_samples) && all_close(&own::own_log2, log2_samples) && all_close(&own::own_log10, log10_samples));
+  EXPECT(own::own_log2(0x1p-1074) == -1074.0 && own::own_log10(1e22) == 22.0);
+  for (const auto f : {&own::own_log, &own::own_log2, &own::own_log10}) {
+    EXPECT(f(1.0) == 0.0 && f(0.0) == -infinite && f(-0.0) == -infinite && f(infinite) == infinite);
+    EXPECT(std::isnan(f(-1.0)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+  }
+}
+
+TEST(own_exponentials)
+{
+  EXPECT(all_close(&own::own_exp, exp_samples) && all_close(&own::own_exp2, exp2_samples));
+  for (const auto f : {&own::own_exp, &own::own_exp2}) {
+    EXPECT(f(0.0) == 1.0 && f(-infinite) == 0.0 && f(-2000.0) == 0.0 && f(infinite) == infinite && f(2000.0) == infinite && std::isnan(f(quiet)));
+  }
+  EXPECT(close(own::own_exp(own::own_log(27.0) / 3.0), 3.0) && own::own_cbrt(27.0) == 3.0 && close(own::own_cbrt(-1e-310), -0x1.a9d1b0b5d7427p-344));
+  EXPECT(own::own_cbrt(0.0) == 0.0 && std::signbit(own::own_cbrt(-0.0)) && own::own_cbrt(-infinite) == -infinite && std::isnan(own::own_cbrt(quiet)));
+}
+
+TEST(own_circular_functions)
+{
+  EXPECT(all_close(&own::own_sine<false>, sine_samples) && all_close(&own::own_sine<true>, cosine_samples) && all_close(&own::own_tan, tan_samples));
+  EXPECT(all_close(&own::own_asin, asin_samples) && all_close(&own::own_acos, acos_samples));
+  for (const auto f : {&own::own_sine<false>, &own::own_sine<true>, &own::own_tan}) {
+    EXPECT(std::isnan(f(infinite)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+  }
+  for (const auto f : {&own::own_asin, &own::own_acos}) {
+    EXPECT(std::isnan(f(1.5)) && std::isnan(f(-infinite)) && std::isnan(f(quiet)));
+  }
+  EXPECT(std::signbit(own::own_sine<false>(-0.0)) && std::signbit(own::own_tan(-0.0)) && std::signbit(own::own_asin(-0.0)));
+}
+
+TEST(own_reduction_of_far_angles)
+{
+  // sin² + cos² = 1 and sin(2x) = 2 sin x cos x across the exponents, where a wrong digit of 1/(2π) would show
+  bool good {true};
+  for (int e {21}; e < 1023; ++e) {
+    const double x {std::ldexp(1.2345678901234567, e)};
+    const double s {own::own_sine<false>(x)};
+    const double c {own::own_sine<true>(x)};
+    good = good && std::abs((s * s) + (c * c) - 1.0) < 1e-15 && std::abs(own::own_sine<false>(2.0 * x) - (2.0 * s * c)) < 1e-15;
+  }
+  EXPECT(good);
+}
+
+TEST(own_hyperbolic_functions)
+{
+  EXPECT(all_close(&own::own_asinh, asinh_samples) && all_close(&own::own_acosh, acosh_samples) && all_close(&own::own_atanh, atanh_samples));
+  EXPECT(std::signbit(own::own_asinh(-0.0)) && own::own_asinh(-infinite) == -infinite && std::isnan(own::own_asinh(quiet)));
+  EXPECT(own::own_acosh(infinite) == infinite && std::isnan(own::own_acosh(0.5)) && std::isnan(own::own_acosh(quiet)));
+  EXPECT(own::own_atanh(1.0) == infinite && own::own_atanh(-1.0) == -infinite && std::isnan(own::own_atanh(1.5)) && std::isnan(own::own_atanh(quiet)));
+}
+
+TEST(own_power)
+{
+  EXPECT(all_close(&own::own_pow, pow_samples) && own::own_pow(10.0, 22.0) == 1e22 && own::own_pow(0.0, 0.0) == 1.0);
+  EXPECT(own::own_pow(quiet, 0.0) == 1.0 && own::own_pow(1.0, quiet) == 1.0 && std::isnan(own::own_pow(quiet, 1.0)) && std::isnan(own::own_pow(2.0, quiet)));
+  EXPECT(own::own_pow(-1.0, infinite) == 1.0 && own::own_pow(2.0, infinite) == infinite && own::own_pow(0.5, infinite) == 0.0);
+  EXPECT(own::own_pow(2.0, -infinite) == 0.0 && own::own_pow(-0.5, -infinite) == infinite);
+  EXPECT(own::own_pow(0.0, 2.5) == 0.0 && own::own_pow(-0.0, -3.0) == -infinite && own::own_pow(-0.0, -2.0) == infinite && std::signbit(own::own_pow(-0.0, 3.0)));
+  EXPECT(own::own_pow(infinite, 0.1) == infinite && own::own_pow(-infinite, 3.0) == -infinite && own::own_pow(-infinite, -3.0) == 0.0);
+  EXPECT(std::isnan(own::own_pow(-8.0, 1.0 / 3.0)) && own::own_pow(10.0, 400.0) == infinite && own::own_pow(10.0, -400.0) == 0.0);
+}
+
+TEST(own_angle_and_length)
+{
+  EXPECT(all_close(&own::own_atan2, atan2_samples) && all_close(&own::own_hypot, hypot_samples));
+  const double pi {std::numbers::pi};
+  EXPECT(own::own_atan2(0.0, 1.0) == 0.0 && own::own_atan2(0.0, -1.0) == pi && own::own_atan2(-0.0, -0.0) == -pi && std::signbit(own::own_atan2(-0.0, 0.0)));
+  EXPECT(own::own_atan2(1.0, 0.0) == pi / 2 && own::own_atan2(-infinite, 3.0) == -pi / 2 && own::own_atan2(1.0, infinite) == 0.0 && own::own_atan2(1.0, -infinite) == pi);
+  EXPECT(own::own_atan2(infinite, infinite) == pi / 4 && close(own::own_atan2(infinite, -infinite), 3 * pi / 4));
+  EXPECT(std::isnan(own::own_atan2(quiet, 1.0)) && std::isnan(own::own_atan2(1.0, quiet)));
+  EXPECT(own::own_hypot(infinite, quiet) == infinite && own::own_hypot(quiet, -infinite) == infinite && std::isnan(own::own_hypot(quiet, 1.0)) && std::isnan(own::own_hypot(1.0, quiet)));
+  EXPECT(own::own_hypot(0.0, 0.0) == 0.0 && own::own_hypot(-3.0, 0.0) == 3.0 && own::own_hypot(largest, largest) == infinite);
+  EXPECT(own::pair_sqrt(number_pair {}).high == 0.0);
+}
+
+namespace {
+
+  //! \brief Each of the functions the library calls at \p x and \p y, in the mode that is on.
+  template <typename T>
+  std::array<T, 23> called(T x,
+                           T y)
+  {
+    namespace m = numerical::detail::libm;
+    return {m::exp(x), m::exp2(x), m::expm1(x), m::log(x), m::log2(x), m::log10(x), m::log1p(x), m::sin(x), m::cos(x), m::tan(x), m::asin(x), m::acos(x),
+            m::atan(x), m::sinh(x), m::cosh(x), m::tanh(x), m::asinh(x), m::acosh(x + T {1}), m::atanh(x), m::cbrt(x), m::pow(x, y), m::atan2(x, y), m::hypot(x, y)};
+  }
+
+  template <typename R>
+  bool modes_agree(R tolerance)
+  {
+    namespace m = numerical::detail::libm;
+    using C     = std::complex<R>;
+    const C    z                         {R(0.3), R(-1.2)};
+    const auto both                      {[&] {
+                                            return std::array<C, 7> {m::exp(z), m::log(z), m::pow(z, R(0.7)), m::polar(R(1.5), R(0.4)), C {m::abs(z)}, C {m::arg(z)}, C {m::abs(R(-2))}};
+                                          }};
+    const auto               reals_c     {called(R(0.37), R(2.3))};
+    const auto               complex_c   {both()};
+    const reproducible_scope on;
+    const auto               reals_own   {called(R(0.37), R(2.3))};
+    const auto               complex_own {both()};
+    bool                     good        {true};
+    for (std::size_t i {0}; i < reals_c.size(); ++i) {
+      good = good && std::abs(reals_c[i] - reals_own[i]) <= tolerance * std::abs(reals_c[i]);
+    }
+    for (std::size_t i {0}; i < complex_c.size(); ++i) {
+      good = good && std::abs(complex_c[i] - complex_own[i]) <= tolerance * std::abs(complex_c[i]);
+    }
+    return good;
+  }
+} // namespace
+
+TEST(reproducible_calls_agree_with_the_c_library)
+{
+  EXPECT(modes_agree<double>(1e-15));
+  EXPECT(modes_agree<float>(4e-7F));
+}
+
+TEST(reproducible_mode_and_the_kernel_limit)
+{
+  const numerical::gemm_path best {numerical::limit_gemm_path(numerical::gemm_path::amx)};
+  EXPECT(!numerical::reproducible() && !numerical::set_reproducible(true) && numerical::reproducible());
+  EXPECT(numerical::gemm_path_in_use() == numerical::gemm_path::portable);
+  EXPECT(numerical::limit_gemm_path(numerical::gemm_path::neon) == numerical::gemm_path::portable && numerical::reproducible());
+  EXPECT(numerical::limit_gemm_path(numerical::gemm_path::amx) == numerical::gemm_path::portable);
+  EXPECT(numerical::set_reproducible(true) && numerical::set_reproducible(false) && !numerical::reproducible());
+  EXPECT(numerical::gemm_path_in_use() == best);
+}
+
+namespace {
+  //! \brief A 64-bit FNV-1a hash of the bits of \p values.
+  template <typename Values>
+  std::uint64_t bits_of(const Values& values)
+  {
+    std::uint64_t hash {0xcbf29ce484222325U};
+    for (const double value : values) {
+      hash = (hash ^ std::bit_cast<std::uint64_t>(value)) * 0x100000001b3U;
+    }
+    return hash;
+  }
+
+  //! \brief The elements of \p a by rows.
+  std::vector<double> elements_of(const numerical::matrix<double>& a)
+  {
+    std::vector<double> out;
+    for (std::size_t i {0}; i < a.rows(); ++i) {
+      for (std::size_t j {0}; j < a.cols(); ++j) {
+        out.push_back(a(i, j));
+      }
+    }
+    return out;
+  }
+
+  //! \brief An `n × n` matrix whose elements are exact in every arithmetic.
+  numerical::matrix<double> drawn(std::size_t n)
+  {
+    numerical::buffer<double> a     (n * n);
+    std::uint32_t             state {12345U};
+    for (double& element : a) {
+      state   = (state * 69069U) + 1U;
+      element = std::ldexp(static_cast<double>(state), -31) - 1.0;
+    }
+    return numerical::matrix<double> {n, n, std::move(a)};
+  }
+} // namespace
+
+TEST(reproducible_bits)
+{
+  const reproducible_scope on;
+  const auto               a       {drawn(300)}; // an order where the processors' LUs would take panels of their own widths
+  const auto               product {a * a};
+  EXPECT(bits_of(elements_of(product)) == 0x90ffc085c0b4cf6aU);
+  const auto inverse               {numerical::inverse(a)};
+  EXPECT(bits_of(elements_of(inverse)) == 0x724ea298bdcc06cbU);
+  using C = std::complex<double>;
+  const numerical::tensor<C> z {{3}, {C {0.3, -1.2}, C {2.5, 0.75}, C {-1e-3, 4.0}}};
+  const numerical::tensor<C> w {{3}, {C {1.5, 0.1}, C {-0.4, 3.25}, C {2.0, 2.5}}};
+  std::vector<double>        parts;
+  for (const auto& t : {numerical::exp(z), numerical::log(z), numerical::sqrt(z), numerical::tan(z), numerical::tanh(z), z * w, z / w, numerical::pow(z, w), numerical::detail::numpy_multiply(z, w), numerical::detail::numpy_divide(z, w), numerical::detail::numpy_power(z, w)}) {
+    for (const C& value : t.data()) {
+      parts.push_back(value.real());
+      parts.push_back(value.imag());
+    }
+  }
+  EXPECT(bits_of(parts) == 0x864ebcf5bec51e8eU);
+  const numerical::tensor<double> x {{4}, {0.3, 1e7, 2.5, 800.0}};
+  parts.clear();
+  for (const auto& t : {numerical::exp(-x), numerical::exp2(-x), numerical::log(x), numerical::sin(x), numerical::cos(x), numerical::tan(x), numerical::log1p(x)}) {
+    parts.insert(parts.end(), t.data().begin(), t.data().end());
+  }
+  EXPECT(bits_of(parts) == 0x33b2f3a293fe8c5fU);
+  const numerical::tensor<float> f {{4}, {0.3F, 1e7F, 2.5F, 80.0F}};
+  parts.clear();
+  for (const auto& t : {numerical::exp(-f), numerical::log(f), numerical::sin(f), numerical::cos(f), numerical::tan(f), numerical::log1p(f)}) {
+    parts.insert(parts.end(), t.data().begin(), t.data().end());
+  }
+  EXPECT(bits_of(parts) == 0x248249e4203c2305U);
+}

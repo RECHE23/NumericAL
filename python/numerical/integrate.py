@@ -362,6 +362,8 @@ def _fuses():
     else as its wheels for this platform do (their arm64 compilers contract ``s + w · f``; the x86-64 ones have no
     multiply-add to contract it to)."""
     global _scipy_quad_fused
+    if _nl.reproducible():
+        return False
     if _scipy_quad_fused is None:
         scipy_integrate = _sys.modules.get("scipy.integrate")
         if scipy_integrate is None:

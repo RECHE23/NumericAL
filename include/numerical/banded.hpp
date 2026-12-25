@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "factorizations.hpp"
 #include "fft.hpp"
 
@@ -537,7 +538,7 @@ namespace numerical {
     for (std::size_t j {0}; j < n; ++j) { // column j holds rows j − upper … j + lower of A
       double column {0.0};
       for (std::size_t r {upper > j ? upper - j : 0}; r < std::min(lower + upper + 1, upper + n - j); ++r) {
-        column += std::abs(ab(r, j));
+        column += detail::libm::abs(ab(r, j));
       }
       one_norm = std::max(one_norm, column);
     }
@@ -831,12 +832,12 @@ namespace numerical {
     const tensor<C> eigenvalues {fft(tensor<T> {{n}, buffer<T>(c.begin(), c.end())})};
     double          largest     {0.0};
     for (const C& value : eigenvalues.data()) {
-      largest = std::max(largest, std::abs(value));
+      largest = std::max(largest, detail::libm::abs(value));
     }
     const double threshold {tol.value_or(largest * static_cast<double>(n) * std::numeric_limits<double>::epsilon())};
     bool         near      {false};
     for (const C& value : eigenvalues.data()) {
-      near = near || std::abs(value) <= threshold;
+      near = near || detail::libm::abs(value) <= threshold;
     }
     if (near && !least_squares) {
       throw singular_matrix_error("solve_circulant: near singular circulant matrix");
@@ -846,7 +847,7 @@ namespace numerical {
     for (std::size_t i {0}; i < n; ++i) {
       const C value {eigenvalues.data()[i]};
       for (std::size_t col {0}; col < k; ++col) {
-        quotients[(i * k) + col] = std::abs(value) <= threshold ? C {} : detail::quotient_of(transformed.data()[(i * k) + col], value);
+        quotients[(i * k) + col] = detail::libm::abs(value) <= threshold ? C {} : detail::quotient_of(transformed.data()[(i * k) + col], value);
       }
     }
     const tensor<C> x {ifft(tensor<C> {{n, k}, std::move(quotients)}, std::nullopt, 0)};

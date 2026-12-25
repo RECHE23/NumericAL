@@ -38,6 +38,7 @@
 #  define NUMERICAL_NEON_COMPILED // the arm64 fused tile is compiled in (tested with #ifdef only)
 #endif
 
+#include "reproducible.hpp"
 #include "parallel.hpp"
 #include "amx.hpp"
 #include "buffer.hpp"
@@ -140,13 +141,17 @@ namespace numerical::detail {
   }
 
   /*!
-   * \brief The path the next `double` product takes: the most capable one under the cap that runs here (each
-   *        path's probe is made once). Kept with its cap, one load, where each call walked the paths down from the cap
-   *        through their probes' guards: every small step of a decomposition asks (an LU of order 100 through
-   *        `dgetrf_` on one AVX2 core spent 5 % of its time here). A race stores the same value twice.
+   * \brief The path the next `double` product takes: the portable one in the reproducible mode, else the most capable one
+   *        under the cap that runs here (each path's probe is made once). Kept with its cap, one load, where each call
+   *        walked the paths down from the cap through their probes' guards: every small step of a decomposition asks (an
+   *        LU of order 100 through `dgetrf_` on one AVX2 core spent 5 % of its time here). A race stores the same value
+   *        twice.
    */
   [[nodiscard]] inline gemm_path gemm_path_current() noexcept
   {
+    if (reproducible()) {
+      return gemm_path::portable;
+    }
     const unsigned cap   {static_cast<unsigned>(gemm_path_cap().load(std::memory_order_relaxed))};
     const unsigned found {gemm_path_found().load(std::memory_order_relaxed)};
     if (found >> 3U == cap) {
@@ -168,7 +173,7 @@ namespace numerical::detail {
   [[nodiscard]] inline bool rows_fuse() noexcept
   {
 #ifdef NUMERICAL_NEON_COMPILED
-    return gemm_path_cap().load(std::memory_order_relaxed) != gemm_path::portable;
+    return !reproducible() && gemm_path_cap().load(std::memory_order_relaxed) != gemm_path::portable;
 #else
     return false;
 #endif
@@ -6274,7 +6279,7 @@ namespace numerical {
   inline gemm_path limit_gemm_path(gemm_path most) noexcept
   {
     detail::gemm_path_cap().store(most, std::memory_order_relaxed);
-    return detail::best_gemm_path(most); // probes only the paths at or below the cap
+    return detail::gemm_path_current(); // probes only the paths at or below the cap
   }
 
   //! \brief The path `double` matrix products take.

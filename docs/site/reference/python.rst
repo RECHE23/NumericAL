@@ -546,6 +546,8 @@ Threads, kernels and memory
 .. autofunction:: numerical.get_num_threads
 .. autofunction:: numerical.gemm_path
 .. autofunction:: numerical.limit_gemm_path
+.. autofunction:: numerical.set_reproducible
+.. autofunction:: numerical.reproducible
 .. autofunction:: numerical.release_memory
 .. autofunction:: numerical.get_include
 .. autofunction:: numerical.get_config

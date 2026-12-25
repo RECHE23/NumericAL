@@ -7,9 +7,50 @@
 - **The same bits on every x86-64 processor with AVX2 or AVX-512**, for one build: the AVX2 and AVX-512 kernels sum
   each block of lanes by one written tree (41 functions checked byte for byte, from `matmul` and `solve` to `eigh`,
   `svd`, `eig`, `qz` and `logm`).
-- **Not guaranteed:** the same bits between kernels (the portable one, NEON, AVX, the AMX coprocessor), between
+- **The same bits everywhere, in the reproducible mode**: on arm64 and x86-64, under Linux, macOS and Windows, whatever the
+  compiler ([below](#the-reproducible-mode)).
+- **Not guaranteed outside that mode:** the same bits between kernels (the portable one, NEON, AVX, the AMX coprocessor), between
   processor families, or between two compilers' builds; they differ in the last bits. NumericAL builds with
   `-ffp-contract=off`, so that neither compiler fuses a multiply-add the code does not write.
+
+## The reproducible mode
+
+`numerical.set_reproducible(True)`, or `NUMERICAL_REPRODUCIBLE=1` read at import (C++: `numerical::set_reproducible`), makes the same
+operands give the same bits on every processor, operating system and compiler:
+
+```python
+>>> import numerical
+>>> before = numerical.set_reproducible(True)
+>>> numerical.log(numerical.asarray([2.0, 10.0])).tolist()
+[0.6931471805599453, 2.302585092994046]
+>>> before = numerical.set_reproducible(before)
+
+```
+
+It is off at first, and holds for the whole process. On:
+
+- products and decompositions run on the `"portable"` kernel, whatever `limit_gemm_path` allows, with one block size on every processor;
+- `log`, `sin`, `power` and the other elementary functions are NumericAL's own, by tables and IEEE 754's operations, where the C library's
+  are each system's. Of millions of points drawn, none was further than the double next to the correctly rounded one;
+- nothing is rounded as the NumPy, the SciPy or the C library beside the process rounds it: NumPy's bits are then not always given.
+
+Some 900 answers (elementary functions, reductions, linear algebra, FFT, sparse solvers, integrals, initial value problems, splines) are recorded
+in `python/tests/reproducible.json`, and every system CI runs must give them, on one thread and several.
+
+**What it costs**, as the time over the usual mode's:
+
+| | M1 Pro | Core i7-9700T |
+| --- | ---: | ---: |
+| `matmul`, order 1000 | 4.3 | 2.8 |
+| `solve`, order 1000 | 2.1 | 1.6 |
+| `eigh`, order 1000 | 1.5 | 1.0 |
+| `exp`, `sin`, `sum` | 1.0 to 1.1 | 1.0 to 1.1 |
+| `power`, `hypot`, `tan` | 1.6 to 2.3 | |
+| `log`, `log2`, `arcsinh` | 3.0 to 3.6 | |
+
+**What it leaves out:** what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:
+use `numerical.sin`); NumPy's and SciPy's own calls; `numerical_blas`; the bits of a NaN; another version of NumericAL, whose bits may
+change with a month's first release. C++ headers must be compiled with `-ffp-contract=off`, without `-ffast-math`.
 
 ## Threads and kernels
 

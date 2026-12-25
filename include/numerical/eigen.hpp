@@ -56,13 +56,13 @@ namespace numerical {
     //! \brief `|x|` of a real `x`: what \ref modulus_1 of a complex one stands for.
     [[nodiscard]] inline double modulus_1(double x)
     {
-      return std::abs(x);
+      return detail::libm::abs(x);
     }
 
     //! \brief `|re x| + |im x|`, the cheap modulus LAPACK's complex routines judge with.
     [[nodiscard]] inline double modulus_1(const std::complex<double>& x)
     {
-      return std::abs(x.real()) + std::abs(x.imag());
+      return detail::libm::abs(x.real()) + detail::libm::abs(x.imag());
     }
 
     //! \brief `a · b`.
@@ -80,7 +80,7 @@ namespace numerical {
     [[nodiscard]] inline std::complex<double> times(const std::complex<double>& a,
                                                     const std::complex<double>& b)
     {
-      return {(a.real() * b.real()) - (a.imag() * b.imag()), (a.real() * b.imag()) + (a.imag() * b.real())};
+      return rounded_product(a, b);
     }
 
     /*!
@@ -114,13 +114,13 @@ namespace numerical {
     //! \brief `|x|` of a real `x`.
     [[nodiscard]] inline double largest_part(double x)
     {
-      return std::abs(x);
+      return detail::libm::abs(x);
     }
 
     //! \brief `max(|re x|, |im x|)`: within `√2` of `|x|`, without its square root.
     [[nodiscard]] inline double largest_part(const std::complex<double>& x)
     {
-      return std::max(std::abs(x.real()), std::abs(x.imag()));
+      return std::max(detail::libm::abs(x.real()), detail::libm::abs(x.imag()));
     }
 
     //! \brief How a matrix was balanced: \ref swaps, in the order they were applied, then the scaling of the active
@@ -386,7 +386,7 @@ namespace numerical {
       }
       // Everything tiny is scaled up first, exactly, as dlarfg does: from subnormal entries `1 / (α − β)` overflows.
       // The same reflector at any scale; `β` scaled back.
-      const double factor {rescue_factor<T>(std::max(static_cast<double>(std::abs(alpha)), rest))};
+      const double factor {rescue_factor<T>(std::max(static_cast<double>(detail::libm::abs(alpha)), rest))};
       if (factor != 1.0) {
         alpha *= from_carried<T>(factor);
         for (std::size_t i {0}; i < count; ++i) {
@@ -394,7 +394,7 @@ namespace numerical {
         }
         rest = scaled_norm(x, count);
       }
-      const double beta  {-std::copysign(std::hypot(static_cast<double>(std::abs(alpha)), rest), real_part(alpha))};
+      const double beta  {-std::copysign(detail::libm::hypot(static_cast<double>(detail::libm::abs(alpha)), rest), real_part(alpha))};
       const T      tau   {over_real(from_carried<T>(beta) - alpha, beta)};
       const T      scale {quotient_of(T {1}, alpha - from_carried<T>(beta))};
       for (std::size_t i {0}; i < count; ++i) {
@@ -676,20 +676,20 @@ namespace numerical {
     [[nodiscard]] inline double small_reflector(double (&v)[3],
                                                 std::size_t count)
     {
-      double rest {count == 3 ? std::hypot(v[1], v[2]) : std::abs(v[1])};
+      double rest {count == 3 ? detail::libm::hypot(v[1], v[2]) : detail::libm::abs(v[1])};
       if (rest == 0.0) {
         return 0.0;
       }
       // Everything tiny is scaled up first, exactly, as dlarfg does: from subnormal entries (a bulge on a matrix of
       // zero diagonal leaves them) `1 / (α − β)` overflows. The same reflector at any scale; `β` scaled back.
-      const double factor {rescue_factor<double>(std::max(std::abs(v[0]), rest))};
+      const double factor {rescue_factor<double>(std::max(detail::libm::abs(v[0]), rest))};
       if (factor != 1.0) {
         for (std::size_t i {0}; i < count; ++i) {
           v[i] *= factor;
         }
-        rest = count == 3 ? std::hypot(v[1], v[2]) : std::abs(v[1]);
+        rest = count == 3 ? detail::libm::hypot(v[1], v[2]) : detail::libm::abs(v[1]);
       }
-      const double beta  {-std::copysign(std::hypot(v[0], rest), v[0])};
+      const double beta  {-std::copysign(detail::libm::hypot(v[0], rest), v[0])};
       const double tau   {(beta - v[0]) / beta};
       const double scale {1.0 / (v[0] - beta)};
       for (std::size_t i {1}; i < count; ++i) {
@@ -710,10 +710,10 @@ namespace numerical {
         return {};
       }
       // Everything tiny is scaled up first, exactly, as zlarfg does: from subnormal entries `1 / (α − β)` overflows.
-      const double factor {rescue_factor<std::complex<double>>(std::max(std::abs(v[0]), std::abs(v[1])))};
+      const double factor {rescue_factor<std::complex<double>>(std::max(detail::libm::abs(v[0]), detail::libm::abs(v[1])))};
       v[0] *= factor;
       v[1] *= factor;
-      const double               beta {-std::copysign(std::hypot(std::abs(v[0]), std::abs(v[1])), v[0].real())};
+      const double               beta {-std::copysign(detail::libm::hypot(detail::libm::abs(v[0]), detail::libm::abs(v[1])), v[0].real())};
       const std::complex<double> tau  {(beta - v[0].real()) / beta, -v[0].imag() / beta};
       v[1] = quotient_of(v[1], v[0] - beta);
       v[0] = beta / factor;
@@ -754,9 +754,9 @@ namespace numerical {
       else if (c != 0.0 && (a - d != 0.0 || std::signbit(b) == std::signbit(c))) { // not yet triangular nor standard
         const double temp  {a - d};
         double       p     {0.5 * temp};
-        const double bcmax {std::max(std::abs(b), std::abs(c))};
-        const double bcmis {std::min(std::abs(b), std::abs(c)) * std::copysign(1.0, b) * std::copysign(1.0, c)};
-        const double scale {std::max(std::abs(p), bcmax)};
+        const double bcmax {std::max(detail::libm::abs(b), detail::libm::abs(c))};
+        const double bcmis {std::min(detail::libm::abs(b), detail::libm::abs(c)) * std::copysign(1.0, b) * std::copysign(1.0, c)};
+        const double scale {std::max(detail::libm::abs(p), bcmax)};
         double       z     {((p / scale) * p) + ((bcmax / scale) * bcmis)};
         // Real eigenvalues apart by more than the roundoff: the triangular form. z is (p² + b c) / scale, of the
         // block's magnitude, so it is weighed against 4 ulps of scale: dlanv2's 4 ulps alone send a block of tiny
@@ -766,7 +766,7 @@ namespace numerical {
           z      = p + std::copysign(std::sqrt(scale) * std::sqrt(z), p);
           a      = d + z;
           d     -= (bcmax / z) * bcmis;
-          const double tau {std::hypot(c, z)};
+          const double tau {detail::libm::hypot(c, z)};
           out.cs = z / tau;
           out.sn = c / tau;
           b     -= c;
@@ -774,8 +774,8 @@ namespace numerical {
         }
         else { // complex or nearly equal real eigenvalues: equal diagonal entries first
           const double sigma {b + c};
-          const double tau   {std::hypot(sigma, temp)};
-          out.cs = std::sqrt(0.5 * (1.0 + (std::abs(sigma) / tau)));
+          const double tau   {detail::libm::hypot(sigma, temp)};
+          out.cs = std::sqrt(0.5 * (1.0 + (detail::libm::abs(sigma) / tau)));
           out.sn = -(0.5 * (temp / tau) / out.cs) * std::copysign(1.0, sigma);
           const double aa {(a * out.cs) + (b * out.sn)};
           const double bb {(-a * out.sn) + (b * out.cs)};
@@ -789,10 +789,10 @@ namespace numerical {
           a = p;
           d = p;
           if (c != 0.0 && b != 0.0 && std::signbit(b) == std::signbit(c)) { // real after all: triangular
-            const double sab     {std::sqrt(std::abs(b))};
-            const double sac     {std::sqrt(std::abs(c))};
+            const double sab     {std::sqrt(detail::libm::abs(b))};
+            const double sac     {std::sqrt(detail::libm::abs(c))};
             const double root    {std::copysign(sab * sac, c)};
-            const double inverse {1.0 / std::sqrt(std::abs(b + c))};
+            const double inverse {1.0 / std::sqrt(detail::libm::abs(b + c))};
             a  = p + root;
             d  = p - root;
             b -= c;
@@ -815,7 +815,7 @@ namespace numerical {
       out.re1 = a;
       out.re2 = d;
       if (c != 0.0) {
-        out.im1 = std::sqrt(std::abs(b)) * std::sqrt(std::abs(c));
+        out.im1 = std::sqrt(detail::libm::abs(b)) * std::sqrt(detail::libm::abs(c));
         out.im2 = -out.im1;
       }
       return out;
@@ -969,24 +969,24 @@ namespace numerical {
         for (std::size_t its {0}; its <= steps; ++its) {
           std::size_t k {i};
           for (; k > l; --k) {
-            const double sub {std::abs(at(k, k - 1))};
+            const double sub {detail::libm::abs(at(k, k - 1))};
             if (sub <= smallest) {
               break;
             }
-            double test {std::abs(at(k - 1, k - 1)) + std::abs(at(k, k))};
+            double test {detail::libm::abs(at(k - 1, k - 1)) + detail::libm::abs(at(k, k))};
             if (test == 0.0) {
               if (k >= t.low + 2) {
-                test += std::abs(at(k - 1, k - 2));
+                test += detail::libm::abs(at(k - 1, k - 2));
               }
               if (k + 1 < t.high) {
-                test += std::abs(at(k + 1, k));
+                test += detail::libm::abs(at(k + 1, k));
               }
             }
             if (sub <= schur_ulp * test) {
-              const double ab {std::max(sub, std::abs(at(k - 1, k)))};
-              const double ba {std::min(sub, std::abs(at(k - 1, k)))};
-              const double aa {std::max(std::abs(at(k, k)), std::abs(at(k - 1, k - 1) - at(k, k)))};
-              const double bb {std::min(std::abs(at(k, k)), std::abs(at(k - 1, k - 1) - at(k, k)))};
+              const double ab {std::max(sub, detail::libm::abs(at(k - 1, k)))};
+              const double ba {std::min(sub, detail::libm::abs(at(k - 1, k)))};
+              const double aa {std::max(detail::libm::abs(at(k, k)), detail::libm::abs(at(k - 1, k - 1) - at(k, k)))};
+              const double bb {std::min(detail::libm::abs(at(k, k)), detail::libm::abs(at(k - 1, k - 1) - at(k, k)))};
               const double s  {aa + ab};
               if (ba * (ab / s) <= std::max(smallest, schur_ulp * (bb * (aa / s)))) {
                 break;
@@ -1009,14 +1009,14 @@ namespace numerical {
           double            h21   {};
           double            h22   {};
           if (since_deflation % 20 == 0) {
-            const double s {std::abs(at(i, i - 1)) + std::abs(at(i - 1, i - 2))};
+            const double s {detail::libm::abs(at(i, i - 1)) + detail::libm::abs(at(i - 1, i - 2))};
             h11 = (0.75 * s) + at(i, i);
             h12 = -0.4375 * s;
             h21 = s;
             h22 = h11;
           }
           else if (since_deflation % 10 == 0) {
-            const double s {std::abs(at(l + 1, l)) + std::abs(at(l + 2, l + 1))};
+            const double s {detail::libm::abs(at(l + 1, l)) + detail::libm::abs(at(l + 2, l + 1))};
             h11 = (0.75 * s) + at(l, l);
             h12 = -0.4375 * s;
             h21 = s;
@@ -1028,14 +1028,14 @@ namespace numerical {
             h12 = at(i - 1, i);
             h22 = at(i, i);
           }
-          const double s {std::abs(h11) + std::abs(h12) + std::abs(h21) + std::abs(h22)}; // > 0: h21 is not negligible
+          const double s {detail::libm::abs(h11) + detail::libm::abs(h12) + detail::libm::abs(h21) + detail::libm::abs(h22)}; // > 0: h21 is not negligible
           h11 /= s;
           h21 /= s;
           h12 /= s;
           h22 /= s;
           const double trace {(h11 + h22) / 2.0};
           const double det   {((h11 - trace) * (h22 - trace)) - (h12 * h21)};
-          const double root  {std::sqrt(std::abs(det))};
+          const double root  {std::sqrt(detail::libm::abs(det))};
           double       rt1r  {trace * s};
           double       rt2r  {rt1r};
           double       rt1i  {root * s};
@@ -1043,7 +1043,7 @@ namespace numerical {
           if (det < 0.0) { // real shifts: the one nearer h22, twice
             rt1r = trace + root;
             rt2r = trace - root;
-            rt1r = (std::abs(rt1r - h22) <= std::abs(rt2r - h22) ? rt1r : rt2r) * s;
+            rt1r = (detail::libm::abs(rt1r - h22) <= detail::libm::abs(rt2r - h22) ? rt1r : rt2r) * s;
             rt2r = rt1r;
             rt1i = 0.0;
             rt2i = 0.0;
@@ -1051,20 +1051,20 @@ namespace numerical {
           std::size_t m    {i - 2};
           double      v[3] {};
           for (;; --m) { // where two consecutive small subdiagonals let the sweep start
-            const double h21s  {at(m + 1, m) / (std::abs(at(m, m) - rt2r) + std::abs(rt2i) + std::abs(at(m + 1, m)))};
-            const double scale {std::abs(at(m, m) - rt2r) + std::abs(rt2i) + std::abs(at(m + 1, m))};
+            const double h21s  {at(m + 1, m) / (detail::libm::abs(at(m, m) - rt2r) + detail::libm::abs(rt2i) + detail::libm::abs(at(m + 1, m)))};
+            const double scale {detail::libm::abs(at(m, m) - rt2r) + detail::libm::abs(rt2i) + detail::libm::abs(at(m + 1, m))};
             v[0] = (h21s * at(m, m + 1)) + ((at(m, m) - rt1r) * ((at(m, m) - rt2r) / scale)) - (rt1i * (rt2i / scale));
             v[1] = h21s * (at(m, m) + at(m + 1, m + 1) - rt1r - rt2r);
             v[2] = h21s * at(m + 2, m + 1);
-            const double sum {std::abs(v[0]) + std::abs(v[1]) + std::abs(v[2])};
+            const double sum {detail::libm::abs(v[0]) + detail::libm::abs(v[1]) + detail::libm::abs(v[2])};
             v[0] /= sum;
             v[1] /= sum;
             v[2] /= sum;
             if (m == l) {
               break;
             }
-            const double above {std::abs(at(m, m - 1)) * (std::abs(v[1]) + std::abs(v[2]))};
-            const double here  {std::abs(v[0]) * (std::abs(at(m - 1, m - 1)) + std::abs(at(m, m)) + std::abs(at(m + 1, m + 1)))};
+            const double above {detail::libm::abs(at(m, m - 1)) * (detail::libm::abs(v[1]) + detail::libm::abs(v[2]))};
+            const double here  {detail::libm::abs(v[0]) * (detail::libm::abs(at(m - 1, m - 1)) + detail::libm::abs(at(m, m)) + detail::libm::abs(at(m + 1, m + 1)))};
             if (above <= schur_ulp * here) {
               break;
             }
@@ -1343,10 +1343,10 @@ namespace numerical {
         return {1.0, 0.0, f};
       }
       if (f == 0.0) {
-        return {0.0, std::copysign(1.0, g), std::abs(g)};
+        return {0.0, std::copysign(1.0, g), detail::libm::abs(g)};
       }
-      const double r {std::copysign(std::hypot(f, g), f)};
-      return {std::abs(f) / std::abs(r), g / r, r};
+      const double r {std::copysign(detail::libm::hypot(f, g), f)};
+      return {detail::libm::abs(f) / detail::libm::abs(r), g / r, r};
     }
 
     //! \brief The rotation that takes `(f, g)` to `(r, 0)`, as LAPACK's `zlartg`: `c` real, `r` of `f`'s phase.
@@ -1358,10 +1358,10 @@ namespace numerical {
         return {1.0, C {}, f};
       }
       if (f == C {}) {
-        return {0.0, std::conj(g) / std::abs(g), C {std::abs(g)}};
+        return {0.0, std::conj(g) / detail::libm::abs(g), C {detail::libm::abs(g)}};
       }
-      const double size  {std::abs(f)};
-      const double d     {std::hypot(size, std::abs(g))};
+      const double size  {detail::libm::abs(f)};
+      const double d     {detail::libm::hypot(size, detail::libm::abs(g))};
       const C      phase {f / size};
       return {size / d, phase * std::conj(g) / d, phase * d};
     }
@@ -1467,7 +1467,7 @@ namespace numerical {
       }
       for (std::size_t r {0}; r < size; ++r) {
         for (std::size_t c {0}; c < size; ++c) {
-          largest = std::max(largest, std::abs(k[r][c]));
+          largest = std::max(largest, detail::libm::abs(k[r][c]));
         }
       }
       const double floor        {std::max(schur_ulp * largest, std::numeric_limits<double>::min())};
@@ -1477,7 +1477,7 @@ namespace numerical {
         std::size_t pc {s};
         for (std::size_t r {s}; r < size; ++r) {
           for (std::size_t c {s}; c < size; ++c) {
-            if (std::abs(k[r][c]) > std::abs(k[pr][pc])) {
+            if (detail::libm::abs(k[r][c]) > detail::libm::abs(k[pr][pc])) {
               pr = r;
               pc = c;
             }
@@ -1489,7 +1489,7 @@ namespace numerical {
           std::swap(k[r][s], k[r][pc]);
         }
         std::swap(column_of[s], column_of[pc]);
-        if (std::abs(k[s][s]) < floor) {
+        if (detail::libm::abs(k[s][s]) < floor) {
           k[s][s] = floor;
         }
         for (std::size_t r {s + 1}; r < size; ++r) {
@@ -1554,7 +1554,7 @@ namespace numerical {
       for (lapack_index i {1}; i <= nd; ++i) {
         for (lapack_index j {1}; j <= nd; ++j) {
           dd(i, j) = t(j1 + i - 1, j1 + j - 1);
-          norm     = std::max(norm, std::abs(dd(i, j)));
+          norm     = std::max(norm, detail::libm::abs(dd(i, j)));
         }
       }
       const double thresh {std::max(10.0 * schur_ulp * norm, std::numeric_limits<double>::min() / schur_ulp)};
@@ -1578,7 +1578,7 @@ namespace numerical {
         u1[2] = 1.0;
         reflect_rows_3(u1, tau1, d.data(), 4, 3);
         reflect_columns_3(u1, tau1, d.data(), 4, 3);
-        residue = std::max({std::abs(dd(3, 1)), std::abs(dd(3, 2)), std::abs(dd(3, 3) - t11)});
+        residue = std::max({detail::libm::abs(dd(3, 1)), detail::libm::abs(dd(3, 2)), detail::libm::abs(dd(3, 3) - t11)});
       }
       else if (n2 == 1) { // n1 == 2
         u1[0] = -at(1, 1);
@@ -1589,7 +1589,7 @@ namespace numerical {
         u1[0] = 1.0;
         reflect_rows_3(u1, tau1, d.data(), 4, 3);
         reflect_columns_3(u1, tau1, d.data(), 4, 3);
-        residue = std::max({std::abs(dd(2, 1)), std::abs(dd(3, 1)), std::abs(dd(1, 1) - t33)});
+        residue = std::max({detail::libm::abs(dd(2, 1)), detail::libm::abs(dd(3, 1)), detail::libm::abs(dd(1, 1) - t33)});
       }
       else { // two 2 × 2 blocks: two reflections
         u1[0] = -at(1, 1);
@@ -1609,7 +1609,7 @@ namespace numerical {
         reflect_columns_3(u1, tau1, d.data(), 4, 4);
         reflect_rows_3(u2, tau2, &dd(2, 1), 4, 4);
         reflect_columns_3(u2, tau2, &dd(1, 2), 4, 4);
-        residue = std::max({std::abs(dd(3, 1)), std::abs(dd(3, 2)), std::abs(dd(4, 1)), std::abs(dd(4, 2))});
+        residue = std::max({detail::libm::abs(dd(3, 1)), detail::libm::abs(dd(3, 2)), detail::libm::abs(dd(4, 1)), detail::libm::abs(dd(4, 2))});
       }
       if (residue > thresh) { // the swap would not leave the blocks apart: refused, T as it was
         return false;
@@ -1788,7 +1788,7 @@ namespace numerical {
       const double sr2 {s2.real()};
       const double si2 {s2.imag()};
       if (count == 2) {
-        const double s {std::abs(h(1, 1) - sr2) + std::abs(si2) + std::abs(h(2, 1))};
+        const double s {detail::libm::abs(h(1, 1) - sr2) + detail::libm::abs(si2) + detail::libm::abs(h(2, 1))};
         if (s == 0.0) {
           v[0] = 0.0;
           v[1] = 0.0;
@@ -1799,7 +1799,7 @@ namespace numerical {
         v[1] = h21s * (h(1, 1) + h(2, 2) - sr1 - sr2);
         return;
       }
-      const double s {std::abs(h(1, 1) - sr2) + std::abs(si2) + std::abs(h(2, 1)) + std::abs(h(3, 1))};
+      const double s {detail::libm::abs(h(1, 1) - sr2) + detail::libm::abs(si2) + detail::libm::abs(h(2, 1)) + detail::libm::abs(h(3, 1))};
       if (s == 0.0) {
         v[0] = 0.0;
         v[1] = 0.0;
@@ -1900,10 +1900,10 @@ namespace numerical {
       if (test == 0.0) {
         for (lapack_index d {1}; d <= 3; ++d) {
           if (k >= ktop + d) {
-            test += std::abs(real_part(h(k, k - d)));
+            test += detail::libm::abs(real_part(h(k, k - d)));
           }
           if (k <= kbot - d - 1) {
-            test += std::abs(real_part(h(k + d + 1, k + 1)));
+            test += detail::libm::abs(real_part(h(k + d + 1, k + 1)));
           }
         }
       }
@@ -2183,17 +2183,17 @@ namespace numerical {
                                    std::complex<double>* w)
     {
       const auto   size {[&t](lapack_index i, lapack_index k) {
-                           return k == i + 1 ? std::abs(t(i, i)) : std::abs(t(i, i)) + (std::sqrt(std::abs(t(i + 1, i))) * std::sqrt(std::abs(t(i, i + 1))));
+                           return k == i + 1 ? detail::libm::abs(t(i, i)) : detail::libm::abs(t(i, i)) + (std::sqrt(detail::libm::abs(t(i + 1, i))) * std::sqrt(detail::libm::abs(t(i, i + 1))));
                          }};
       lapack_index ns   {jw};
       lapack_index ilst {1};
       while (ilst <= ns) {
         const lapack_index order {ns > 1 && t(ns, ns - 1) != 0.0 ? 2 : 1};
-        double             foo   {order == 1 ? std::abs(t(ns, ns)) : size(ns - 1, ns + 1)};
+        double             foo   {order == 1 ? detail::libm::abs(t(ns, ns)) : size(ns - 1, ns + 1)};
         if (foo == 0.0) {
-          foo = std::abs(s);
+          foo = detail::libm::abs(s);
         }
-        const double spike {order == 1 ? std::abs(s * vt(ns, 1)) : std::max(std::abs(s * vt(ns, 1)), std::abs(s * vt(ns - 1, 1)))};
+        const double spike {order == 1 ? detail::libm::abs(s * vt(ns, 1)) : std::max(detail::libm::abs(s * vt(ns, 1)), detail::libm::abs(s * vt(ns - 1, 1)))};
         if (spike <= std::max(smallest, schur_ulp * foo)) {
           ns -= order;
         }
@@ -2213,7 +2213,7 @@ namespace numerical {
           lapack_index k          {next(i, ns)};
           while (k <= kend) {
             const double evi {size(i, k)};
-            const double evk {k == kend ? std::abs(t(k, k)) : size(k, next(k, kend))};
+            const double evk {k == kend ? detail::libm::abs(t(k, k)) : size(k, next(k, kend))};
             if (evi >= evk) {
               i = k;
             }
@@ -2455,7 +2455,7 @@ namespace numerical {
         ns = 64;
       }
       else if (nh >= 150) {
-        ns = std::max<lapack_index>(10, nh / static_cast<lapack_index>(std::lround(std::log2(static_cast<double>(nh)))));
+        ns = std::max<lapack_index>(10, nh / static_cast<lapack_index>(std::lround(detail::libm::log2(static_cast<double>(nh)))));
       }
       else if (nh >= 60) {
         ns = 10;
@@ -2482,7 +2482,7 @@ namespace numerical {
                                    lapack_index          ktop)
     {
       for (lapack_index i {kbot}; i >= std::max(ks + 1, ktop + 2); i -= 2) {
-        const double         ss    {std::abs(h(i, i - 1)) + std::abs(h(i - 1, i - 2))};
+        const double         ss    {detail::libm::abs(h(i, i - 1)) + detail::libm::abs(h(i - 1, i - 2))};
         double               a     {(0.75 * ss) + h(i, i)};
         double               b     {ss};
         double               c     {-0.4375 * ss};
@@ -2899,7 +2899,7 @@ namespace numerical {
         v[r]    /= norm;
         largest  = std::norm(v[r]) > std::norm(v[largest]) ? r : largest;
       }
-      std::complex<double> turn {std::conj(v[largest]) / std::abs(v[largest])};
+      std::complex<double> turn {std::conj(v[largest]) / detail::libm::abs(v[largest])};
       if (signed_real && std::signbit(v[largest].real())) {
         turn = -turn;
       }
@@ -3010,7 +3010,7 @@ namespace numerical {
       real_eigenvectors out      {buffer<double>(n * n, 0.0), buffer<double>(n * n, 0.0)};
       parallel_for(n, vector_work(n), [&](std::size_t task) {
                      const std::size_t k      {balanced_index(task, n)};
-                     const double      floor  {std::max(schur_ulp * (std::abs(re[k]) + std::abs(im[k])), smallest)};
+                     const double      floor  {std::max(schur_ulp * (detail::libm::abs(re[k]) + detail::libm::abs(im[k])), smallest)};
                      double*           row_re {out.re.data() + (k * n)};
                      double*           row_im {out.im.data() + (k * n)};
                      if (im[k] == 0.0) {
@@ -3023,8 +3023,8 @@ namespace numerical {
                        split_components y {buffer<double>(k + 2, 0.0), buffer<double>(k + 2, 0.0)};
                        const double     b {t[(k * n) + k + 1]};
                        const double     c {t[((k + 1) * n) + k]};
-                       y.set(k, std::abs(b) >= std::abs(c) ? C {1.0} : C {-im[k] / c});
-                       y.set(k + 1, std::abs(b) >= std::abs(c) ? C {0.0, im[k] / b} : C {0.0, 1.0});
+                       y.set(k, detail::libm::abs(b) >= detail::libm::abs(c) ? C {1.0} : C {-im[k] / c});
+                       y.set(k + 1, detail::libm::abs(b) >= detail::libm::abs(c) ? C {0.0, im[k] / b} : C {0.0, 1.0});
                        solve_upward(t, n, k, k + 1, C {re[k], im[k]}, floor, y);
                        for (std::size_t l {0}; l <= k + 1; ++l) {
                          row_re[l]     = y.re[l];
@@ -3404,7 +3404,7 @@ namespace numerical {
       for (std::size_t k {0}; k < n; ++k) {
         const double a {t[(k * n) + k]};
         if (k + 1 < n && t[((k + 1) * n) + k] != 0.0) {
-          const double im {std::sqrt(std::abs(t[(k * n) + k + 1])) * std::sqrt(std::abs(t[((k + 1) * n) + k]))};
+          const double im {std::sqrt(detail::libm::abs(t[(k * n) + k + 1])) * std::sqrt(detail::libm::abs(t[((k + 1) * n) + k]))};
           values[k]     = std::complex<double> {a, im};
           values[k + 1] = std::complex<double> {a, -im};
           ++k;
@@ -3862,7 +3862,7 @@ namespace numerical {
       }
       if (j + 1 < n) {
         const T      off  {a.get(j + 1, j)};
-        const double size {std::abs(off)};
+        const double size {detail::libm::abs(off)};
         off_diagonal[j] = size;
         if (size != 0.0) {
           phase = detail::times(phase, off / size);

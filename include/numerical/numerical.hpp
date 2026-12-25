@@ -30,6 +30,7 @@
 #include "memory.hpp"
 #include "ode.hpp"
 #include "quadrature.hpp"
+#include "reproducible.hpp"
 #include "sparse.hpp"
 #include "sparse_formats.hpp"
 #include "sparse_lu.hpp"

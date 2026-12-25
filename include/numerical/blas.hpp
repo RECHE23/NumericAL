@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "decomposition.hpp"
 #include "eigen.hpp"
 #include "gemm.hpp"
@@ -1933,7 +1934,7 @@ namespace numerical::blas {
     constexpr std::ptrdiff_t leaf    {25};
     const std::ptrdiff_t     least   {std::max<std::ptrdiff_t>(1, std::min(m, n))};
     const auto               levels  {std::max<std::ptrdiff_t>(
-                                        static_cast<std::ptrdiff_t>(std::log2(static_cast<double>(least) / static_cast<double>(leaf + 1))) + 1, 0)};
+                                        static_cast<std::ptrdiff_t>(::numerical::detail::libm::log2(static_cast<double>(least) / static_cast<double>(leaf + 1))) + 1, 0)};
     const std::ptrdiff_t lwork_least {(3 * least) + (9 * least) + (2 * least * leaf) + (8 * least * levels) + (least * nrhs)
                                       + ((leaf + 1) * (leaf + 1))};
     if (lwork == -1) {

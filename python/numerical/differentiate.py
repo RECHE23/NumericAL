@@ -94,7 +94,7 @@ def _node_weights(nodes):
 def _node(ratio, k):
     """``1 / ratio**k``: 0 where the power overflows, infinite where it vanishes."""
     try:
-        return 1.0 / ratio ** k
+        return 1.0 / _nl._libm("pow", ratio, k)
     except OverflowError:
         return 0.0
     except ZeroDivisionError:
@@ -182,7 +182,7 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10, order
     if not _nl.isdtype(dtype, "real floating"):
         raise ValueError("Abscissae and function output must be real numbers.")
     atol = _nl.finfo(dtype).smallest_normal if atol is None else atol
-    rtol = _nl.finfo(dtype).eps ** 0.5 if rtol is None else rtol
+    rtol = _math.sqrt(_nl.finfo(dtype).eps) if rtol is None else rtol
 
     def flat(values, kind=dtype):
         return _nl.reshape(_nl.asarray(_nl.broadcast_to(values, shape), dtype=kind), (-1,))
@@ -227,14 +227,14 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10, order
         first = iteration == 0
         # the first iteration's `order` steps, then the two that continue them
         spread = step[:, None]
-        root = factor ** 0.5
+        root = _math.sqrt(factor)
         if first:
             inward = spread / factor ** _nl.arange(n, dtype=dtype)
             two_sided = _nl.concat((-_nl.flip(inward, axis=-1), inward), axis=-1)
             one_sided = spread / root ** _nl.arange(2 * n, dtype=dtype)
         else:
-            two_sided = _nl.concat((-spread, spread), axis=-1) / factor ** (n - 1)
-            one_sided = _nl.concat((spread, spread / root), axis=-1) / factor ** (n - 1)
+            two_sided = _nl.concat((-spread, spread), axis=-1) / _nl._libm("pow", factor, n - 1)
+            one_sided = _nl.concat((spread, spread / root), axis=-1) / _nl._libm("pow", factor, n - 1)
         steps = _nl.where(central[:, None], two_sided, _nl.where(left[:, None], -one_sided, one_sided))
         points = x[:, None] + steps
         added = points.shape[1]
@@ -335,7 +335,7 @@ def hessian(f, x, *, tolerances=None, maxiter=10, order=8, initial_step=0.5, ste
     atol, rtol = tolerances.get("atol"), tolerances.get("rtol")
     origin = _floating(x)
     precision = _nl.finfo(origin.dtype).eps
-    rtol = precision ** 0.5 if rtol is None else rtol
+    rtol = _math.sqrt(precision) if rtol is None else rtol
     least = precision * 100
     if 0 < rtol < least:
         _warnings.warn(f"The specified `{rtol=}`, but error estimates are likely to be unreliable when `rtol < {least}`.",

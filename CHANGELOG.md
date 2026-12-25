@@ -27,6 +27,11 @@ numerical` takes the time it did.
 
 ### Added
 
+- **A reproducible mode: `numerical.set_reproducible(True)`, or `NUMERICAL_REPRODUCIBLE=1`**, under which the same operands give the same bits
+  on arm64 and x86-64, under Linux, macOS and Windows, whatever the compiler and the number of threads: the portable kernel, NumericAL's own
+  elementary functions (`own_math.hpp`) and nothing rounded as a library beside it. Off at first, and the usual mode's bits are as before; in C++,
+  `numerical::set_reproducible` (`reproducible.hpp`). See the guide's page on
+  [reproducibility](https://reche23.github.io/NumericAL/guide/reproducibility.html) for its cost and what it leaves out.
 - **`numerical.integrate.LSODA`, and `solve_ivp(..., method="LSODA")`**, ODEPACK's solver as `scipy.integrate`'s: Adams methods up to order 12,
   the backward differentiation formulas where the problem is stiff, the change made along the way, a full or a band Jacobian (`lband`, `uband`)
   given or by differences; in C++, `ode.hpp`'s `lsoda`. Where the problem is not stiff the steps and states have the bits of SciPy's x86-64 build.
@@ -175,6 +180,12 @@ numerical` takes the time it did.
   each step gathered them anew. One M1 Pro, against SciPy 1.18.1, six eigenvalues of a 100 × 100 grid: `eigsh` 211 ms (it was 498; SciPy
   393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
   times SciPy's time, most of it in the factorisation and its solutions. The last bits change, and the first vector drawn by default.
+
+### Fixed
+
+- **Complex products under GCC for an arm64 processor with the complex-arithmetic unit** (`-mcpu=apple-m1`, GCC's default on a Mac; Neoverse V1): GCC 14
+  took the conjugate of the wrong factor in the portable kernel's row of a Hermitian product, whose answer was then wrong, and fused other
+  complex products that are rounded apart elsewhere. The wheels, built for the arm64 baseline, are not concerned.
 
 ## 2026.12.15 — 2026-12-22
 

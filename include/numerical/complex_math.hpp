@@ -21,14 +21,7 @@
 #include <limits>
 #include <numbers>
 
-// A function kept out of its callers, in the spelling each compiler takes.
-#if !defined(NUMERICAL_OUT_OF_LINE)
-#  if defined(_MSC_VER) && !defined(__clang__)
-#    define NUMERICAL_OUT_OF_LINE __declspec(noinline)
-#  else
-#    define NUMERICAL_OUT_OF_LINE [[gnu::noinline]] // NOLINT(cppcoreguidelines-macro-usage): an attribute, which no function can stand for
-#  endif
-#endif
+#include "own_math.hpp"
 
 namespace numerical::detail {
 
@@ -55,6 +48,11 @@ namespace numerical::detail {
                               double& sine,
                               double& cosine)
   {
+    if (reproducible()) {
+      sine   = own_sine<false>(x);
+      cosine = own_sine<true>(x);
+      return;
+    }
 #if defined(__GLIBC__)
     ::sincos(x, &sine, &cosine);
 #elif defined(__APPLE__)
@@ -70,6 +68,11 @@ namespace numerical::detail {
                               float& sine,
                               float& cosine)
   {
+    if (reproducible()) {
+      sine   = static_cast<float>(own_sine<false>(static_cast<double>(x)));
+      cosine = static_cast<float>(own_sine<true>(static_cast<double>(x)));
+      return;
+    }
 #if defined(__GLIBC__)
     ::sincosf(x, &sine, &cosine);
 #elif defined(__APPLE__)
@@ -86,27 +89,31 @@ namespace numerical::detail {
   template <std::floating_point R>
   NUMERICAL_OUT_OF_LINE R separate_sine(R x)
   {
-    return std::sin(x);
+    return libm::sin(x);
   }
 
   //! \brief `std::cos` of \p x in a call of its own, as \ref separate_sine.
   template <std::floating_point R>
   NUMERICAL_OUT_OF_LINE R separate_cosine(R x)
   {
-    return std::cos(x);
+    return libm::cos(x);
   }
 
   /*!
-   * \brief Whether the C library's complex functions fuse their sums of products, `a·b + c·d` as `fma(a, b, c·d)`,
-   *        off arm64 (where FMA is in every build's baseline, and they do): under glibc as its build does, read once from
-   *        its `ctan` of a number whose `cos² + sinh²` the two round apart. glibc 2.43 fuses there on an AMD EPYC 7763
-   *        (GitHub's Ubuntu 26.04 runners) and not on an Intel Core i5-8500, the same library; NumPy's complex
-   *        functions are glibc's. Elsewhere no.
+   * \brief Whether the C library's complex functions fuse their sums of products, `a·b + c·d` as `fma(a, b, c·d)`, which
+   *        this library's then do too: on arm64 yes, FMA being in every build's baseline; under glibc as its build does, read
+   *        once from its `ctan` of a number whose `cos² + sinh²` the two round apart. glibc 2.43 fuses there on an AMD EPYC
+   *        7763 (GitHub's Ubuntu 26.04 runners) and not on an Intel Core i5-8500, the same library; NumPy's complex
+   *        functions are glibc's. Elsewhere, and in the reproducible mode, no.
    */
-#if !defined(__aarch64__) && !defined(_M_ARM64)
   [[nodiscard]] inline bool libm_fuses() noexcept
   {
-#  if defined(__GLIBC__) && defined(_GLIBCXX_USE_C99_COMPLEX) && _GLIBCXX_USE_C99_COMPLEX
+    if (reproducible()) {
+      return false;
+    }
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return true;
+#elif defined(__GLIBC__) && defined(_GLIBCXX_USE_C99_COMPLEX) && _GLIBCXX_USE_C99_COMPLEX
     static const bool fused {[] {
                                const volatile double re {0.00028503236970950325}; // read at run time: no folding of the call
                                const volatile double im {-0.7408643619401744};
@@ -120,12 +127,10 @@ namespace numerical::detail {
                                return answer == std::complex<double> {(sine * cosine) / den, (sinh_y * std::cosh(z.imag())) / den};
                              }()};
     return fused;
-#  else
+#else
     return false;
-#  endif
-  }
-
 #endif
+  }
 
   //! \brief `a·b + c·d` as the C library's build computes it: `fma(a, b, c·d)` where it fuses (\ref libm_fuses), each
   //!        product rounded elsewhere.
@@ -136,15 +141,11 @@ namespace numerical::detail {
                                        R d)
   {
     const R second {c * d};
-#if defined(__aarch64__) || defined(_M_ARM64)
-    return std::fma(a, b, second);
-#else
     if (libm_fuses()) {
       return std::fma(a, b, second);
     }
     const R first {a * b};
     return first + second;
-#endif
   }
 
   //! \brief `s + a·b` as the C library's build computes `s += a·b`: fused where it fuses, as \ref libm_sum_of_products.
@@ -153,15 +154,11 @@ namespace numerical::detail {
                                    R a,
                                    R b)
   {
-#if defined(__aarch64__) || defined(_M_ARM64)
-    return std::fma(a, b, s);
-#else
     if (libm_fuses()) {
       return std::fma(a, b, s);
     }
     const R product {a * b};
     return s + product;
-#endif
   }
 
   //! \brief `sin` and `cos` of \p x (\ref sine_and_cosine), or \p x and 1 for one under the smallest normal value (an
@@ -171,7 +168,7 @@ namespace numerical::detail {
                     R& sine,
                     R& cosine)
   {
-    if (std::abs(x) > std::numeric_limits<R>::min()) {
+    if (libm::abs(x) > std::numeric_limits<R>::min()) {
       sine_and_cosine(x, sine, cosine);
       return;
     }
@@ -199,7 +196,7 @@ namespace numerical::detail {
       small_sincos(y, sine, cosine);
       constexpr R bound {exp_bound<R>};
       if (x > bound) {
-        const R step {std::exp(bound)};
+        const R step {libm::exp(bound)};
         x      -= bound;
         sine   *= step;
         cosine *= step;
@@ -212,7 +209,7 @@ namespace numerical::detail {
       if (x > bound) { // past three bounds: it overflows
         return {std::numeric_limits<R>::max() * cosine, std::numeric_limits<R>::max() * sine};
       }
-      const R scale {std::exp(x)};
+      const R scale {libm::exp(x)};
       return {scale * cosine, scale * sine};
     }
     if (std::isinf(x)) {
@@ -221,7 +218,7 @@ namespace numerical::detail {
         if (y == R {0}) {
           return {magnitude, y};
         }
-        return {std::copysign(magnitude, std::cos(y)), std::copysign(magnitude, std::sin(y))};
+        return {std::copysign(magnitude, libm::cos(y)), std::copysign(magnitude, libm::sin(y))};
       }
       if (!std::signbit(x)) {
         return {inf, invalid_of(y)};
@@ -253,9 +250,9 @@ namespace numerical::detail {
       R cosine          {};
       small_sincos(y, sine, cosine);
       constexpr R bound {exp_bound<R>};
-      if (std::abs(x) > bound) {
-        const R step {std::exp(bound)};
-        R       rx   {std::abs(x)};
+      if (libm::abs(x) > bound) {
+        const R step {libm::exp(bound)};
+        R       rx   {libm::abs(x)};
         if (std::signbit(x)) {
           sine = -sine;
         }
@@ -270,14 +267,14 @@ namespace numerical::detail {
         if (rx > bound) {
           return {std::numeric_limits<R>::max() * cosine, std::numeric_limits<R>::max() * sine};
         }
-        const R scale {std::exp(rx)};
+        const R scale {libm::exp(rx)};
         return {scale * cosine, scale * sine};
       }
-      return {std::cosh(x) * cosine, std::sinh(x) * sine};
+      return {libm::cosh(x) * cosine, libm::sinh(x) * sine};
     }
     if (std::isinf(x)) {
       if (std::isfinite(y) && y != R {0}) {
-        return {std::copysign(inf, std::cos(y)), std::copysign(inf, std::sin(y)) * std::copysign(R {1}, x)};
+        return {std::copysign(inf, libm::cos(y)), std::copysign(inf, libm::sin(y)) * std::copysign(R {1}, x)};
       }
       if (y == R {0}) {
         return {inf, y * std::copysign(R {1}, x)};
@@ -297,7 +294,7 @@ namespace numerical::detail {
     constexpr R inf      {std::numeric_limits<R>::infinity()};
     constexpr R nan      {std::numeric_limits<R>::quiet_NaN()};
     const bool  negative {std::signbit(z.real())};
-    const R     x        {std::abs(z.real())};
+    const R     x        {libm::abs(z.real())};
     const R     y        {z.imag()};
     if (std::isfinite(x)) {
       if (!std::isfinite(y)) {
@@ -314,7 +311,7 @@ namespace numerical::detail {
       }
       constexpr R bound {exp_bound<R>};
       if (x > bound) {
-        const R step {std::exp(bound)};
+        const R step {libm::exp(bound)};
         R       rx   {x - bound};
         sine   *= step / R {2};
         cosine *= step / R {2};
@@ -326,10 +323,10 @@ namespace numerical::detail {
         if (rx > bound) {
           return {std::numeric_limits<R>::max() * cosine, std::numeric_limits<R>::max() * sine};
         }
-        const R scale {std::exp(rx)};
+        const R scale {libm::exp(rx)};
         return {scale * cosine, scale * sine};
       }
-      return {std::sinh(x) * cosine, std::cosh(x) * sine};
+      return {libm::sinh(x) * cosine, libm::cosh(x) * sine};
     }
     if (std::isinf(x)) {
       if (std::isfinite(y) && y != R {0}) {
@@ -364,7 +361,7 @@ namespace numerical::detail {
     constexpr R inf      {std::numeric_limits<R>::infinity()};
     constexpr R nan      {std::numeric_limits<R>::quiet_NaN()};
     const bool  negative {std::signbit(z.real())};
-    const R     x        {std::abs(z.real())};
+    const R     x        {libm::abs(z.real())};
     const R     y        {z.imag()};
     if (std::isfinite(y)) {
       if (!std::isfinite(x)) {
@@ -380,9 +377,9 @@ namespace numerical::detail {
         sine = -sine;
       }
       constexpr R bound {exp_bound<R>};
-      if (std::abs(y) > bound) {
-        const R step {std::exp(bound)};
-        R       iy   {std::abs(y) - bound};
+      if (libm::abs(y) > bound) {
+        const R step {libm::exp(bound)};
+        R       iy   {libm::abs(y) - bound};
         if (std::signbit(y)) {
           cosine = -cosine;
         }
@@ -396,10 +393,10 @@ namespace numerical::detail {
         if (iy > bound) {
           return {std::numeric_limits<R>::max() * sine, std::numeric_limits<R>::max() * cosine};
         }
-        const R scale {std::exp(iy)};
+        const R scale {libm::exp(iy)};
         return {scale * sine, scale * cosine};
       }
-      return {std::cosh(y) * sine, std::sinh(y) * cosine};
+      return {libm::cosh(y) * sine, libm::sinh(y) * cosine};
     }
     if (std::isinf(y)) {
       if (x == R {0}) {
@@ -430,8 +427,8 @@ namespace numerical::detail {
     const R     y   {z.imag()};
     if (!std::isfinite(x) || !std::isfinite(y)) {
       if (std::isinf(x)) {
-        if (std::isfinite(y) && std::abs(y) > R {1}) {
-          const R product {std::sin(y) * std::cos(y)};
+        if (std::isfinite(y) && libm::abs(y) > R {1}) {
+          const R product {libm::sin(y) * libm::cos(y)};
           return {std::copysign(R {1}, x), std::copysign(R {0}, product)};
         }
         return {std::copysign(R {1}, x), std::copysign(R {0}, y)};
@@ -445,28 +442,28 @@ namespace numerical::detail {
     R cosine          {};
     small_sincos(y, sine, cosine);
     constexpr R bound {half_exp_bound<R>};
-    if (std::abs(x) > bound) {
-      const R step {std::exp(R {2} *bound)};
+    if (libm::abs(x) > bound) {
+      const R step {libm::exp(R {2} *bound)};
       R       im   {R {4} *sine};
       im       *= cosine;
-      R rx         {std::abs(x) - bound};
+      R rx         {libm::abs(x) - bound};
       im /= step;
       if (rx > bound) { // the imaginary part underflows
         im /= step;
       }
       else {
-        im /= std::exp(R {2} *rx);
+        im /= libm::exp(R {2} *rx);
       }
       return {std::copysign(R {1}, x), im};
     }
     R sinh_x {x};
     R cosh_x {1};
-    if (std::abs(x) > std::numeric_limits<R>::min()) {
-      sinh_x = std::sinh(x);
-      cosh_x = std::cosh(x);
+    if (libm::abs(x) > std::numeric_limits<R>::min()) {
+      sinh_x = libm::sinh(x);
+      cosh_x = libm::cosh(x);
     }
     R den {cosine * cosine};
-    if (std::abs(sinh_x) > std::abs(cosine) * std::numeric_limits<R>::epsilon()) {
+    if (libm::abs(sinh_x) > libm::abs(cosine) * std::numeric_limits<R>::epsilon()) {
       den = libm_sum_of_products(sinh_x, sinh_x, cosine, cosine);
     }
     const R re {sinh_x * cosh_x};
@@ -486,8 +483,8 @@ namespace numerical::detail {
     const R     y   {z.imag()};
     if (!std::isfinite(x) || !std::isfinite(y)) {
       if (std::isinf(y)) {
-        if (std::isfinite(x) && std::abs(x) > R {1}) {
-          const R product {std::sin(x) * std::cos(x)};
+        if (std::isfinite(x) && libm::abs(x) > R {1}) {
+          const R product {libm::sin(x) * libm::cos(x)};
           return {std::copysign(R {0}, product), std::copysign(R {1}, y)};
         }
         return {std::copysign(R {0}, x), std::copysign(R {1}, y)};
@@ -501,28 +498,28 @@ namespace numerical::detail {
     R cosine          {};
     small_sincos(x, sine, cosine);
     constexpr R bound {half_exp_bound<R>};
-    if (std::abs(y) > bound) {
-      const R step {std::exp(R {2} *bound)};
+    if (libm::abs(y) > bound) {
+      const R step {libm::exp(R {2} *bound)};
       R       re   {R {4} *sine};
       re       *= cosine;
-      R iy         {std::abs(y) - bound};
+      R iy         {libm::abs(y) - bound};
       re /= step;
       if (iy > bound) { // the real part underflows
         re /= step;
       }
       else {
-        re /= std::exp(R {2} *iy);
+        re /= libm::exp(R {2} *iy);
       }
       return {re, std::copysign(R {1}, y)};
     }
     R sinh_y {y};
     R cosh_y {1};
-    if (std::abs(y) > std::numeric_limits<R>::min()) {
-      sinh_y = std::sinh(y);
-      cosh_y = std::cosh(y);
+    if (libm::abs(y) > std::numeric_limits<R>::min()) {
+      sinh_y = libm::sinh(y);
+      cosh_y = libm::cosh(y);
     }
     R den {cosine * cosine};
-    if (std::abs(sinh_y) > std::abs(cosine) * std::numeric_limits<R>::epsilon()) {
+    if (libm::abs(sinh_y) > libm::abs(cosine) * std::numeric_limits<R>::epsilon()) {
       den = libm_sum_of_products(sinh_y, sinh_y, cosine, cosine);
     }
     const R re {sine * cosine};
@@ -548,7 +545,7 @@ namespace numerical::detail {
                                     for (std::size_t i {first + 1}; i < terms.size(); ++i) {
                                       const double term {terms[i]};
                                       std::size_t  j {i};
-                                      while (j > first && std::abs(terms[j - 1]) > std::abs(term)) {
+                                      while (j > first && libm::abs(terms[j - 1]) > libm::abs(term)) {
                                         terms[j] = terms[j - 1];
                                         --j;
                                       }
@@ -601,13 +598,13 @@ namespace numerical::detail {
     const R     y   {z.imag()};
     if (x == R {0} && y == R {0}) {
       const R angle {std::signbit(x) ? std::numbers::pi_v<R> : R {0}};
-      return {-R {1} / std::abs(x), std::copysign(angle, y)};
+      return {-R {1} / libm::abs(x), std::copysign(angle, y)};
     }
     if (std::isnan(x) || std::isnan(y)) {
       return {std::isinf(x) || std::isinf(y) ? inf : nan, nan};
     }
-    R   larger  {std::abs(x)};
-    R   smaller {std::abs(y)};
+    R   larger  {libm::abs(x)};
+    R   smaller {libm::abs(y)};
     int scale   {0};
     if (larger < smaller) {
       std::swap(larger, smaller);
@@ -626,27 +623,27 @@ namespace numerical::detail {
     R re {};
     if (larger == R {1}) { // scaled, the larger part is far from 1: these four branches take scale 0
       const R square {smaller * smaller};
-      re = std::log1p(square) / R {2};
+      re = libm::log1p(square) / R {2};
     }
     else if (larger > R {1} && larger < R {2} && smaller < R {1}) {
       R offset {(larger - R {1}) * (larger + R {1})};
       if (smaller >= std::numeric_limits<R>::epsilon()) {
         offset = libm_add_product(offset, smaller, smaller);
       }
-      re = std::log1p(offset) / R {2};
+      re = libm::log1p(offset) / R {2};
     }
     else if (larger < R {1} && larger >= R {0.5} && smaller < std::numeric_limits<R>::epsilon() / R {2}) {
       const R offset {(larger - R {1}) * (larger + R {1})};
-      re = std::log1p(offset) / R {2};
+      re = libm::log1p(offset) / R {2};
     }
     else if (larger < R {1} && larger >= R {0.5} && unit_circle_squares_reach_half(larger, smaller)) {
-      re = std::log1p(unit_circle_offset(larger, smaller)) / R {2};
+      re = libm::log1p(unit_circle_offset(larger, smaller)) / R {2};
     }
     else {
       const R correction {static_cast<R>(scale) * std::numbers::ln2_v<R>};
-      re = std::log(std::hypot(larger, smaller)) - correction;
+      re = libm::log(libm::hypot(larger, smaller)) - correction;
     }
-    return {re, std::atan2(y, x)};
+    return {re, libm::atan2(y, x)};
   }
 
   /*!
@@ -682,34 +679,34 @@ namespace numerical::detail {
       if (x < R {0}) {
         return {R {0}, std::copysign(std::sqrt(-x), y)};
       }
-      return {std::abs(std::sqrt(x)), y};
+      return {libm::abs(std::sqrt(x)), y};
     }
     if (x == R {0}) {
-      const R part {std::abs(y) >= R {2} *least ? std::sqrt(half * std::abs(y)) : half * std::sqrt(R {2} *std::abs(y))};
+      const R part {libm::abs(y) >= R {2} *least ? std::sqrt(half * libm::abs(y)) : half * std::sqrt(R {2} *libm::abs(y))};
       return {part, std::copysign(part, y)};
     }
     int scale {0};
-    if (std::abs(x) > std::numeric_limits<R>::max() / R {4}) {
+    if (libm::abs(x) > std::numeric_limits<R>::max() / R {4}) {
       scale = 1;
       x     = std::ldexp(x, -2);
       y     = std::ldexp(y, -2);
     }
-    else if (std::abs(y) > std::numeric_limits<R>::max() / R {4}) {
+    else if (libm::abs(y) > std::numeric_limits<R>::max() / R {4}) {
       scale = 1;
-      x     = std::abs(x) >= R {4} *least ? std::ldexp(x, -2) : R {0};
+      x     = libm::abs(x) >= R {4} *least ? std::ldexp(x, -2) : R {0};
       y     = std::ldexp(y, -2);
     }
-    else if (std::abs(x) < R {2} *least && std::abs(y) < R {2} *least) {
+    else if (libm::abs(x) < R {2} *least && libm::abs(y) < R {2} *least) {
       scale = -((std::numeric_limits<R>::digits + 1) / 2);
       x     = std::ldexp(x, -2 * scale);
       y     = std::ldexp(y, -2 * scale);
     }
-    const R modulus {std::hypot(x, y)};
+    const R modulus {libm::hypot(x, y)};
     R       re      {};
     R       im      {};
     if (x > R {0}) { // re from |z| + x, im = y / (2 re): no cancellation
       re = std::sqrt(half * (modulus + x));
-      if (scale == 1 && std::abs(y) < R {1}) {
+      if (scale == 1 && libm::abs(y) < R {1}) {
         im    = y / re;
         re    = std::ldexp(re, scale);
         scale = 0;
@@ -720,13 +717,13 @@ namespace numerical::detail {
     }
     else { // im from |z| − x, re = |y| / (2 im)
       im = std::sqrt(half * (modulus - x));
-      if (scale == 1 && std::abs(y) < R {1}) {
-        re    = std::abs(y / im);
+      if (scale == 1 && libm::abs(y) < R {1}) {
+        re    = libm::abs(y / im);
         im    = std::ldexp(im, scale);
         scale = 0;
       }
       else {
-        re = std::abs(half * (y / im));
+        re = libm::abs(half * (y / im));
       }
     }
     if (scale != 0) {
@@ -763,41 +760,41 @@ namespace numerical::detail {
     if (x == R {0} && y == R {0}) {
       return z;
     }
-    if (std::abs(x) >= R {16} / eps || std::abs(y) >= R {16} / eps) {
+    if (libm::abs(x) >= R {16} / eps || libm::abs(y) >= R {16} / eps) {
       R re {};
-      if (std::abs(y) <= R {1}) {
+      if (libm::abs(y) <= R {1}) {
         re = R {1} / x;
       }
-      else if (std::abs(x) <= R {1}) {
+      else if (libm::abs(x) <= R {1}) {
         re = x / y / y;
       }
       else {
-        const R h {std::hypot(x / R {2}, y / R {2})};
+        const R h {libm::hypot(x / R {2}, y / R {2})};
         re = x / h / h / R {4};
       }
       return {re, std::copysign(half_pi, y)};
     }
     R re {};
-    if (std::abs(x) == R {1} && std::abs(y) < eps * eps) {
-      re = std::copysign(R {0.5}, x) * (std::numbers::ln2_v<R> - std::log(std::abs(y)));
+    if (libm::abs(x) == R {1} && libm::abs(y) < eps * eps) {
+      re = std::copysign(R {0.5}, x) * (std::numbers::ln2_v<R> - libm::log(libm::abs(y)));
     }
     else {
-      const R i2    {std::abs(y) >= eps * eps ? y * y : R {0}};
+      const R i2    {libm::abs(y) >= eps * eps ? y * y : R {0}};
       const R plus  {R {1} + x};
       const R minus {R {1} - x};
       const R num   {libm_add_product(i2, plus, plus)};
       const R den   {libm_add_product(i2, minus, minus)};
       const R f     {num / den};
       if (f < R {0.5}) {
-        re = R {0.25} *std::log(f);
+        re = R {0.25} *libm::log(f);
       }
       else {
         const R four_x {R {4} *x};
-        re = R {0.25} *std::log1p(four_x / den);
+        re = R {0.25} *libm::log1p(four_x / den);
       }
     }
-    const R absx {std::max(std::abs(x), std::abs(y))};
-    const R absy {std::min(std::abs(x), std::abs(y))};
+    const R absx {std::max(libm::abs(x), libm::abs(y))};
+    const R absy {std::min(libm::abs(x), libm::abs(y))};
     R       den  {};
     if (absy < eps / R {2}) {
       const R product {(R {1} - absx) * (R {1} + absx)};
@@ -810,7 +807,7 @@ namespace numerical::detail {
       den = -unit_circle_offset(absx, absy);
     }
     const R twice_y {R {2} *y};
-    return {re, R {0.5} *std::atan2(twice_y, den)};
+    return {re, R {0.5} *libm::atan2(twice_y, den)};
   }
 
   /*!
@@ -826,13 +823,13 @@ namespace numerical::detail {
                                              bool                   adjust)
   {
     const R eps  {std::numeric_limits<R>::epsilon()};
-    const R rx   {std::abs(z.real())};
-    const R ix   {std::abs(z.imag())};
+    const R rx   {libm::abs(z.real())};
+    const R ix   {libm::abs(z.imag())};
     const R sign {z.imag()};
     R       re   {};
     R       im   {};
     // the imaginary part from (a, b) as atan2(b, a), or atan2(a, ±b) where adjusted
-    const auto angle {[&](R a, R b) { return adjust ? std::atan2(a, std::copysign(b, sign)) : std::atan2(b, a); }};
+    const auto angle {[&](R a, R b) { return adjust ? libm::atan2(a, std::copysign(b, sign)) : libm::atan2(b, a); }};
     const auto through_log {[&](std::complex<R> y) {
                               if (adjust) {
                                 y = {std::copysign(y.imag(), sign), y.real()};
@@ -845,20 +842,20 @@ namespace numerical::detail {
       im = res.imag();
     }
     else if (rx >= R {0.5} && ix < eps / R {8}) {
-      const R s {std::hypot(R {1}, rx)};
-      re = std::log(rx + s);
-      im = adjust ? std::atan2(s, z.imag()) : std::atan2(ix, s);
+      const R s {libm::hypot(R {1}, rx)};
+      re = libm::log(rx + s);
+      im = adjust ? libm::atan2(s, z.imag()) : libm::atan2(ix, s);
     }
     else if (rx < eps / R {8} && ix >= R {1.5}) {
       const R s {std::sqrt((ix + R {1}) * (ix - R {1}))};
-      re = std::log(ix + s);
+      re = libm::log(ix + s);
       im = angle(rx, s);
     }
     else if (ix > R {1} && ix < R {1.5} && rx < R {0.5}) {
       const R ix2m1 {(ix + R {1}) * (ix - R {1})};
       if (rx < eps * eps) {
         const R s {std::sqrt(ix2m1)};
-        re = std::log1p(R {2} *libm_add_product(ix2m1, ix, s)) / R {2};
+        re = libm::log1p(R {2} *libm_add_product(ix2m1, ix, s)) / R {2};
         im = angle(rx, s);
       }
       else {
@@ -869,35 +866,35 @@ namespace numerical::detail {
         const R dm  {f / dp};
         const R r1  {std::sqrt((dm + rx2) / R {2})};
         const R r2  {rx * ix / r1};
-        re = std::log1p(rx2 + dp + (R {2} *libm_sum_of_products(rx, r1, ix, r2))) / R {2};
+        re = libm::log1p(rx2 + dp + (R {2} *libm_sum_of_products(rx, r1, ix, r2))) / R {2};
         im = angle(rx + r1, ix + r2);
       }
     }
     else if (ix == R {1} && rx < R {0.5}) {
       if (rx < eps / R {8}) {
         const R root {std::sqrt(rx)};
-        re = std::log1p(R {2} *(rx + root)) / R {2};
+        re = libm::log1p(R {2} *(rx + root)) / R {2};
         im = angle(root, R {1});
       }
       else {
         const R d  {rx * std::sqrt(libm_add_product(R {4}, rx, rx))};
         const R s1 {std::sqrt(libm_add_product(d, rx, rx) / R {2})};
         const R s2 {std::sqrt(libm_add_product(d, -rx, rx) / R {2})};
-        re = std::log1p(libm_add_product(d, rx, rx) + (R {2} *libm_add_product(s2, rx, s1))) / R {2};
+        re = libm::log1p(libm_add_product(d, rx, rx) + (R {2} *libm_add_product(s2, rx, s1))) / R {2};
         im = angle(rx + s1, R {1} + s2);
       }
     }
     else if (ix < R {1} && rx < R {0.5}) {
       if (ix < eps) {
-        const R s {std::hypot(R {1}, rx)};
-        re = std::log1p(R {2} *rx * (rx + s)) / R {2};
-        im = adjust ? std::atan2(s, z.imag()) : std::atan2(ix, s);
+        const R s {libm::hypot(R {1}, rx)};
+        re = libm::log1p(R {2} *rx * (rx + s)) / R {2};
+        im = adjust ? libm::atan2(s, z.imag()) : libm::atan2(ix, s);
       }
       else if (rx < eps * eps) {
         const R onemix2 {(R {1} + ix) * (R {1} - ix)};
         const R s       {std::sqrt(onemix2)};
-        re = std::log1p(R {2} *rx / s) / R {2};
-        im = adjust ? std::atan2(s, z.imag()) : std::atan2(ix, s);
+        re = libm::log1p(R {2} *rx / s) / R {2};
+        im = adjust ? libm::atan2(s, z.imag()) : libm::atan2(ix, s);
       }
       else {
         const R onemix2 {(R {1} + ix) * (R {1} - ix)};
@@ -908,7 +905,7 @@ namespace numerical::detail {
         const R dm      {f / dp};
         const R r1      {std::sqrt((dp + rx2) / R {2})};
         const R r2      {rx * ix / r1};
-        re = std::log1p(rx2 + dm + (R {2} *libm_sum_of_products(rx, r1, ix, r2))) / R {2};
+        re = libm::log1p(rx2 + dm + (R {2} *libm_sum_of_products(rx, r1, ix, r2))) / R {2};
         im = angle(rx + r1, ix + r2);
       }
     }
@@ -1033,22 +1030,22 @@ namespace numerical::detail {
     if (x == R {0} && y == R {0}) {
       return z;
     }
-    if (std::abs(x) >= R {16} / eps || std::abs(y) >= R {16} / eps) {
+    if (libm::abs(x) >= R {16} / eps || libm::abs(y) >= R {16} / eps) {
       R im {};
-      if (std::abs(x) <= R {1}) {
+      if (libm::abs(x) <= R {1}) {
         im = R {1} / y;
       }
-      else if (std::abs(y) <= R {1}) {
+      else if (libm::abs(y) <= R {1}) {
         im = y / x / x;
       }
       else {
-        const R h {std::hypot(x / R {2}, y / R {2})};
+        const R h {libm::hypot(x / R {2}, y / R {2})};
         im = y / h / h / R {4};
       }
       return {std::copysign(half_pi, x), im};
     }
-    const R absx {std::max(std::abs(x), std::abs(y))};
-    const R absy {std::min(std::abs(x), std::abs(y))};
+    const R absx {std::max(libm::abs(x), libm::abs(y))};
+    const R absy {std::min(libm::abs(x), libm::abs(y))};
     R       den  {};
     if (absy < eps / R {2}) {
       const R product {(R {1} - absx) * (R {1} + absx)};
@@ -1061,24 +1058,24 @@ namespace numerical::detail {
       den = -unit_circle_offset(absx, absy);
     }
     const R twice_x {R {2} *x};
-    const R re      {R {0.5} *std::atan2(twice_x, den)};
+    const R re      {R {0.5} *libm::atan2(twice_x, den)};
     R       im      {};
-    if (std::abs(y) == R {1} && std::abs(x) < eps * eps) {
-      im = std::copysign(R {0.5}, y) * (std::numbers::ln2_v<R> - std::log(std::abs(x)));
+    if (libm::abs(y) == R {1} && libm::abs(x) < eps * eps) {
+      im = std::copysign(R {0.5}, y) * (std::numbers::ln2_v<R> - libm::log(libm::abs(x)));
     }
     else {
-      const R r2    {std::abs(x) >= eps * eps ? x * x : R {0}};
+      const R r2    {libm::abs(x) >= eps * eps ? x * x : R {0}};
       const R plus  {y + R {1}};
       const R minus {y - R {1}};
       const R num   {libm_add_product(r2, plus, plus)};
       const R below {libm_add_product(r2, minus, minus)};
       const R f     {num / below};
       if (f < R {0.5}) {
-        im = R {0.25} *std::log(f);
+        im = R {0.25} *libm::log(f);
       }
       else {
         const R four_y {R {4} *y};
-        im = R {0.25} *std::log1p(four_y / below);
+        im = R {0.25} *libm::log1p(four_y / below);
       }
     }
     return {re, im};
@@ -1120,10 +1117,10 @@ namespace numerical::detail {
       const std::complex<R> w {complex_exp(z)};
       return {w.real() - R {1}, w.imag()};
     }
-    const R a    {std::sin(z.imag() / R {2})};
-    const R real {std::expm1(z.real()) * separate_cosine(z.imag())};
+    const R a    {libm::sin(z.imag() / R {2})};
+    const R real {libm::expm1(z.real()) * separate_cosine(z.imag())};
     const R half {R {2} *a * a};
-    return {real - half, std::exp(z.real()) * separate_sine(z.imag())};
+    return {real - half, libm::exp(z.real()) * separate_sine(z.imag())};
   }
 
   /*!
@@ -1143,7 +1140,7 @@ namespace numerical::detail {
       return z;
     }
     R d {-R {1}};
-    if (std::abs(x) <= R {3} && std::abs(y) <= R {3}) {
+    if (libm::abs(x) <= R {3} && libm::abs(y) <= R {3}) {
       const R xx      {x * x};
       const R xx_err  {std::fma(x, x, -xx)};
       const R yy      {y * y};
@@ -1158,7 +1155,7 @@ namespace numerical::detail {
       d = sum + (((first_e + sum_e) + xx_err) + yy_err);
     }
     if (d >= R {-0.5}) {
-      return {std::log1p(d) / R {2}, std::atan2(y, x + R {1})};
+      return {libm::log1p(d) / R {2}, libm::atan2(y, x + R {1})};
     }
     return complex_log(std::complex<R> {x + R {1}, y});
   }
@@ -1173,7 +1170,7 @@ namespace numerical::detail {
     const R x         {z.real()};
     const R y         {z.imag()};
     const R nan       {std::numeric_limits<R>::quiet_NaN()};
-    const R magnitude {std::hypot(x, y)};
+    const R magnitude {libm::hypot(x, y)};
     if (std::isnan(magnitude)) {
       return {nan, nan};
     }
@@ -1202,7 +1199,7 @@ namespace numerical::detail {
   [[nodiscard]] std::complex<R> quotient_of(const std::complex<R>& a,
                                             const std::complex<R>& b)
   {
-    if (std::abs(b.real()) < std::abs(b.imag())) {
+    if (libm::abs(b.real()) < libm::abs(b.imag())) {
       const R ratio       {b.real() / b.imag()};
       const R denominator {(b.real() * ratio) + b.imag()};
       return {((a.real() * ratio) + a.imag()) / denominator, ((a.imag() * ratio) - a.real()) / denominator};
@@ -1245,9 +1242,9 @@ namespace numerical::detail {
   {
     constexpr double low   {0x1p-900};
     constexpr double high  {0x1p+960};
-    const double     above {std::max(std::abs(a.real()), std::abs(a.imag()))};
-    const double     below {std::max(std::abs(b.real()), std::abs(b.imag()))};
-    const double     least {std::min(std::abs(b.real()), std::abs(b.imag()))};
+    const double     above {std::max(libm::abs(a.real()), libm::abs(a.imag()))};
+    const double     below {std::max(libm::abs(b.real()), libm::abs(b.imag()))};
+    const double     least {std::min(libm::abs(b.real()), libm::abs(b.imag()))};
     if (!(above >= low && above <= high && below >= low && below <= high)) {
       if (above == 0.0 || below == 0.0 || !std::isfinite(above) || !std::isfinite(below)) {
         return quotient_of(a, b);
@@ -1257,7 +1254,7 @@ namespace numerical::detail {
       return times_power_of_two(quotient_of(times_power_of_two(a, -up), times_power_of_two(b, -down)), up - down);
     }
     if (least < below * std::numeric_limits<double>::min() && least != 0.0) { // the denominator is the larger part
-      if (std::abs(b.real()) < std::abs(b.imag())) {
+      if (libm::abs(b.real()) < libm::abs(b.imag())) {
         const double re {b.real() * (a.real() / b.imag())};
         const double im {b.real() * (a.imag() / b.imag())};
         return {(re + a.imag()) / b.imag(), (im - a.real()) / b.imag()};
@@ -1340,6 +1337,52 @@ namespace numerical::detail {
   {
     return complex_exp(b * complex_log(a));
   }
+
+  namespace libm {
+    //! \brief `|z|`: `std::abs`, or \ref own_hypot of its parts.
+    template <std::floating_point R>
+    [[nodiscard]] R abs(const std::complex<R>& z)
+    {
+      return reproducible() ? hypot(z.real(), z.imag()) : std::abs(z);
+    }
+
+    //! \brief `std::arg`, or \ref own_atan2 of its parts.
+    template <std::floating_point R>
+    [[nodiscard]] R arg(const std::complex<R>& z)
+    {
+      return atan2(z.imag(), z.real());
+    }
+
+    //! \brief `std::polar`, or its parts by \ref own_sine.
+    template <std::floating_point R>
+    [[nodiscard]] std::complex<R> polar(R radius,
+                                        R angle)
+    {
+      return reproducible() ? std::complex<R> {radius * cos(angle), radius * sin(angle)} : std::polar(radius, angle);
+    }
+
+    //! \brief `std::exp`, or \ref complex_exp.
+    template <std::floating_point R>
+    [[nodiscard]] std::complex<R> exp(const std::complex<R>& z)
+    {
+      return reproducible() ? complex_exp(z) : std::exp(z);
+    }
+
+    //! \brief `std::log`, or \ref complex_log.
+    template <std::floating_point R>
+    [[nodiscard]] std::complex<R> log(const std::complex<R>& z)
+    {
+      return reproducible() ? complex_log(z) : std::log(z);
+    }
+
+    //! \brief `std::pow`, or \ref tensor_power.
+    template <std::floating_point R>
+    [[nodiscard]] std::complex<R> pow(const std::complex<R>& a,
+                                      R                      b)
+    {
+      return reproducible() ? tensor_power(a, std::complex<R> {b}) : std::pow(a, b);
+    }
+  } // namespace libm
 } // namespace numerical::detail
 
 #endif // NUMERICAL_COMPLEX_MATH_HPP

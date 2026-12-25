@@ -1631,10 +1631,16 @@ inline bool same_dtype_pair(PyObject* x, PyObject* y, const any_tensor*& a, cons
 
 // NumPy's complex loops as the NumPy beside this process fuses them: its PyPI wheels' until the Python side has
 // measured the NumPy it imported (numerical._numpy_loops). Read and written under the GIL.
-inline numerical::detail::numpy_loops& numpy_loops_beside()
+inline numerical::detail::numpy_loops& numpy_loops_measured_as()
 {
     static numerical::detail::numpy_loops loops {numerical::detail::numpy_wheel_loops()};
     return loops;
+}
+
+// The loops to compute as: NumPy's beside this process, none fused in the reproducible mode.
+inline numerical::detail::numpy_loops numpy_loops_beside()
+{
+    return numerical::reproducible() ? numerical::detail::numpy_loops {} : numpy_loops_measured_as();
 }
 
 // Whether numerical._numpy_loops has measured NumPy's loops (set_numpy_loops called): the Tensor operators in C take a
@@ -1649,7 +1655,7 @@ inline std::atomic<bool>& numpy_loops_measured()
 // fuse, as measured.
 inline void set_numpy_loops(bool products, bool scalar_products, bool quotients, bool reductions, bool late_reductions)
 {
-    numpy_loops_beside() = numerical::detail::numpy_loops {.products        = products,
+    numpy_loops_measured_as() = numerical::detail::numpy_loops {.products        = products,
                                                            .scalar_products = scalar_products,
                                                            .quotients       = quotients,
                                                            .reductions      = reductions,
@@ -1935,7 +1941,7 @@ PyObject* unary_on(std::string_view name, const numerical::tensor<T>& t)
             result.emplace(numerical::detail::numpy_absolute(t, loops));
         }
         else { // abs: a real result of the same precision, as NumPy's absolute
-            result.emplace(parallel_map(t, [](const T& x) { return static_cast<real_of_t<T>>(std::abs(x)); }));
+            result.emplace(parallel_map(t, [](const T& x) { return static_cast<real_of_t<T>>(numerical::detail::libm::abs(x)); }));
         }
     }
     return wrap(std::move(*result));
@@ -2871,9 +2877,9 @@ inline double norm_of(const std::vector<double>& values, double ord)
     double sum {0.0};
     for (const double value : values) {
         const double ratio {value / scale};
-        sum += ord == 2.0 ? ratio * ratio : std::pow(ratio, ord);
+        sum += ord == 2.0 ? ratio * ratio : numerical::detail::libm::pow(ratio, ord);
     }
-    return scale * (ord == 2.0 ? std::sqrt(sum) : std::pow(sum, 1.0 / ord));
+    return scale * (ord == 2.0 ? std::sqrt(sum) : numerical::detail::libm::pow(sum, 1.0 / ord));
 }
 
 // The parts whose squares plain_two_norm sums as one block: fixed, so the sum does not depend on the threads; as many
@@ -3073,13 +3079,13 @@ inline std::tuple<any_tensor, any_tensor, any_tensor> svd_hermitian(const any_te
             order[i] = n - 1 - i;
         }
         std::stable_sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) {
-            return std::abs(w.data()[x]) > std::abs(w.data()[y]);
+            return numerical::detail::libm::abs(w.data()[x]) > numerical::detail::libm::abs(w.data()[y]);
         });
         numerical::buffer<R> s(n);
         numerical::buffer<R> sign(n);
         for (std::size_t c = 0; c < n; ++c) {
             const R value {w.data()[order[c]]};
-            s[c]    = std::abs(value);
+            s[c]    = numerical::detail::libm::abs(value);
             sign[c] = value < R {0} ? R {-1} : R {1};
         }
         numerical::buffer<T> u(n * n);
@@ -4826,6 +4832,17 @@ inline int limit_gemm_path_code(int code)
     const int last {static_cast<int>(numerical::gemm_path::amx)};
     const int most {code < 0 ? 0 : (code > last ? last : code)};
     return static_cast<int>(numerical::limit_gemm_path(static_cast<numerical::gemm_path>(most)));
+}
+
+// numerical::set_reproducible and reproducible, whose noexcept types SciForge's dispatch does not take.
+inline bool set_reproducible_mode(bool on)
+{
+    return numerical::set_reproducible(on);
+}
+
+inline bool reproducible_mode()
+{
+    return numerical::reproducible();
 }
 
 inline int gemm_path_code()

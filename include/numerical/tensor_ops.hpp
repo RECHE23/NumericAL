@@ -100,8 +100,8 @@ namespace numerical {
                                    bool     fused)
     {
       using R = typename C::value_type;
-      const R ii {a.imag() * b.imag()};
-      const R ir {a.imag() * b.real()};
+      const R ii {rounded_alone(a.imag() * b.imag())};
+      const R ir {rounded_alone(a.imag() * b.real())};
       return C {numpy_muladd(a.real(), b.real(), -ii, fused), numpy_muladd(a.real(), b.imag(), ir, fused)};
     }
 
@@ -140,8 +140,8 @@ namespace numerical {
                                  bool     fused)
     {
       using R = typename C::value_type;
-      const R real_part      {std::abs(b.real())};
-      const R imaginary_part {std::abs(b.imag())};
+      const R real_part      {detail::libm::abs(b.real())};
+      const R imaginary_part {detail::libm::abs(b.imag())};
       if (real_part >= imaginary_part) {
         if (real_part == R {0}) { // the imaginary part's magnitude no larger: a zero too
           return C {divided_by_zero(a.real()), divided_by_zero(a.imag())};
@@ -165,7 +165,7 @@ namespace numerical {
                                      bool     fused)
     {
       using R = typename C::value_type;
-      if (std::abs(x.imag()) <= std::abs(x.real())) {
+      if (detail::libm::abs(x.imag()) <= detail::libm::abs(x.real())) {
         const R ratio {x.imag() / x.real()};
         const R d     {numpy_muladd(x.imag(), ratio, x.real(), fused)};
         return C {R {1} / d, -ratio / d};
@@ -245,7 +245,7 @@ namespace numerical {
         return C {std::numeric_limits<R>::quiet_NaN(), std::numeric_limits<R>::quiet_NaN()};
       }
       if (b.imag() != R {0} || !(b.real() > R {-100} && b.real() < R {100}) || std::trunc(b.real()) != b.real()) {
-        return library_power(a, b);
+        return reproducible() ? tensor_power(a, b) : library_power(a, b);
       }
       const auto n {static_cast<int>(b.real())};
       if (n == 1) {
@@ -297,7 +297,7 @@ namespace numerical {
     [[nodiscard]] T element_power(const T& x,
                                   const T& y)
     {
-      return static_cast<T>(std::pow(x, y));
+      return static_cast<T>(detail::libm::pow(x, y));
     }
 
     //! \brief `x ** y` of two complex numbers of `float` or `double`: \ref tensor_power.
@@ -357,17 +357,21 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_exp(const T& x)
     {
-      return static_cast<T>(std::exp(x));
+      return static_cast<T>(detail::libm::exp(x));
     }
 
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
     /*!
      * \brief Whether `exp` of a `double` takes \ref table_exp where it might not: on an x86-64 processor with FMA alone
      *        (without, `std::fma` is a call to the C library's, which made it a hundred times slower than `std::exp`),
-     *        and never under MSVC, whose `std::fma` is a call. Elsewhere `std::fma` is an instruction.
+     *        and never under MSVC, whose `std::fma` is a call; on any in the reproducible
+     *        mode. Elsewhere `std::fma` is an instruction.
      */
     [[nodiscard]] inline bool exp_by_table() noexcept
     {
+      if (reproducible()) {
+        return true;
+      }
 #  if defined(_MSC_VER) && !defined(__clang__)
       return false;
 #  else
@@ -383,10 +387,10 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::exp(x);
+        return detail::libm::exp(x);
       }
 #endif
-      return x < exp_normal_bound ? std::exp(x) : table_exp(x);
+      return x < exp_normal_bound ? detail::libm::exp(x) : table_exp(x);
     }
 
     /*!
@@ -401,7 +405,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::exp(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::exp(x); });
         return;
       }
 #endif
@@ -415,7 +419,7 @@ namespace numerical {
         if (vminnmvq_f64(x) < exp_normal_bound) { // the lesser number, past a NaN
           for (std::size_t k {i}; k < i + 2; ++k) {
             if (in[k] < exp_normal_bound) {
-              out[k] = std::exp(in[k]);
+              out[k] = detail::libm::exp(in[k]);
             }
           }
         }
@@ -434,7 +438,7 @@ namespace numerical {
 #  endif
       for (std::size_t i {0}; i < count; ++i) {
         if (in[i] < exp_normal_bound) {
-          out[i] = std::exp(in[i]);
+          out[i] = detail::libm::exp(in[i]);
         }
       }
 #endif
@@ -444,7 +448,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_expm1(const T& x)
     {
-      return static_cast<T>(std::expm1(x));
+      return static_cast<T>(detail::libm::expm1(x));
     }
 
     //! \brief `expm1` of a `double`, as \ref expm1_into gives it: \ref table_expm1, or `std::expm1` where `exp_by_table`
@@ -453,7 +457,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::expm1(x);
+        return detail::libm::expm1(x);
       }
 #endif
       return table_expm1(x);
@@ -468,7 +472,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::expm1(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::expm1(x); });
         return;
       }
 #endif
@@ -530,7 +534,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_atan(const T& x)
     {
-      return static_cast<T>(std::atan(x));
+      return static_cast<T>(detail::libm::atan(x));
     }
 
     //! \brief `atan` of a `double`, as \ref atan_into gives it: \ref table_atan, or `std::atan` where `exp_by_table`
@@ -539,7 +543,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::atan(x);
+        return detail::libm::atan(x);
       }
 #endif
       return table_atan(x);
@@ -554,7 +558,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::atan(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::atan(x); });
         return;
       }
 #endif
@@ -616,7 +620,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_sinh(const T& x)
     {
-      return static_cast<T>(std::sinh(x));
+      return static_cast<T>(detail::libm::sinh(x));
     }
 
     //! \brief `sinh` of a `double`, as \ref sinh_into gives it: \ref table_sinh, or `std::sinh` where `exp_by_table`
@@ -625,7 +629,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::sinh(x);
+        return detail::libm::sinh(x);
       }
 #endif
       return table_sinh(x);
@@ -640,7 +644,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::sinh(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::sinh(x); });
         return;
       }
 #endif
@@ -702,7 +706,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_cosh(const T& x)
     {
-      return static_cast<T>(std::cosh(x));
+      return static_cast<T>(detail::libm::cosh(x));
     }
 
     //! \brief `cosh` of a `double`, as \ref cosh_into gives it: \ref table_cosh, or `std::cosh` where `exp_by_table`
@@ -711,7 +715,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::cosh(x);
+        return detail::libm::cosh(x);
       }
 #endif
       return table_cosh(x);
@@ -726,7 +730,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::cosh(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::cosh(x); });
         return;
       }
 #endif
@@ -791,7 +795,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_exp2(const T& x)
     {
-      return static_cast<T>(std::exp2(x));
+      return static_cast<T>(detail::libm::exp2(x));
     }
 
     //! \brief `exp2` of a `double`, as \ref exp2_into gives it: \ref table_exp2, or `std::exp2` below
@@ -800,10 +804,10 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::exp2(x);
+        return detail::libm::exp2(x);
       }
 #endif
-      return x < exp2_normal_bound ? std::exp2(x) : table_exp2(x);
+      return x < exp2_normal_bound ? detail::libm::exp2(x) : table_exp2(x);
     }
 
     /*!
@@ -817,7 +821,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::exp2(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::exp2(x); });
         return;
       }
 #endif
@@ -829,7 +833,7 @@ namespace numerical {
         if (vminnmvq_f64(x) < exp2_normal_bound) { // the lesser number, past a NaN
           for (std::size_t k {i}; k < i + 2; ++k) {
             if (in[k] < exp2_normal_bound) {
-              out[k] = std::exp2(in[k]);
+              out[k] = detail::libm::exp2(in[k]);
             }
           }
         }
@@ -848,7 +852,7 @@ namespace numerical {
 #  endif
       for (std::size_t i {0}; i < count; ++i) {
         if (in[i] < exp2_normal_bound) {
-          out[i] = std::exp2(in[i]);
+          out[i] = detail::libm::exp2(in[i]);
         }
       }
 #endif
@@ -888,7 +892,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_log(const T& x)
     {
-      return static_cast<T>(std::log(x));
+      return static_cast<T>(detail::libm::log(x));
     }
 
     //! \brief `log` of a complex number of `float` or `double`: \ref complex_log.
@@ -902,7 +906,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_log1p(const T& x)
     {
-      return static_cast<T>(std::log1p(x));
+      return static_cast<T>(detail::libm::log1p(x));
     }
 
     //! \brief `log1p` of a `double`, as \ref log1p_into gives it: \ref table_log1p, or `std::log1p` where `exp_by_table`
@@ -911,7 +915,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::log1p(x);
+        return detail::libm::log1p(x);
       }
 #endif
       return table_log1p(x);
@@ -926,7 +930,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::log1p(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::log1p(x); });
         return;
       }
 #endif
@@ -988,7 +992,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_sin(const T& x)
     {
-      return static_cast<T>(std::sin(x));
+      return static_cast<T>(detail::libm::sin(x));
     }
 
     //! \brief `sin` of a complex number of `float` or `double`: \ref complex_sin.
@@ -1002,7 +1006,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_cos(const T& x)
     {
-      return static_cast<T>(std::cos(x));
+      return static_cast<T>(detail::libm::cos(x));
     }
 
     //! \brief `cos` of a complex number of `float` or `double`: \ref complex_cos.
@@ -1038,6 +1042,13 @@ namespace numerical {
       }
     };
 
+    //! \brief \ref library_sine, or \ref own_sine in the reproducible mode: past \ref sine_reduction_bound.
+    template <bool Cosine>
+    [[nodiscard]] double far_sine(double x)
+    {
+      return reproducible() ? own_sine<Cosine>(x) : library_sine<Cosine>::call(x);
+    }
+
     //! \brief sin (\p Cosine false) or cos of a `double` that a float holds: \ref reduced_sine to \ref
     //!        sine_reduction_bound, the C library's past it (and for an infinity or a NaN).
     template <bool Cosine>
@@ -1046,7 +1057,7 @@ namespace numerical {
       if (std::fabs(x) <= sine_reduction_bound) {
         return reduced_sine<Cosine>(x);
       }
-      return library_sine<Cosine>::call(x);
+      return far_sine<Cosine>(x);
     }
 
     /*!
@@ -1076,7 +1087,7 @@ namespace numerical {
       if (far != 0U) {
         for (std::size_t i {0}; i < count; ++i) {
           if (!(std::fabs(in[i]) <= sine_reduction_bound)) {
-            out[i] = library_sine<Cosine>::call(in[i]);
+            out[i] = far_sine<Cosine>(in[i]);
           }
         }
       }
@@ -1096,7 +1107,7 @@ namespace numerical {
       if (std::fabs(x) <= sine_reduction_bound) {
         return table_sine<Cosine>(x);
       }
-      return library_sine<Cosine>::call(x);
+      return far_sine<Cosine>(x);
     }
 
     /*!
@@ -1117,6 +1128,10 @@ namespace numerical {
         return;
       }
 #endif
+      if (reproducible()) {
+        std::transform(in, in + count, out, [](double x) { return own_sine<Cosine>(x); });
+        return;
+      }
       run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA {
         for (std::size_t i {0}; i < count; ++i) {
           out[i] = std::fabs(in[i]) <= sine_reduction_bound ? table_sine<Cosine>(in[i]) : library_sine<Cosine>::call(in[i]);
@@ -1212,7 +1227,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_tan(const T& x)
     {
-      return static_cast<T>(std::tan(x));
+      return static_cast<T>(detail::libm::tan(x));
     }
 
     //! \brief `tan` of a complex number of `float` or `double`: \ref complex_tan.
@@ -1226,7 +1241,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T elementary_tanh(const T& x)
     {
-      return static_cast<T>(std::tanh(x));
+      return static_cast<T>(detail::libm::tanh(x));
     }
 
     //! \brief `tanh` of a complex number of `float` or `double`: \ref complex_tanh.
@@ -1242,7 +1257,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        return std::tanh(x);
+        return detail::libm::tanh(x);
       }
 #endif
       return table_tanh(x);
@@ -1257,7 +1272,7 @@ namespace numerical {
     {
 #if defined(NUMERICAL_X86_COMPILED) || (defined(_MSC_VER) && !defined(__clang__))
       if (!exp_by_table()) {
-        std::transform(in, in + count, out, [](double x) { return std::tanh(x); });
+        std::transform(in, in + count, out, [](double x) { return detail::libm::tanh(x); });
         return;
       }
 #endif
@@ -1328,8 +1343,8 @@ namespace numerical {
       using R = typename C::value_type;
       constexpr R inf         {std::numeric_limits<R>::infinity()};
       constexpr R nan         {std::numeric_limits<R>::quiet_NaN()};
-      R           re          {std::abs(x.real())};
-      R           im          {std::abs(x.imag())};
+      R           re          {detail::libm::abs(x.real())};
+      R           im          {detail::libm::abs(x.imag())};
       const bool  re_infinite {re == inf};
       const bool  im_infinite {im == inf};
       if (re_infinite) {
@@ -1359,6 +1374,9 @@ namespace numerical {
     //!        where its AVX2 loop runs (FMA with it); elsewhere its loop rounds each product.
     [[nodiscard]] inline bool numpy_fuses_products() noexcept
     {
+      if (reproducible()) {
+        return false;
+      }
 #if defined(__aarch64__) || defined(_M_ARM64)
       return true;
 #elif defined(NUMERICAL_X86_COMPILED)
@@ -1373,6 +1391,9 @@ namespace numerical {
     //!        clang (macOS) and MSVC (Windows) contract it where the vector loop has FMA; GCC (Linux, ISO C) does not.
     [[nodiscard]] inline bool numpy_fuses_scalar_products() noexcept
     {
+      if (reproducible()) {
+        return false;
+      }
 #if defined(__APPLE__) || defined(_WIN32)
       return numpy_fuses_products();
 #else
@@ -1394,6 +1415,9 @@ namespace numerical {
     //!        whose baseline has no FMA.
     [[nodiscard]] inline bool numpy_fuses_quotients() noexcept
     {
+      if (reproducible()) {
+        return false;
+      }
 #if defined(__APPLE__) && defined(__aarch64__)
       return true;
 #else
@@ -2743,6 +2767,11 @@ namespace numerical {
   template <typename T>
   [[nodiscard]] tensor<T> log(const tensor<T>& a)
   {
+    if constexpr (std::floating_point<T>) {
+      if (!reproducible()) { // asked once, not at every element
+        return detail::parallel_map(a, [](const T& x) { return std::log(x); });
+      }
+    }
     return detail::parallel_map(a, [](const T& x) { return detail::elementary_log(x); });
   }
 
@@ -2960,7 +2989,7 @@ namespace numerical {
 
       explicit decimal_rounding(int places) noexcept
         : decimals {places}
-          , scale {std::pow(C {10}, static_cast<C>(places < 0 ? -places : places))}
+          , scale {detail::libm::pow(C {10}, static_cast<C>(places < 0 ? -places : places))}
           , exact_from {std::ldexp(C {1}, std::numeric_limits<R>::digits) / scale}
       {}
 

@@ -331,7 +331,7 @@ namespace {
         std::vector<double> sums(x.cols(), 0.0);
         for (std::size_t i {0}; i < x.rows(); ++i) {
             for (std::size_t j {0}; j < x.cols(); ++j) {
-                sums[j] += std::abs(x(i, j));
+                sums[j] += numerical::detail::libm::abs(x(i, j));
             }
         }
         return sums.empty() ? 0.0 : *std::max_element(sums.begin(), sums.end());
@@ -688,7 +688,7 @@ namespace {
             for (std::size_t j {0}; j < n; ++j) {
                 const bool read {!hermitian || i == j || (i > j) == lower};
                 const T    value {read ? a[(i * n) + j] : a[(j * n) + i]};
-                sums[j] += static_cast<double>(std::abs(value));
+                sums[j] += static_cast<double>(numerical::detail::libm::abs(value));
             }
         }
         return n == 0 ? 0.0 : *std::max_element(sums.begin(), sums.end());
@@ -955,7 +955,7 @@ std::tuple<any_tensor, any_tensor> rsf2csf(const any_tensor& t, const any_tensor
     const double              eps {std::numeric_limits<double>::epsilon()};
     numerical::buffer<double> form(given.begin(), given.end());
     for (std::size_t m {1}; m < n; ++m) {
-        if (!(std::abs(form[(m * n) + m - 1]) > eps * (std::abs(form[((m - 1) * n) + m - 1]) + std::abs(form[(m * n) + m])))) {
+        if (!(numerical::detail::libm::abs(form[(m * n) + m - 1]) > eps * (numerical::detail::libm::abs(form[((m - 1) * n) + m - 1]) + numerical::detail::libm::abs(form[(m * n) + m])))) {
             form[(m * n) + m - 1] = 0.0;
         }
     }

@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "matrix_functions.hpp"
 #include "svd.hpp"
 
@@ -34,7 +35,7 @@ namespace numerical {
     //! \brief `|Re z| + |Im z|`, LAPACK's `ABS1`.
     [[nodiscard]] inline double modulus_one(const std::complex<double>& z)
     {
-      return std::abs(z.real()) + std::abs(z.imag());
+      return detail::libm::abs(z.real()) + detail::libm::abs(z.imag());
     }
 
     /*!
@@ -157,7 +158,7 @@ namespace numerical {
     {
       using C = std::complex<double>;
       const std::size_t n    {f.n};
-      const double      size {std::abs(f.b(j, j))};
+      const double      size {detail::libm::abs(f.b(j, j))};
       if (size > std::numeric_limits<double>::min()) {
         const C sign {std::conj(f.b(j, j) / size)};
         f.b(j, j) = C {size};
@@ -232,7 +233,7 @@ namespace numerical {
           f.h(ilast, ilast - 1) = C {};
           action                = 2;
         }
-        else if (std::abs(f.b(ilast, ilast)) <= btol) {
+        else if (detail::libm::abs(f.b(ilast, ilast)) <= btol) {
           f.b(ilast, ilast) = C {};
           action            = 1;
         }
@@ -246,7 +247,7 @@ namespace numerical {
               f.h(j, j - 1) = C {};
               ilazro        = true;
             }
-            if (std::abs(f.b(j, j)) < btol) {
+            if (detail::libm::abs(f.b(j, j)) < btol) {
               f.b(j, j) = C {};
               bool ilazr2 {false};
               if (!ilazro && modulus_one(f.h(j, j - 1)) * (ascale * modulus_one(f.h(j + 1, j))) <= modulus_one(f.h(j, j)) * (ascale * atol)) {
@@ -396,7 +397,7 @@ namespace numerical {
     //! \brief The Frobenius norm of the 2 × 2 block \p m.
     [[nodiscard]] inline double frobenius_two(const std::array<std::complex<double>, 4>& m)
     {
-      return std::hypot(std::hypot(std::abs(m[0]), std::abs(m[1])), std::hypot(std::abs(m[2]), std::abs(m[3])));
+      return detail::libm::hypot(detail::libm::hypot(detail::libm::abs(m[0]), detail::libm::abs(m[1])), detail::libm::hypot(detail::libm::abs(m[2]), detail::libm::abs(m[3])));
     }
 
     /*!
@@ -435,11 +436,11 @@ namespace numerical {
                         };
       const block             s1     {columns(s0, z.c, zs)};
       const block             t1     {columns(t0, z.c, zs)};
-      const bool              from_s {std::abs(s0[3]) * std::abs(t0[0]) >= std::abs(s0[0]) * std::abs(t0[3])};
+      const bool              from_s {detail::libm::abs(s0[3]) * detail::libm::abs(t0[0]) >= detail::libm::abs(s0[0]) * detail::libm::abs(t0[3])};
       const plane_rotation<C> q      {from_s ? givens(s1[0], s1[2]) : givens(t1[0], t1[2])};
       const block             s2     {rows(s1, q.c, q.s)};
       const block             t2     {rows(t1, q.c, q.s)};
-      if (!(std::abs(s2[2]) <= thresha && std::abs(t2[2]) <= threshb)) { // NaN fails, as LAPACK
+      if (!(detail::libm::abs(s2[2]) <= thresha && detail::libm::abs(t2[2]) <= threshb)) { // NaN fails, as LAPACK
         return false;
       }
       const auto residue = [&](const block& now, const block& was) {
@@ -547,9 +548,9 @@ namespace numerical {
                                                       double h)
     {
       double     ft   {f};
-      double     fa   {std::abs(ft)};
+      double     fa   {detail::libm::abs(ft)};
       double     ht   {h};
-      double     ha   {std::abs(h)};
+      double     ha   {detail::libm::abs(h)};
       int        pmax {1};
       const bool swap {ha > fa};
       if (swap) {
@@ -558,7 +559,7 @@ namespace numerical {
         std::swap(fa, ha);
       }
       const double gt    {g};
-      const double ga    {std::abs(gt)};
+      const double ga    {detail::libm::abs(gt)};
       double       ssmin {0.0};
       double       ssmax {0.0};
       double       clt   {1.0};
@@ -591,7 +592,7 @@ namespace numerical {
           const double mm {m * m};
           const double tt {t * t};
           const double s  {std::sqrt(tt + mm)};
-          const double r  {l == 0.0 ? std::abs(m) : std::sqrt((l * l) + mm)};
+          const double r  {l == 0.0 ? detail::libm::abs(m) : std::sqrt((l * l) + mm)};
           const double a  {0.5 * (s + r)};
           ssmin = ha / a;
           ssmax = fa * a;
@@ -682,21 +683,21 @@ namespace numerical {
       const double     rtmin  {std::sqrt(safmin)};
       const double     rtmax  {1.0 / rtmin};
       const double     safmax {1.0 / safmin};
-      const double     anorm  {std::max({std::abs(a11) + std::abs(a21), std::abs(a12) + std::abs(a22), safmin})};
+      const double     anorm  {std::max({detail::libm::abs(a11) + detail::libm::abs(a21), detail::libm::abs(a12) + detail::libm::abs(a22), safmin})};
       const double     ascale {1.0 / anorm};
       a11 *= ascale;
       a21 *= ascale;
       a12 *= ascale;
       a22 *= ascale;
-      const double bmin {rtmin * std::max({std::abs(b11), std::abs(b12), std::abs(b22), rtmin})};
-      if (std::abs(b11) < bmin) {
+      const double bmin {rtmin * std::max({detail::libm::abs(b11), detail::libm::abs(b12), detail::libm::abs(b22), rtmin})};
+      if (detail::libm::abs(b11) < bmin) {
         b11 = std::copysign(bmin, b11);
       }
-      if (std::abs(b22) < bmin) {
+      if (detail::libm::abs(b22) < bmin) {
         b22 = std::copysign(bmin, b22);
       }
-      const double bnorm  {std::max({std::abs(b11), std::abs(b12) + std::abs(b22), safmin})};
-      const double bsize  {std::max(std::abs(b11), std::abs(b22))};
+      const double bnorm  {std::max({detail::libm::abs(b11), detail::libm::abs(b12) + detail::libm::abs(b22), safmin})};
+      const double bsize  {std::max(detail::libm::abs(b11), detail::libm::abs(b22))};
       const double bscale {1.0 / bsize};
       b11 *= bscale;
       b12 *= bscale;
@@ -710,7 +711,7 @@ namespace numerical {
       double       abi22  {0.0};
       double       pp     {0.0};
       double       shift  {0.0};
-      if (std::abs(s1) <= std::abs(s2)) {
+      if (detail::libm::abs(s1) <= detail::libm::abs(s2)) {
         as12  = a12 - (s1 * b12);
         const double as22 {a22 - (s1 * b22)};
         ss    = a21 * (binv11 * binv22);
@@ -729,17 +730,17 @@ namespace numerical {
       const double qq    {ss * as12};
       double       discr {0.0};
       double       r     {0.0};
-      if (std::abs(pp * rtmin) >= 1.0) {
+      if (detail::libm::abs(pp * rtmin) >= 1.0) {
         discr = ((rtmin * pp) * (rtmin * pp)) + (qq * safmin);
-        r     = std::sqrt(std::abs(discr)) * rtmax;
+        r     = std::sqrt(detail::libm::abs(discr)) * rtmax;
       }
-      else if ((pp * pp) + std::abs(qq) <= safmin) {
+      else if ((pp * pp) + detail::libm::abs(qq) <= safmin) {
         discr = ((rtmax * pp) * (rtmax * pp)) + (qq * safmax);
-        r     = std::sqrt(std::abs(discr)) * rtmin;
+        r     = std::sqrt(detail::libm::abs(discr)) * rtmin;
       }
       else {
         discr = (pp * pp) + qq;
-        r     = std::sqrt(std::abs(discr));
+        r     = std::sqrt(detail::libm::abs(discr));
       }
       pencil_pair out;
       if (discr >= 0.0) { // dlag2 also takes r = 0, which is discr = 0: no square root above underflows to 0
@@ -747,7 +748,7 @@ namespace numerical {
         const double diff   {pp - std::copysign(r, pp)};
         const double wbig   {shift + sum};
         double       wsmall {shift + diff};
-        if (0.5 * std::abs(wbig) > std::max(std::abs(wsmall), safmin)) {
+        if (0.5 * detail::libm::abs(wbig) > std::max(detail::libm::abs(wsmall), safmin)) {
           const double wdet {((a11 * a22) - (a12 * a21)) * (binv11 * binv22)};
           wsmall = wdet / wbig;
         }
@@ -772,7 +773,7 @@ namespace numerical {
       const double        c4     {ascale <= 1.0 && bsize <= 1.0 ? std::min(1.0, (ascale / safmin) * bsize) : 1.0};
       const double        c5     {ascale <= 1.0 || bsize <= 1.0 ? std::min(1.0, ascale * bsize) : 1.0};
       const pencil_bounds bounds {.floor = std::max(safmin, c1), .c2 = c2, .c3 = c3, .c4 = c4, .c5 = c5};
-      const double        wabs   {std::abs(out.wr1) + std::abs(out.wi)};
+      const double        wabs   {detail::libm::abs(out.wr1) + detail::libm::abs(out.wi)};
       double              wsize  {pencil_wsize(bounds, wabs)};
       if (wsize != 1.0) {
         const double wscale {1.0 / wsize};
@@ -789,7 +790,7 @@ namespace numerical {
         out.scale2 = out.scale1;
       }
       if (out.wi == 0.0) {
-        wsize = pencil_wsize(bounds, std::abs(out.wr2));
+        wsize = pencil_wsize(bounds, detail::libm::abs(out.wr2));
         if (wsize != 1.0) {
           const double wscale {1.0 / wsize};
           out.scale2 = wsize > 1.0 ? (std::max(ascale, bsize) * wscale) * std::min(ascale, bsize) : (std::min(ascale, bsize) * wscale) * std::max(ascale, bsize);
@@ -815,7 +816,7 @@ namespace numerical {
                                        double y,
                                        double z)
     {
-      return std::hypot(std::hypot(x, y), z);
+      return detail::libm::hypot(detail::libm::hypot(x, y), z);
     }
 
     /*!
@@ -847,14 +848,14 @@ namespace numerical {
       double       cz     {0.0};
       double       szr    {0.0};
       double       szi    {0.0};
-      if (std::abs(c11r) + std::abs(c11i) + std::abs(c12) > std::abs(c21) + std::abs(c22r) + std::abs(c22i)) {
+      if (detail::libm::abs(c11r) + detail::libm::abs(c11i) + detail::libm::abs(c12) > detail::libm::abs(c21) + detail::libm::abs(c22r) + detail::libm::abs(c22i)) {
         const double t1 {hypot3(c12, c11r, c11i)};
         cz  = c12 / t1;
         szr = -c11r / t1;
         szi = -c11i / t1;
       }
       else {
-        cz = std::hypot(c22r, c22i);
+        cz = detail::libm::hypot(c22r, c22i);
         if (cz <= safmin) {
           cz  = 0.0;
           szr = 1.0;
@@ -863,15 +864,15 @@ namespace numerical {
         else {
           const double tempr {c22r / cz};
           const double tempi {c22i / cz};
-          const double t1    {std::hypot(cz, c21)};
+          const double t1    {detail::libm::hypot(cz, c21)};
           cz /= t1;
           szr = -c21 * tempr / t1;
           szi = c21 * tempi / t1;
         }
       }
-      const double an   {std::abs(a11) + std::abs(a12) + std::abs(a21) + std::abs(a22)};
-      const double bn   {std::abs(b11) + std::abs(b22)};
-      const double wabs {std::abs(wr) + std::abs(wi)};
+      const double an   {detail::libm::abs(a11) + detail::libm::abs(a12) + detail::libm::abs(a21) + detail::libm::abs(a22)};
+      const double bn   {detail::libm::abs(b11) + detail::libm::abs(b22)};
+      const double wabs {detail::libm::abs(wr) + detail::libm::abs(wi)};
       double       cq   {0.0};
       double       sqr  {0.0};
       double       sqi  {0.0};
@@ -885,7 +886,7 @@ namespace numerical {
         const double a1i {szi * a12};
         const double a2r {(cz * a21) + (szr * a22)};
         const double a2i {szi * a22};
-        cq = std::hypot(a1r, a1i);
+        cq = detail::libm::hypot(a1r, a1i);
         if (cq <= safmin) {
           cq  = 0.0;
           sqr = 1.0;
@@ -904,8 +905,8 @@ namespace numerical {
       sqi /= t1;
       const double tempr {(sqr * szr) - (sqi * szi)};
       const double tempi {(sqr * szi) + (sqi * szr)};
-      const double b1a   {std::hypot((cq * cz * b11) + (tempr * b22), tempi * b22)};
-      const double b2a   {std::hypot((cq * cz * b22) + (tempr * b11), -tempi * b11)};
+      const double b1a   {detail::libm::hypot((cq * cz * b11) + (tempr * b22), tempi * b22)};
+      const double b2a   {detail::libm::hypot((cq * cz * b22) + (tempr * b11), -tempi * b11)};
       return {real_pencil_value {(wr * b1a) * s1inv, (wi * b1a) * s1inv, b1a}, real_pencil_value {(wr * b2a) * s1inv, -(wi * b2a) * s1inv, b2a}};
     }
 
@@ -976,8 +977,8 @@ namespace numerical {
         double       scale  {1.0};
         double       u1     {1.0};
         double       u2     {0.0};
-        const double top    {std::max(std::abs(f.b(j + 1, j + 1)), std::abs(f.b(j + 1, j + 2)))};
-        const double bottom {std::max(std::abs(f.b(j + 2, j + 1)), std::abs(f.b(j + 2, j + 2)))};
+        const double top    {std::max(detail::libm::abs(f.b(j + 1, j + 1)), detail::libm::abs(f.b(j + 1, j + 2)))};
+        const double bottom {std::max(detail::libm::abs(f.b(j + 2, j + 1)), detail::libm::abs(f.b(j + 2, j + 2)))};
         if (std::max(top, bottom) < safmin) {
           scale = 0.0;
           u1    = 1.0;
@@ -1004,7 +1005,7 @@ namespace numerical {
             u2  = f.b(j + 1, j);
             u1  = f.b(j + 2, j);
           }
-          if (std::abs(w12) > std::abs(w11)) {
+          if (detail::libm::abs(w12) > detail::libm::abs(w11)) {
             ilpivt = true;
             std::swap(w11, w12);
             std::swap(w21, w22);
@@ -1012,17 +1013,17 @@ namespace numerical {
           const double ratio {w21 / w11};
           u2  -= ratio * u1;
           w22 -= ratio * w12;
-          if (std::abs(w22) < safmin) {
+          if (detail::libm::abs(w22) < safmin) {
             scale = 0.0;
             u2    = 1.0;
             u1    = -w12 / w11;
           }
           else {
-            if (std::abs(w22) < std::abs(u2)) {
-              scale = std::abs(w22 / u2);
+            if (detail::libm::abs(w22) < detail::libm::abs(u2)) {
+              scale = detail::libm::abs(w22 / u2);
             }
-            if (std::abs(w11) < std::abs(u1)) {
-              scale = std::min(scale, std::abs(w11 / u1));
+            if (detail::libm::abs(w11) < detail::libm::abs(u1)) {
+              scale = std::min(scale, detail::libm::abs(w11 / u1));
             }
             u2 = (scale * u2) / w22;
             u1 = ((scale * u1) - (w12 * u2)) / w11;
@@ -1152,8 +1153,8 @@ namespace numerical {
       double           bnorm  {0.0};
       for (std::size_t i {1}; i <= n; ++i) { // dlanhs('F'): the Hessenberg part of each
         for (std::size_t j {i > 1 ? i - 1 : 1}; j <= n; ++j) {
-          anorm = std::hypot(anorm, f.h(i, j));
-          bnorm = std::hypot(bnorm, f.b(i, j));
+          anorm = detail::libm::hypot(anorm, f.h(i, j));
+          bnorm = detail::libm::hypot(bnorm, f.b(i, j));
         }
       }
       const double atol   {std::max(safmin, ulp * anorm)};
@@ -1179,7 +1180,7 @@ namespace numerical {
                                   values[j - 1] = {f.h(j, j), 0.0, f.b(j, j)};
                                 };
       const auto   negligible_below = [&](std::size_t j) { // S(j, j − 1) against its diagonal neighbours
-                                        return std::abs(f.h(j, j - 1)) <= std::max(safmin, ulp * (std::abs(f.h(j, j)) + std::abs(f.h(j - 1, j - 1))));
+                                        return detail::libm::abs(f.h(j, j - 1)) <= std::max(safmin, ulp * (detail::libm::abs(f.h(j, j)) + detail::libm::abs(f.h(j - 1, j - 1))));
                                       };
       for (std::size_t jiter {0}; jiter < steps; ++jiter) {
         // 0 a QZ step on ifirst…ilast; 1 T(ilast, ilast) zero (label 70); 2 a 1 × 1 block at ilast (label 80)
@@ -1191,7 +1192,7 @@ namespace numerical {
           f.h(ilast, ilast - 1) = 0.0;
           action                = 2;
         }
-        else if (std::abs(f.b(ilast, ilast)) <= btol) {
+        else if (detail::libm::abs(f.b(ilast, ilast)) <= btol) {
           f.b(ilast, ilast) = 0.0;
           action            = 1;
         }
@@ -1205,18 +1206,18 @@ namespace numerical {
               f.h(j, j - 1) = 0.0;
               ilazro        = true;
             }
-            if (std::abs(f.b(j, j)) < btol) {
+            if (detail::libm::abs(f.b(j, j)) < btol) {
               f.b(j, j) = 0.0;
               bool ilazr2 {false};
               if (!ilazro) {
-                double       temp  {std::abs(f.h(j, j - 1))};
-                double       temp2 {std::abs(f.h(j, j))};
+                double       temp  {detail::libm::abs(f.h(j, j - 1))};
+                double       temp2 {detail::libm::abs(f.h(j, j))};
                 const double tempr {std::max(temp, temp2)};
                 if (tempr < 1.0) { // tempr > 0: S(j, j − 1) was found not negligible (dhgeqz also asks it)
                   temp  /= tempr;
                   temp2 /= tempr;
                 }
-                ilazr2 = temp * (ascale * std::abs(f.h(j + 1, j))) <= temp2 * (ascale * atol);
+                ilazr2 = temp * (ascale * detail::libm::abs(f.h(j + 1, j))) <= temp2 * (ascale * atol);
               }
               if (ilazro || ilazr2) { // split a 1 × 1 block off at the top, the zero of T chased down
                 bool settled {false};
@@ -1231,7 +1232,7 @@ namespace numerical {
                     f.h(jch, jch - 1) *= g.c;
                   }
                   ilazr2 = false;
-                  if (std::abs(f.b(jch + 1, jch + 1)) >= btol) {
+                  if (detail::libm::abs(f.b(jch + 1, jch + 1)) >= btol) {
                     if (jch + 1 >= ilast) {
                       action = 2;
                     }
@@ -1301,7 +1302,7 @@ namespace numerical {
         double wr             {0.0};
         bool   complex_shifts {false};
         if (iiter % 10 == 0) { // exceptional
-          if ((maxit * safmin) * std::abs(f.h(ilast, ilast - 1)) < std::abs(f.b(ilast - 1, ilast - 1))) {
+          if ((maxit * safmin) * detail::libm::abs(f.h(ilast, ilast - 1)) < detail::libm::abs(f.b(ilast - 1, ilast - 1))) {
             eshift = f.h(ilast, ilast - 1) / f.b(ilast - 1, ilast - 1);
           }
           else {
@@ -1313,8 +1314,8 @@ namespace numerical {
         else {
           pencil_pair shifts {pencil_eigenvalues(f.h(ilast - 1, ilast - 1), f.h(ilast - 1, ilast), f.h(ilast, ilast - 1), f.h(ilast, ilast),
                                                  f.b(ilast - 1, ilast - 1), f.b(ilast - 1, ilast), f.b(ilast, ilast), safmin * safety)};
-          if (std::abs(((shifts.wr1 / shifts.scale1) * f.b(ilast, ilast)) - f.h(ilast, ilast))
-              > std::abs(((shifts.wr2 / shifts.scale2) * f.b(ilast, ilast)) - f.h(ilast, ilast))) {
+          if (detail::libm::abs(((shifts.wr1 / shifts.scale1) * f.b(ilast, ilast)) - f.h(ilast, ilast))
+              > detail::libm::abs(((shifts.wr2 / shifts.scale2) * f.b(ilast, ilast)) - f.h(ilast, ilast))) {
             std::swap(shifts.wr1, shifts.wr2);
             std::swap(shifts.scale1, shifts.scale2);
           }
@@ -1326,21 +1327,21 @@ namespace numerical {
           double       temp  {std::min(ascale, 1.0) * (0.5 * safmax)};
           double       scale {s1 > temp ? temp / s1 : 1.0};
           temp = std::min(bscale, 1.0) * (0.5 * safmax);
-          if (std::abs(wr) > temp) {
-            scale = std::min(scale, temp / std::abs(wr));
+          if (detail::libm::abs(wr) > temp) {
+            scale = std::min(scale, temp / detail::libm::abs(wr));
           }
           s1 *= scale;
           wr *= scale;
           std::size_t istart {ifirst};
           for (std::size_t j {ilast - 1}; j > ifirst; --j) { // two consecutive small subdiagonal entries
-            double       small  {std::abs(s1 * f.h(j, j - 1))};
-            double       diag   {std::abs((s1 * f.h(j, j)) - (wr * f.b(j, j)))};
+            double       small  {detail::libm::abs(s1 * f.h(j, j - 1))};
+            double       diag   {detail::libm::abs((s1 * f.h(j, j)) - (wr * f.b(j, j)))};
             const double tempr  {std::max(small, diag)};
             if (tempr < 1.0) { // dhgeqz also asks tempr ≠ 0, where both stay 0 and the test holds: as here past safmin
               small /= std::max(tempr, std::numeric_limits<double>::min());
               diag  /= std::max(tempr, std::numeric_limits<double>::min());
             }
-            if (std::abs((ascale * f.h(j + 1, j)) * small) <= (ascale * atol) * diag) {
+            if (detail::libm::abs((ascale * f.h(j + 1, j)) * small) <= (ascale * atol) * diag) {
               istart = j;
               break;
             }
@@ -1483,7 +1484,7 @@ namespace numerical {
       double norm {0.0};
       for (std::size_t i {r0}; i < r1; ++i) {
         for (std::size_t j {c0}; j < c1; ++j) {
-          norm = std::hypot(norm, x(i, j));
+          norm = detail::libm::hypot(norm, x(i, j));
         }
       }
       return norm;
@@ -1502,13 +1503,13 @@ namespace numerical {
       for (std::size_t j {0}; j < k; ++j) {
         double rest {0.0};
         for (std::size_t i {j + 1}; i < m; ++i) {
-          rest = std::hypot(rest, x(i, j));
+          rest = detail::libm::hypot(rest, x(i, j));
         }
         if (rest == 0.0) {
           continue;
         }
         const double          alpha {x(j, j)};
-        const double          beta  {-std::copysign(std::hypot(alpha, rest), alpha)};
+        const double          beta  {-std::copysign(detail::libm::hypot(alpha, rest), alpha)};
         const double          tau   {(beta - alpha) / beta};
         std::array<double, 4> v     {};
         v[j] = 1.0;
@@ -1555,8 +1556,8 @@ namespace numerical {
     {
       const double safmin {std::numeric_limits<double>::min()};
       const double ulp    {std::numeric_limits<double>::epsilon()};
-      const double anorm  {std::max({std::abs(a[0][0]) + std::abs(a[1][0]), std::abs(a[0][1]) + std::abs(a[1][1]), safmin})};
-      const double bnorm  {std::max({std::abs(b[0][0]), std::abs(b[0][1]) + std::abs(b[1][1]), safmin})};
+      const double anorm  {std::max({detail::libm::abs(a[0][0]) + detail::libm::abs(a[1][0]), detail::libm::abs(a[0][1]) + detail::libm::abs(a[1][1]), safmin})};
+      const double bnorm  {std::max({detail::libm::abs(b[0][0]), detail::libm::abs(b[0][1]) + detail::libm::abs(b[1][1]), safmin})};
       for (auto& row : a) {
         for (double& x : row) {
           x *= 1.0 / anorm;
@@ -1581,11 +1582,11 @@ namespace numerical {
                              }
                            };
       pencil_rotations out;
-      if (std::abs(a[1][0]) <= ulp) {
+      if (detail::libm::abs(a[1][0]) <= ulp) {
         a[1][0] = 0.0;
         b[1][0] = 0.0;
       }
-      else if (std::abs(b[0][0]) <= ulp) {
+      else if (detail::libm::abs(b[0][0]) <= ulp) {
         const plane_rotation<double> g {givens(a[0][0], a[1][0])};
         out.csl = g.c;
         out.snl = g.s;
@@ -1595,7 +1596,7 @@ namespace numerical {
         b[0][0] = 0.0;
         b[1][0] = 0.0;
       }
-      else if (std::abs(b[1][1]) <= ulp) {
+      else if (detail::libm::abs(b[1][1]) <= ulp) {
         const plane_rotation<double> g {givens(a[1][1], a[1][0])};
         out.csr = g.c;
         out.snr = -g.s;
@@ -1611,16 +1612,16 @@ namespace numerical {
           const double                 h1 {(pair.scale1 * a[0][0]) - (pair.wr1 * b[0][0])};
           const double                 h2 {(pair.scale1 * a[0][1]) - (pair.wr1 * b[0][1])};
           const double                 h3 {(pair.scale1 * a[1][1]) - (pair.wr1 * b[1][1])};
-          const double                 rr {std::hypot(h1, h2)};
-          const double                 qq {std::hypot(pair.scale1 * a[1][0], h3)};
+          const double                 rr {detail::libm::hypot(h1, h2)};
+          const double                 qq {detail::libm::hypot(pair.scale1 * a[1][0], h3)};
           const plane_rotation<double> g  {rr > qq ? givens(h2, h1) : givens(h3, pair.scale1 * a[1][0])};
           out.csr = g.c;
           out.snr = -g.s;
           columns(a, out.csr, out.snr);
           columns(b, out.csr, out.snr);
-          const double                 ha {std::max(std::abs(a[0][0]) + std::abs(a[0][1]), std::abs(a[1][0]) + std::abs(a[1][1]))};
-          const double                 hb {std::max(std::abs(b[0][0]) + std::abs(b[0][1]), std::abs(b[1][0]) + std::abs(b[1][1]))};
-          const plane_rotation<double> h  {pair.scale1 * ha >= std::abs(pair.wr1) * hb ? givens(b[0][0], b[1][0]) : givens(a[0][0], a[1][0])};
+          const double                 ha {std::max(detail::libm::abs(a[0][0]) + detail::libm::abs(a[0][1]), detail::libm::abs(a[1][0]) + detail::libm::abs(a[1][1]))};
+          const double                 hb {std::max(detail::libm::abs(b[0][0]) + detail::libm::abs(b[0][1]), detail::libm::abs(b[1][0]) + detail::libm::abs(b[1][1]))};
+          const plane_rotation<double> h  {pair.scale1 * ha >= detail::libm::abs(pair.wr1) * hb ? givens(b[0][0], b[1][0]) : givens(a[0][0], a[1][0])};
           out.csl = h.c;
           out.snl = h.s;
           rows(a, out.csl, out.snl);
@@ -1687,7 +1688,7 @@ namespace numerical {
       double largest {0.0};
       for (std::size_t r {0}; r < size; ++r) {
         for (std::size_t c {0}; c < size; ++c) {
-          largest = std::max(largest, std::abs(z[r][c]));
+          largest = std::max(largest, detail::libm::abs(z[r][c]));
         }
       }
       const double               smin  {std::max(std::numeric_limits<double>::epsilon() * largest, std::numeric_limits<double>::min() / std::numeric_limits<double>::epsilon())};
@@ -1700,13 +1701,13 @@ namespace numerical {
         std::size_t pc {p};
         for (std::size_t r {p}; r < size; ++r) {
           for (std::size_t c {p}; c < size; ++c) {
-            if (std::abs(z[r][c]) > std::abs(z[pr][pc])) {
+            if (detail::libm::abs(z[r][c]) > detail::libm::abs(z[pr][pc])) {
               pr = r;
               pc = c;
             }
           }
         }
-        if (!(std::abs(z[pr][pc]) >= smin)) {
+        if (!(detail::libm::abs(z[pr][pc]) >= smin)) {
           return std::nullopt;
         }
         std::swap(z[p], z[pr]);
@@ -1768,8 +1769,8 @@ namespace numerical {
     {
       const double                 ff {(s(1, 1) * t(0, 0)) - (t(1, 1) * s(0, 0))};
       const double                 gg {(s(1, 1) * t(0, 1)) - (t(1, 1) * s(0, 1))};
-      const double                 sa {std::abs(s(1, 1)) * std::abs(t(0, 0))};
-      const double                 sb {std::abs(s(0, 0)) * std::abs(t(1, 1))};
+      const double                 sa {detail::libm::abs(s(1, 1)) * detail::libm::abs(t(0, 0))};
+      const double                 sb {detail::libm::abs(s(0, 0)) * detail::libm::abs(t(1, 1))};
       const plane_rotation<double> z  {givens(ff, gg)}; // dtgex2's IR(1, 2) = c, IR(1, 1) = s: columns by (s, −c)
       small_square                 ir;
       ir(0, 0) = z.s;
@@ -1786,7 +1787,7 @@ namespace numerical {
       li(1, 1) = q.c;
       s        = small_product(li, true, s, false, 2);
       t        = small_product(li, true, t, false, 2);
-      if (!(std::abs(s(1, 0)) <= thresha && std::abs(t(1, 0)) <= threshb)) { // NaN fails it
+      if (!(detail::libm::abs(s(1, 0)) <= thresha && detail::libm::abs(t(1, 0)) <= threshb)) { // NaN fails it
         return std::nullopt;
       }
       return block_exchange {s, t, li, ir}; // the entries below the diagonal, within the weak test's bounds, kept for the strong one
@@ -2123,7 +2124,7 @@ namespace numerical {
       const double bignum {1.0 / smlnum};
       double       norm   {0.0};
       for (const T& x : m) {
-        norm = std::max(norm, static_cast<double>(std::abs(x)));
+        norm = std::max(norm, static_cast<double>(detail::libm::abs(x)));
       }
       const double to {norm > 0.0 && norm < smlnum ? smlnum : norm > bignum ? bignum : norm};
       if (to == norm) {
@@ -2318,10 +2319,10 @@ namespace numerical {
       double            s_norm {0.0};
       double            t_norm {0.0};
       for (const C& x : s) {
-        s_norm = std::max(s_norm, std::abs(x));
+        s_norm = std::max(s_norm, detail::libm::abs(x));
       }
       for (const C& x : t) {
-        t_norm = std::max(t_norm, std::abs(x));
+        t_norm = std::max(t_norm, detail::libm::abs(x));
       }
       buffer<C> solved(n * n, C {}); // column k the substitution's x: rows 0 … k for a right vector, k … n − 1 a left
       parallel_for(n, n * n / 2, [&](std::size_t k) {
@@ -2336,7 +2337,7 @@ namespace numerical {
                      const auto negligible = [](double value, double norm) {
                                                return value == 0.0 || std::ilogb(value) - std::ilogb(norm) < std::numeric_limits<double>::min_exponent - 1; // value ≤ norm
                                              };
-                     if (negligible(std::abs(alpha), s_norm) && negligible(std::abs(beta), t_norm)) {
+                     if (negligible(detail::libm::abs(alpha), s_norm) && negligible(detail::libm::abs(beta), t_norm)) {
                        return;
                      }
                      // (α, β) brought, by a power of 2, to where the larger of |β| ‖S‖ and |α| ‖T‖ is near 1, as ztgevc
@@ -2349,27 +2350,27 @@ namespace numerical {
                      const auto exponent = [](double value, double norm) {
                                              return value == 0.0 || norm == 0.0 ? std::numeric_limits<int>::min() : std::ilogb(value) + std::ilogb(norm);
                                            };
-                     int scale {std::max(exponent(std::abs(beta), s_norm), exponent(std::abs(alpha), t_norm))};
+                     int scale {std::max(exponent(detail::libm::abs(beta), s_norm), exponent(detail::libm::abs(alpha), t_norm))};
                      if (scale != std::numeric_limits<int>::min()) {
-                       scale = std::max(scale, std::ilogb(std::max(std::abs(alpha), std::abs(beta))) - (std::numeric_limits<double>::max_exponent - 2));
+                       scale = std::max(scale, std::ilogb(std::max(detail::libm::abs(alpha), detail::libm::abs(beta))) - (std::numeric_limits<double>::max_exponent - 2));
                        alpha = C {std::ldexp(alpha.real(), -scale), std::ldexp(alpha.imag(), -scale)};
                        beta  = C {std::ldexp(beta.real(), -scale), std::ldexp(beta.imag(), -scale)};
                      }
                      // ztgevc's SMIN, at least the smallest normal number: of a zero S or T (`A` or `B` zero) it was 0, and
                      // each zero pivot divided 0 by 0
-                     const double smallest {std::max(std::numeric_limits<double>::epsilon() * ((std::abs(beta) * s_norm) + (std::abs(alpha) * t_norm)),
+                     const double smallest {std::max(std::numeric_limits<double>::epsilon() * ((detail::libm::abs(beta) * s_norm) + (detail::libm::abs(alpha) * t_norm)),
                                                      std::numeric_limits<double>::min())};
                      const auto   entry = [&](std::size_t i, std::size_t j) { return (beta * s(i, j)) - (alpha * t(i, j)); }; // β S − α T
                      const auto   pivot = [&](std::size_t i) {
                                             const C m {entry(i, i)};
-                                            return std::abs(m) < smallest ? C {smallest} : m;
+                                            return detail::libm::abs(m) < smallest ? C {smallest} : m;
                                           };
                      // ztgevc's guard against overflow: past 2²⁵⁶ the entries found so far (rows first … last) are brought
                      // near 1 by a power of 2, exactly, which the unit norm at the end takes back out (a non-normal
                      // pencil's components grew past the doubles, and its vectors came out ∞ and NaN). Kept below 2²⁵⁷, an
                      // entry over its pivot (at least ε (|β| ‖S‖ + |α| ‖T‖), of the entries' scale) stays below n 2³⁰⁹
                      const auto contained = [x, n](std::size_t at, std::size_t first, std::size_t last) {
-                                              const double size {std::max(std::abs(x[at * n].real()), std::abs(x[at * n].imag()))};
+                                              const double size {std::max(detail::libm::abs(x[at * n].real()), detail::libm::abs(x[at * n].imag()))};
                                               if (size > 0x1p256) {
                                                 const double down {std::ldexp(1.0, -std::ilogb(size))};
                                                 for (std::size_t r {first}; r <= last; ++r) {
@@ -2403,7 +2404,7 @@ namespace numerical {
       for (std::size_t k {0}; k < n; ++k) {
         double norm {0.0};
         for (std::size_t r {0}; r < n; ++r) {
-          norm = std::hypot(norm, std::abs(out[(r * n) + k]));
+          norm = detail::libm::hypot(norm, detail::libm::abs(out[(r * n) + k]));
         }
         for (std::size_t r {0}; r < n; ++r) {
           out[(r * n) + k] /= norm;
@@ -2571,14 +2572,14 @@ namespace numerical {
         const double s_ii {form_.s[(i * n) + i]};
         if (a_back_ != 1.0) {
           if (v.alphar != 0.0 && ((v.alphar / safmax) > (1.0 / a_back_) || (safmin / v.alphar) > a_back_)) {
-            rescale(v, std::abs(s_ii / v.alphar));
+            rescale(v, detail::libm::abs(s_ii / v.alphar));
           }
           else if ((v.alphai / safmax) > (1.0 / a_back_) || (safmin / v.alphai) > a_back_) { // αi > 0: the pair's first
-            rescale(v, std::abs(form_.s[(i * n) + i + 1] / v.alphai));
+            rescale(v, detail::libm::abs(form_.s[(i * n) + i + 1] / v.alphai));
           }
         }
         if (b_back_ != 1.0 && ((v.beta / safmax) > (1.0 / b_back_) || (safmin / v.beta) > b_back_)) {
-          rescale(v, std::abs(form_.t[(i * n) + i] / v.beta));
+          rescale(v, detail::libm::abs(form_.t[(i * n) + i] / v.beta));
         }
       }
       for (detail::real_pencil_value& v : raw) {
@@ -2641,15 +2642,15 @@ namespace numerical {
       const detail::real_pencil_value& value {d.values()[k]};
       const C                          lambda {C {value.alphar, value.alphai} / value.beta};
       const auto                       m = [&](std::size_t i, std::size_t j) { return s[(i * n) + j] - (lambda * t[(i * n) + j]); };
-      const bool                       upper  {std::hypot(std::abs(m(k, k)), std::abs(m(k, k + 1))) >= std::hypot(std::abs(m(k + 1, k)), std::abs(m(k + 1, k + 1)))};
+      const bool                       upper  {detail::libm::hypot(detail::libm::abs(m(k, k)), detail::libm::abs(m(k, k + 1))) >= detail::libm::hypot(detail::libm::abs(m(k + 1, k)), detail::libm::abs(m(k + 1, k + 1)))};
       C                                v0     {upper ? m(k, k + 1) : m(k + 1, k + 1)};
       C                                v1     {upper ? -m(k, k) : -m(k + 1, k)};
-      const double                     v_norm {std::hypot(std::abs(v0), std::abs(v1))};
+      const double                     v_norm {detail::libm::hypot(detail::libm::abs(v0), detail::libm::abs(v1))};
       v0 /= v_norm;
       v1 /= v_norm;
       C            u0     {(t[(k * n) + k] * v0) + (t[(k * n) + k + 1] * v1)};
       C            u1     {t[((k + 1) * n) + k + 1] * v1};
-      const double u_norm {std::hypot(std::abs(u0), std::abs(u1))};
+      const double u_norm {detail::libm::hypot(detail::libm::abs(u0), detail::libm::abs(u1))};
       u0 /= u_norm;
       u1 /= u_norm;
       rows_by(s, k, u0, u1);
@@ -2699,8 +2700,8 @@ namespace numerical {
           double ca {0.0};
           double ra {0.0};
           for (std::size_t k {0}; k < n; ++k) {
-            c  = std::hypot(c, m[(k * n) + i]);
-            r  = std::hypot(r, m[(i * n) + k]);
+            c  = detail::libm::hypot(c, m[(k * n) + i]);
+            r  = detail::libm::hypot(r, m[(i * n) + k]);
             ca = std::max(ca, m[(k * n) + i]);
             ra = std::max(ra, m[(i * n) + k]);
           }
@@ -2751,7 +2752,7 @@ namespace numerical {
       for (std::size_t j {0}; j < a.cols(); ++j) {
         double sum {0.0};
         for (std::size_t i {0}; i < a.rows(); ++i) {
-          sum += std::abs(a(i, j));
+          sum += detail::libm::abs(a(i, j));
         }
         largest = std::max(largest, sum);
       }
@@ -2875,18 +2876,18 @@ namespace numerical {
       buffer<double> magnitudes(order * order, 0.0);
       for (std::size_t i {0}; i < order; ++i) {
         for (std::size_t k {0}; k < order; ++k) {
-          magnitudes[(i * order) + k] = i == k ? 0.0 : std::abs(h[(i * order) + k]) + std::abs(j[(i * order) + k]);
+          magnitudes[(i * order) + k] = i == k ? 0.0 : detail::libm::abs(h[(i * order) + k]) + detail::libm::abs(j[(i * order) + k]);
         }
       }
       const buffer<double> found {scaling_balance(magnitudes, order)};
       buffer<double>       scale(order, 1.0);
-      if (std::all_of(found.begin(), found.end(), [](double v) { return std::abs(v - 1.0) <= 1e-8 + 1e-5; })) {
+      if (std::all_of(found.begin(), found.end(), [](double v) { return detail::libm::abs(v - 1.0) <= 1e-8 + 1e-5; })) {
         return scale;
       }
       for (std::size_t i {0}; i < m; ++i) {
-        const double half {std::nearbyint((std::log2(found[m + i]) - std::log2(found[i])) / 2.0)};
-        scale[i]     = std::exp2(half);
-        scale[m + i] = std::exp2(-half);
+        const double half {std::nearbyint((detail::libm::log2(found[m + i]) - detail::libm::log2(found[i])) / 2.0)};
+        scale[i]     = detail::libm::exp2(half);
+        scale[m + i] = detail::libm::exp2(-half);
       }
       std::copy(found.begin() + static_cast<std::ptrdiff_t>(2 * m), found.end(),
                 scale.begin() + static_cast<std::ptrdiff_t>(2 * m));
@@ -2944,7 +2945,7 @@ namespace numerical {
                                                            return (alpha * std::conj(beta)).real() < 0.0;
                                                          })
                                            : pencil.sort([](const std::complex<double>& alpha, const std::complex<double>& beta) {
-                                                           return std::abs(alpha) < std::abs(beta);
+                                                           return detail::libm::abs(alpha) < detail::libm::abs(beta);
                                                          })};
       if (chosen != m) {             // a stable half of other than m eigenvalues: some on the boundary, where a real pencil's
         refuse_boundary(continuous); // conjugate pair moves whole and its basis passes the symmetry test
@@ -3181,7 +3182,7 @@ namespace numerical {
     {
       const std::size_t order {2 * m};
       buffer<double>    d(m, 1.0);
-      const auto        at {[&h, order](std::size_t i, std::size_t j) { return std::abs(h[(i * order) + j]); }};
+      const auto        at {[&h, order](std::size_t i, std::size_t j) { return detail::libm::abs(h[(i * order) + j]); }};
       for (bool moved {true}; moved;) {
         moved = false;
         for (std::size_t i {0}; i < m; ++i) {

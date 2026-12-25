@@ -187,19 +187,12 @@ namespace numerical::detail {
   }
 
   /*!
-   * \brief exp(\p x) for an \p x whose result is normal or infinite (\ref exp_normal_bound or above): x = (128 e + j)
-   *        ln 2/128 + r, |r| ≤ ln 2/256, and exp(x) = 2^e · 2^(j/128) · exp(r), exp(r) − 1 by its Taylor polynomial of
-   *        degree 6. Every multiply-add `std::fma`, written out, so that no compiler fuses otherwise; inlined into the
-   *        loop that calls it (\ref exp_into). Below the bound, its answer is not exp's; for NaN, NaN.
+   * \brief 2^(\p n / 128) · exp(\p r), for |r| ≤ ln 2/256 and a little: exp(r) − 1 by its Taylor polynomial of degree 6, then
+   *        the table's 2^(j/128) and 2^e in two scalings (n = 128 e + j), one rounding more where the result is subnormal.
    */
-  NUMERICAL_ALWAYS_INLINE double table_exp(double x) noexcept
+  NUMERICAL_ALWAYS_INLINE double exp_scaled(std::int64_t n,
+                                            double       r) noexcept
   {
-    constexpr double shifter {0x1.8p52};              // n in the low bits of x·128/ln 2 + shifter, rounded to an integer
-    const double     clamped {x > 710.0 ? 710.0 : x}; // past it, the result overflows all the same
-    const double     z       {std::fma(clamped, exp_inv_ln2_128, shifter)};
-    const auto       n       {std::bit_cast<std::int64_t>(z) - std::bit_cast<std::int64_t>(shifter)};
-    const double     k       {z - shifter};
-    const double     r       {std::fma(-k, exp_ln2_128_low, std::fma(-k, exp_ln2_128_high, clamped))};
     const double     r2      {r * r};
     double           p       {std::fma(r, 1.0 / 720.0, 1.0 / 120.0)};
     p = std::fma(r, p, 1.0 / 24.0);
@@ -215,8 +208,24 @@ namespace numerical::detail {
     const std::int64_t half   {e / 2};
     const double       first  {std::bit_cast<double>(static_cast<std::uint64_t>(half + 1023) << 52U)};
     const double       second {std::bit_cast<double>(static_cast<std::uint64_t>(e - half + 1023) << 52U)};
-    const double       result {(scaled * first) * second};
-    return blend(std::isnan(x), x, result);
+    return (scaled * first) * second;
+  }
+
+  /*!
+   * \brief exp(\p x) for an \p x whose result is normal or infinite (\ref exp_normal_bound or above): x = (128 e + j)
+   *        ln 2/128 + r, |r| ≤ ln 2/256, and exp(x) = 2^e · 2^(j/128) · exp(r), exp(r) − 1 by its Taylor polynomial of
+   *        degree 6. Every multiply-add `std::fma`, written out, so that no compiler fuses otherwise; inlined into the
+   *        loop that calls it (\ref exp_into). Below the bound, its answer is not exp's; for NaN, NaN.
+   */
+  NUMERICAL_ALWAYS_INLINE double table_exp(double x) noexcept
+  {
+    constexpr double shifter {0x1.8p52};              // n in the low bits of x·128/ln 2 + shifter, rounded to an integer
+    const double     clamped {x > 710.0 ? 710.0 : x}; // past it, the result overflows all the same
+    const double     z       {std::fma(clamped, exp_inv_ln2_128, shifter)};
+    const auto       n       {std::bit_cast<std::int64_t>(z) - std::bit_cast<std::int64_t>(shifter)};
+    const double     k       {z - shifter};
+    const double     r       {std::fma(-k, exp_ln2_128_low, std::fma(-k, exp_ln2_128_high, clamped))};
+    return blend(std::isnan(x), x, exp_scaled(n, r));
   }
 
   //! \brief The sum of \p a and \p b as `sum` rounded and `error` exact (Knuth's two-sum: no order of magnitudes needed).
@@ -653,6 +662,34 @@ namespace numerical::detail {
   }
 
   /*!
+   * \brief sin(jπ/32 + r), or the cosine, as \p head + \p small unrounded, from \p terms, the table's (\ref sine_terms),
+   *        and r = \p r_high + \p r_low, |r| ≤ π/64.
+   */
+  NUMERICAL_ALWAYS_INLINE void sine_parts(const sine_terms& terms,
+                                          double            r_high,
+                                          double            r_low,
+                                          double&           head,
+                                          double&           small) noexcept
+  {
+    const double        z        {r_high * r_high};
+    const double        odd      {std::fma(z, std::fma(z, std::fma(z, std::fma(z, -0x1.ae64567f544e4p-26, 0x1.71de3a556c734p-19), -0x1.a01a01a01a01ap-13), 0x1.1111111111111p-7), -0x1.5555555555555p-3)};
+    const double        even     {std::fma(z, std::fma(z, std::fma(z, std::fma(z, -0x1.27e4fb7789f5cp-22, 0x1.a01a01a01a01ap-16), -0x1.6c16c16c16c17p-10), 0x1.5555555555555p-5), -0.5)};
+    const double        sin_rest {std::fma(r_high * z, odd, r_low)};          // sin r − r_high
+    const double        cos_rest {std::fma(z, even, -(r_high * r_low))};      // cos r − 1
+    const double        a        {terms.a};
+    const double        b        {terms.b};
+    const double        p        {b * r_high};
+    const double        p_error  {std::fma(b, r_high, -p)};
+    double              error    {0.0};
+    two_sum(a, p, head, error);
+    small = error + p_error;
+    small = small + terms.a_tail;
+    small = std::fma(terms.b_tail, r_high, small);
+    small = std::fma(b, sin_rest, small);
+    small = std::fma(a, cos_rest, small);
+  }
+
+  /*!
    * \brief sin(\p x), or cos(\p x) where \p Cosine, of a `double` within half an ulp and a few thousandths, for |x| ≤
    *        \ref sine_reduction_bound (another x gives a value of no use): j the integer nearest x·32/π (its low six bits
    *        the table's entry), r = x − jπ/32 by \ref sine_step_parts as a pair r_hi + r_lo (|r| ≤ π/64); sin r − r and
@@ -677,44 +714,25 @@ namespace numerical::detail {
     double              r_error  {0.0};
     two_sum(r, t, r_high, r_error);
     const double        r_low    {std::fma(-j, sine_step_parts[2], r_error + t_error)};
-    const double        z        {r_high * r_high};
-    const double        odd      {std::fma(z, std::fma(z, std::fma(z, std::fma(z, -0x1.ae64567f544e4p-26, 0x1.71de3a556c734p-19), -0x1.a01a01a01a01ap-13), 0x1.1111111111111p-7), -0x1.5555555555555p-3)};
-    const double        even     {std::fma(z, std::fma(z, std::fma(z, std::fma(z, -0x1.27e4fb7789f5cp-22, 0x1.a01a01a01a01ap-16), -0x1.6c16c16c16c17p-10), 0x1.5555555555555p-5), -0.5)};
-    const double        sin_rest {std::fma(r_high * z, odd, r_low)};          // sin r − r_high
-    const double        cos_rest {std::fma(z, even, -(r_high * r_low))};      // cos r − 1
     const sine_terms    terms    {sine_terms_of<Cosine>(entry, x)};
-    const double        a        {terms.a};
-    const double        b        {terms.b};
-    const double        p        {b * r_high};
-    const double        p_error  {std::fma(b, r_high, -p)};
     double              head     {0.0};
-    double              error    {0.0};
-    two_sum(a, p, head, error);
-    double small                 {error + p_error};
-    small = small + terms.a_tail;
-    small = std::fma(terms.b_tail, r_high, small);
-    small = std::fma(b, sin_rest, small);
-    small = std::fma(a, cos_rest, small);
-    const double value {head + small};
+    double              small    {0.0};
+    sine_parts(terms, r_high, r_low, head, small);
+    const double value           {head + small};
     return blend(std::fabs(x) < 0x1p-27, terms.tiny, value);
   }
 
   /*!
-   * \brief atan(\p x): y = |x|, or 1/|x| past 1 (its rounding error carried), c = k/64 the nearest point of
-   *        \ref atan_table, t = (y − c)/(1 + y c) as a pair, |t| ≤ 2^−7, atan(t) − t by its Taylor series to t^11;
-   *        atan(c) + t summed exactly, π/2 less that past 1, the small rest added once. Within 0.501 ulp of the exact
-   *        value; x itself where |x| < 2^−27 (±0 kept) and for NaN, ±π/2 past 2^54. Every product beside a sum fused
-   *        explicitly, as \ref table_expm1's.
+   * \brief atan(\p y + \p y_low) as \p sum + \p small unrounded, for y from 0 to 1 and y_low at most half an ulp of it: c =
+   *        k/64 the nearest point of \ref atan_table, t = (y − c)/(1 + y c) as a pair, |t| ≤ 2^−7, atan(t) − t by its Taylor
+   *        series to t^11; atan(c) + t summed exactly, the small rest beside it.
    */
-  NUMERICAL_ALWAYS_INLINE double table_atan(double x) noexcept
+  NUMERICAL_ALWAYS_INLINE void atan_parts(double  y,
+                                          double  y_low,
+                                          double& sum,
+                                          double& small) noexcept
   {
     constexpr double shifter    {0x1.8p52};
-    const double     magnitude  {std::fabs(x)};
-    const bool       far        {magnitude > 1.0};
-    const double     inverse    {1.0 / magnitude};
-    const double     inverse_lo {std::fma(-inverse, magnitude, 1.0) * inverse};            // 1/|x| − inverse, to first order
-    const double     y          {blend(far, inverse, magnitude <= 1.0 ? magnitude : 0.0)}; // NaN as 0: k in the table
-    const double     y_low      {blend(far, inverse_lo, 0.0)};
     const double     z          {std::fma(y, 64.0, shifter)};
     const auto       k          {static_cast<std::size_t>(std::bit_cast<std::int64_t>(z) - std::bit_cast<std::int64_t>(shifter))};
     const double     c          {(z - shifter) * 0x1p-6}; // k, exact, without a conversion AVX2 has no vector form of
@@ -732,16 +750,35 @@ namespace numerical::detail {
     q = std::fma(square, q, -1.0 / 3.0);
     const double head   {atan_table[2 * k]};
     const double tail   {atan_table[(2 * k) + 1]};
-    double       sum    {};
     double       error  {};
     two_sum(head, t, sum, error);
-    const double small  {std::fma(t * square, q, (error + tail) + t_low)}; // with atan(t) − t
-    double       rest   {};
-    double       rest_e {};
+    small = std::fma(t * square, q, (error + tail) + t_low); // with atan(t) − t
+  }
+
+  /*!
+   * \brief atan(\p x): y = |x|, or 1/|x| past 1 (its rounding error carried), c = k/64 the nearest point of
+   *        \ref atan_table, t = (y − c)/(1 + y c) as a pair, |t| ≤ 2^−7, atan(t) − t by its Taylor series to t^11;
+   *        atan(c) + t summed exactly, π/2 less that past 1, the small rest added once. Within 0.501 ulp of the exact
+   *        value; x itself where |x| < 2^−27 (±0 kept) and for NaN, ±π/2 past 2^54. Every product beside a sum fused
+   *        explicitly, as \ref table_expm1's.
+   */
+  NUMERICAL_ALWAYS_INLINE double table_atan(double x) noexcept
+  {
+    const double     magnitude  {std::fabs(x)};
+    const bool       far        {magnitude > 1.0};
+    const double     inverse    {1.0 / magnitude};
+    const double     inverse_lo {std::fma(-inverse, magnitude, 1.0) * inverse};            // 1/|x| − inverse, to first order
+    const double     y          {blend(far, inverse, magnitude <= 1.0 ? magnitude : 0.0)}; // NaN as 0: k in the table
+    const double     y_low      {blend(far, inverse_lo, 0.0)};
+    double           sum        {};
+    double           small      {};
+    atan_parts(y, y_low, sum, small);
+    double       rest           {};
+    double       rest_e         {};
     two_sum(atan_half_pi_high, -sum, rest, rest_e);
-    const double near   {sum + small};
-    const double beyond {rest + ((rest_e + atan_half_pi_low) - small)};
-    const double result {blend(magnitude > 0x1p54, atan_half_pi_high, blend(far, beyond, near))};
+    const double near           {sum + small};
+    const double beyond         {rest + ((rest_e + atan_half_pi_low) - small)};
+    const double result         {blend(magnitude > 0x1p54, atan_half_pi_high, blend(far, beyond, near))};
     return blend(magnitude >= 0x1p-27, std::copysign(result, x), x); // NaN fails the comparison
   }
 

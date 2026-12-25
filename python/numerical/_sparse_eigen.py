@@ -10,6 +10,7 @@ import warnings as _warnings
 from array import array as _array
 
 import numerical as _nl
+from numerical._complex import number_of, total_of
 from numerical import _numerical
 from numerical._krylov import gmres, lsmr
 from numerical._linear_operator import LinearOperator, _dtype_name, aslinearoperator
@@ -174,8 +175,8 @@ class _Lanczos:
             joined, vectors = [joined[p] for p in order], columns[:, _nl.asarray(order)]
         rounding = self._eps * max(map(abs, joined))  # the residuals' own: no estimate falls surely below it
         self.values, self._coordinates = self._parted(joined, vectors, 100 * rounding)
-        last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
-        floor = self._eps ** (2 / 3)
+        last = [abs(coupling * c) for c in number_of(self._coordinates[-1].tolist())]
+        floor = _nl._libm("pow", self._eps, 2 / 3)
         wanted = _chosen(self.values, self._k, self._which)
         self.found = [p for p in wanted if last[p] <= max(rounding, self._tol * max(floor, abs(self.values[p])))]
         self._near = self._near + 1 if all(last[p] <= 100 * rounding for p in wanted) else 0
@@ -197,13 +198,13 @@ class _Lanczos:
                 end += 1
             part = vectors[:, first:end]
             tail = part[-1].tolist()
-            size = _math.hypot(*tail)
+            size = _nl._libm("hypot", *tail)
             if end - first > 1 and size > 0:
                 tail = [c / size for c in tail]
                 tail[-1] += _math.copysign(1.0, tail[-1])
                 mirror = _nl.asarray(tail, dtype=part.dtype)
                 part = part - (part @ mirror)[:, None] * (2.0 / float(_nl.vdot(mirror, mirror)) * mirror)
-                values[first:end] = [sum(values[first:end]) / (end - first)] * (end - first)
+                values[first:end] = [total_of(values[first:end]) / (end - first)] * (end - first)
             turned.append(part)
             first = end
         return values, _nl.concat(turned, axis=1)
@@ -471,10 +472,10 @@ class _Arnoldi(_Lanczos):
         rows = [[c[i] if i < len(c) else 0.0 for c in self._columns] for i in range(size)]
         self._small = _nl.asarray(rows, dtype="complex128" if _is_complex(self._dtype) else "float64")
         values, self._coordinates = _nl.eig(self._small)
-        self.values = values.tolist()
+        self.values = number_of(values.tolist())
         self._ranked = sorted(range(size), key=lambda p: (*self._wanted(self.values[p]), self.values[p].imag), reverse=True)
-        last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
-        floor = self._eps ** (2 / 3)
+        last = [abs(coupling * c) for c in number_of(self._coordinates[-1].tolist())]
+        floor = _nl._libm("pow", self._eps, 2 / 3)
         rounding = 10 * self._eps * max(map(abs, self.values))
         asked = self._ranked[:self._k]
         ready = [p for p in self._ranked if last[p] <= self._tol * max(floor, abs(self.values[p]))]
@@ -520,7 +521,7 @@ class _Arnoldi(_Lanczos):
             self.start(self._combined(mixed[None])[0])
             return
         self._turned(_nl.transpose(turn[:, :kept]))
-        tail = turn[-1].tolist()
+        tail = number_of(turn[-1].tolist())
         self._columns = [[*column[:kept], coupling * tail[j]] for j, column in enumerate(_nl.transpose(schur[:, :kept]).tolist())]
 
     def eigenvectors(self, places):
@@ -639,7 +640,7 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
     vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=_nl.result_type(dtype, "complex64"))
     if aside and places:
         values, vectors = _of_span(A, M, vectors)
-        near, far = (lambda w: 1 / (w - sigma)), (lambda w: 1 / (w - complex(sigma).conjugate()))
+        near, far = (lambda w: 1 / (number_of(w) - sigma)), (lambda w: 1 / (number_of(w) - complex(sigma).conjugate()))
         seen = (lambda w: (near(w) - far(w)) / 2j) if OPpart == "i" else (lambda w: (near(w) + far(w)) / 2)
         wanted = _wants(which, True)
         order = sorted(range(len(values)), key=lambda p: (*wanted(seen(values[p])), values[p].imag), reverse=True)

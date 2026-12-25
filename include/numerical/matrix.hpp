@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "gemm.hpp"
 #include "parallel.hpp"
 #include "vector.hpp"
@@ -284,7 +285,7 @@ namespace numerical {
       for (std::size_t j {0}; j < a.cols(); ++j) {
         // Equal, or within the tolerance: a NaN is neither, so it is never close, and two equal
         // infinities are equal although their difference is NaN.
-        if (!(a(i, j) == b(i, j)) && !(std::abs(a(i, j) - b(i, j)) <= tolerance)) {
+        if (!(a(i, j) == b(i, j)) && !(detail::libm::abs(a(i, j) - b(i, j)) <= tolerance)) {
           return false;
         }
       }

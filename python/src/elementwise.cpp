@@ -274,7 +274,7 @@ namespace {
                 scale = 0x1p-32F;
             }
         }
-        const R y {std::cbrt(x)};
+        const R y {numerical::detail::libm::cbrt(x)};
         if (!std::isfinite(y) || y == R {0}) {
             return y * scale;
         }
@@ -293,19 +293,19 @@ namespace {
         {"trunc", [](R x) { return std::trunc(x); }},
         {"rint", [](R x) { return std::nearbyint(x); }},
         {"sign", &sign_of<R>},
-        {"arcsin", [](R x) { return std::asin(x); }},
-        {"arccos", [](R x) { return std::acos(x); }},
-        {"arctan", [](R x) { return std::atan(x); }},
-        {"sinh", [](R x) { return std::sinh(x); }},
-        {"cosh", [](R x) { return std::cosh(x); }},
-        {"arcsinh", [](R x) { return std::asinh(x); }},
-        {"arccosh", [](R x) { return std::acosh(x); }},
-        {"arctanh", [](R x) { return std::atanh(x); }},
-        {"log2", [](R x) { return std::log2(x); }},
-        {"log10", [](R x) { return std::log10(x); }},
-        {"log1p", [](R x) { return std::log1p(x); }},
-        {"expm1", [](R x) { return std::expm1(x); }},
-        {"exp2", [](R x) { return std::exp2(x); }},
+        {"arcsin", [](R x) { return numerical::detail::libm::asin(x); }},
+        {"arccos", [](R x) { return numerical::detail::libm::acos(x); }},
+        {"arctan", [](R x) { return numerical::detail::libm::atan(x); }},
+        {"sinh", [](R x) { return numerical::detail::libm::sinh(x); }},
+        {"cosh", [](R x) { return numerical::detail::libm::cosh(x); }},
+        {"arcsinh", [](R x) { return numerical::detail::libm::asinh(x); }},
+        {"arccosh", [](R x) { return numerical::detail::libm::acosh(x); }},
+        {"arctanh", [](R x) { return numerical::detail::libm::atanh(x); }},
+        {"log2", [](R x) { return numerical::detail::libm::log2(x); }},
+        {"log10", [](R x) { return numerical::detail::libm::log10(x); }},
+        {"log1p", [](R x) { return numerical::detail::libm::log1p(x); }},
+        {"expm1", [](R x) { return numerical::detail::libm::expm1(x); }},
+        {"exp2", [](R x) { return numerical::detail::libm::exp2(x); }},
         {"cbrt", &cube_root<R>},
         {"deg2rad", [](R x) { return x * (std::numbers::pi_v<R> / R {180}); }},
         {"rad2deg", [](R x) { return x * (R {180} / std::numbers::pi_v<R>); }},
@@ -516,10 +516,10 @@ namespace {
         }
         const R difference {x - y};
         if (difference > R {0}) {
-            return x + std::log1p(std::exp(-difference));
+            return x + numerical::detail::libm::log1p(numerical::detail::libm::exp(-difference));
         }
         if (difference <= R {0}) {
-            return y + std::log1p(std::exp(difference));
+            return y + numerical::detail::libm::log1p(numerical::detail::libm::exp(difference));
         }
         return difference; // a NaN
     }
@@ -534,11 +534,11 @@ namespace {
         }
         const R difference {x - y};
         if (difference > R {0}) {
-            const R above {std::numbers::log2e_v<R> * std::log1p(std::exp2(-difference))};
+            const R above {std::numbers::log2e_v<R> * numerical::detail::libm::log1p(numerical::detail::libm::exp2(-difference))};
             return x + above;
         }
         if (difference <= R {0}) {
-            const R above {std::numbers::log2e_v<R> * std::log1p(std::exp2(difference))};
+            const R above {std::numbers::log2e_v<R> * numerical::detail::libm::log1p(numerical::detail::libm::exp2(difference))};
             return y + above;
         }
         return difference; // a NaN
@@ -591,9 +591,15 @@ namespace {
     {
         using numerical::broadcast_apply;
         if (name == "hypot") {
+            if (numerical::reproducible()) {
+                return broadcast_apply(a, b, [](R x, R y) { return numerical::detail::libm::own<&numerical::detail::own_hypot>(x, y); });
+            }
             return broadcast_apply(a, b, [](R x, R y) { return std::hypot(x, y); });
         }
         if (name == "arctan2") {
+            if (numerical::reproducible()) {
+                return broadcast_apply(a, b, [](R x, R y) { return numerical::detail::libm::own<&numerical::detail::own_atan2>(x, y); });
+            }
             return broadcast_apply(a, b, [](R x, R y) { return std::atan2(x, y); });
         }
         if (name == "copysign") {
@@ -2607,7 +2613,7 @@ PyObject* module_vector_norm(PyObject* /*self*/, PyObject* args)
                         return;
                     }
                     std::vector<double> values(reduced_count);
-                    std::transform(run, run + reduced_count, values.begin(), [](const auto& x) { return static_cast<double>(std::abs(x)); });
+                    std::transform(run, run + reduced_count, values.begin(), [](const auto& x) { return static_cast<double>(numerical::detail::libm::abs(x)); });
                     out[k] = norm_of(values, ord);
                 });
             }, *h);
@@ -2640,7 +2646,7 @@ PyObject* module_vector_norm(PyObject* /*self*/, PyObject* args)
                     for (std::size_t j = 0; j < walk.extent; ++j) {
                         const auto* const row {t.data().data() + (((outer * walk.extent) + j) * walk.inner)};
                         for (std::size_t w = first; w < last; ++w) {
-                            const auto magnitude {static_cast<double>(std::abs(row[w]))};
+                            const auto magnitude {static_cast<double>(numerical::detail::libm::abs(row[w]))};
                             if (ord == 1.0) {
                                 to[w] += magnitude;
                             }
@@ -2662,7 +2668,7 @@ PyObject* module_vector_norm(PyObject* /*self*/, PyObject* args)
                         }
                         std::vector<double> values(walk.extent);
                         for (std::size_t j = 0; j < walk.extent; ++j) {
-                            values[j] = static_cast<double>(std::abs(t.data().data()[(((outer * walk.extent) + j) * walk.inner) + w]));
+                            values[j] = static_cast<double>(numerical::detail::libm::abs(t.data().data()[(((outer * walk.extent) + j) * walk.inner) + w]));
                         }
                         to[w] = norm_of(values, ord);
                     }
@@ -2698,7 +2704,7 @@ PyObject* module_vector_norm(PyObject* /*self*/, PyObject* args)
                 const auto* const   base {t.data().data() + offset_of(k, false)};
                 std::vector<double> values(reduced_count);
                 for (std::size_t r = 0; r < reduced_count; ++r) {
-                    values[r] = static_cast<double>(std::abs(base[within[r]]));
+                    values[r] = static_cast<double>(numerical::detail::libm::abs(base[within[r]]));
                 }
                 out[k] = norm_of(values, ord);
             });
@@ -2914,7 +2920,7 @@ PyObject* module_borrowed_unary(PyObject* /*self*/, PyObject* args)
                     result.emplace(d::tanh_of(data, x.shape));
                 }
                 else if constexpr (!complex_scalar<T>) { // abs of a real array: unary_on's
-                    result.emplace(d::parallel_map(data, x.shape, [](const T& v) { return static_cast<real_of_t<T>>(std::abs(v)); }));
+                    result.emplace(d::parallel_map(data, x.shape, [](const T& v) { return static_cast<real_of_t<T>>(numerical::detail::libm::abs(v)); }));
                 }
             };
             switch (x.dtype) {
@@ -3593,7 +3599,7 @@ struct absolute_value
             return x < 0 ? negated {}(x) : wrap_element(x);
         }
         else {
-            return wrap_element(std::abs(x));
+            return wrap_element(numerical::detail::libm::abs(x));
         }
     }
 };

@@ -122,8 +122,8 @@ namespace {
             switch (kind) {
             case 0: return z.real() < 0.0;
             case 1: return z.real() >= 0.0;
-            case 2: return std::abs(z) <= 1.0;
-            case 3: return std::abs(z) > 1.0;
+            case 2: return numerical::detail::libm::abs(z) <= 1.0;
+            case 3: return numerical::detail::libm::abs(z) > 1.0;
             default: break;
             }
             PyObject* const answer {real_form ? PyObject_CallFunction(callback, "dd", z.real(), z.imag())

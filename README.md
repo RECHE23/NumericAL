@@ -2,7 +2,8 @@
 
 A pure, header-only C++20 **numerical computing** library: tensors, Einstein summation, dense and sparse linear algebra,
 matrix functions and FFT, generic over its scalar type and depending on nothing but the C++ standard library. Its
-answers are the same to the bit on any number of threads, and its Python binding follows NumPy and SciPy. It is
+answers are the same to the bit on any number of threads, and in its reproducible mode on every processor and system; its Python binding
+follows NumPy and SciPy. It is
 one of the Algorithmic Libraries of the [SciForge](https://github.com/RECHE23/sciforge) ecosystem, beside
 [REAL](https://github.com/RECHE23/real-regex).
 

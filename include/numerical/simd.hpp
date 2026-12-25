@@ -35,6 +35,32 @@
 
 namespace numerical::detail {
 
+  //! \brief \p x, held in a register as its rounded value: GCC on arm64 with the complex-arithmetic unit (ARMv8.3's FCMLA:
+  //!        `-mcpu=apple-m1`, Neoverse V1) recognizes `a·b − c·d, a·d + c·b` as a complex product and fuses one product into
+  //!        the other's sum whatever `-ffp-contract` says, and GCC 14 takes the conjugate of the wrong factor in a sum of
+  //!        such products; elsewhere \p x as it is.
+  template <typename R>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE R rounded_alone(R x) noexcept
+  {
+#if defined(__GNUC__) && !defined(__clang__) && defined(__ARM_FEATURE_COMPLEX)
+    __asm__ ("" : "+w" (x)); // NOLINT(hicpp-no-assembler): no builtin keeps a value from GCC's complex patterns
+#endif
+    return x;
+  }
+
+  //! \brief `p · q` of complex numbers, each product rounded apart from the sum it enters (statements of their own,
+  //!        \ref rounded_alone).
+  template <std::floating_point R>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE std::complex<R> rounded_product(const std::complex<R>& p,
+                                                                        const std::complex<R>& q) noexcept
+  {
+    const R rr {p.real() * q.real()};
+    const R ii {rounded_alone(p.imag() * q.imag())};
+    const R ri {p.real() * q.imag()};
+    const R ir {rounded_alone(p.imag() * q.real())};
+    return {rr - ii, ri + ir};
+  }
+
   /*!
    * \brief Copies \p bytes bytes, 4 to 128, from \p from to \p to (apart): by two or four copies of one fixed size
    *        that overlap where the count is not a multiple of it, the last ending at the last byte. A few elements

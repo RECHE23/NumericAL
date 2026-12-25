@@ -35,7 +35,7 @@ namespace numerical {
     [[nodiscard]] inline buffer<double> entry_moduli(const buffer<double>& a)
     {
       buffer<double> moduli(a.size());
-      std::transform(a.begin(), a.end(), moduli.begin(), [](double x) { return std::abs(x); });
+      std::transform(a.begin(), a.end(), moduli.begin(), [](double x) { return detail::libm::abs(x); });
       return moduli;
     }
 
@@ -45,7 +45,7 @@ namespace numerical {
     {
       double largest {0.0};
       for (const std::complex<double>& z : a) {
-        largest = std::max({largest, std::abs(z.real()), std::abs(z.imag())});
+        largest = std::max({largest, detail::libm::abs(z.real()), detail::libm::abs(z.imag())});
       }
       return largest >= std::ldexp(1.0, -500) && largest <= std::ldexp(1.0, 500);
     }
@@ -69,7 +69,7 @@ namespace numerical {
         std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) { return modulus_by_squares(z); });
       }
       else {
-        std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) { return std::abs(z); });
+        std::transform(a.begin(), a.end(), moduli.begin(), [](const std::complex<double>& z) { return detail::libm::abs(z); });
       }
       return moduli;
     }
@@ -122,7 +122,7 @@ namespace numerical {
     [[nodiscard]] inline double one_norm(const buffer<double>& a,
                                          std::size_t           n)
     {
-      return column_modulus_norm(a, n, [](double x) { return std::abs(x); });
+      return column_modulus_norm(a, n, [](double x) { return detail::libm::abs(x); });
     }
 
     //! \brief \ref one_norm of a complex matrix.
@@ -132,7 +132,7 @@ namespace numerical {
       if (moduli_by_squares(a)) {
         return column_modulus_norm(a, n, [](const std::complex<double>& z) { return modulus_by_squares(z); });
       }
-      return column_modulus_norm(a, n, [](const std::complex<double>& z) { return std::abs(z); });
+      return column_modulus_norm(a, n, [](const std::complex<double>& z) { return detail::libm::abs(z); });
     }
 
     //! \brief The entries of a product \ref modulus_powers keeps in registers at once.
@@ -281,8 +281,13 @@ namespace numerical {
                                                      double          scale,
                                                      double          norm)
     {
-      const auto   order       {static_cast<double>(m)}; // c = (m!)² / ((2m)! (2m + 1)!), by the logarithms of the factorials
-      const double c           {std::exp((2.0 * std::lgamma(order + 1.0)) - std::lgamma((2.0 * order) + 1.0) - std::lgamma((2.0 * order) + 2.0))};
+      double c {1.0}; // (m!)² / ((2m)! (2m + 1)!)
+      for (std::size_t k {1}; k <= m; ++k) {
+        c *= static_cast<double>(k) / static_cast<double>(m + k);
+      }
+      for (std::size_t k {2}; k <= (2 * m) + 1; ++k) {
+        c /= static_cast<double>(k);
+      }
       const double scaled_norm {norm * scale};
       if (scaled_norm == 0.0) {
         return 0;
@@ -292,7 +297,7 @@ namespace numerical {
       if (alpha <= unit) {
         return 0;
       }
-      return static_cast<std::size_t>(std::ceil(std::log2(alpha / unit) / static_cast<double>(2 * m)));
+      return static_cast<std::size_t>(std::ceil(detail::libm::log2(alpha / unit) / static_cast<double>(2 * m)));
     }
 
     /*!
@@ -448,7 +453,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T hyperbolic_sine(const T& x)
     {
-      return std::sinh(x);
+      return detail::libm::sinh(x);
     }
 
     //! \brief `sinh` of a complex \p z, \ref complex_sinh (glibc's), where `std::sinh` was each standard library's own
@@ -463,7 +468,7 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] T sinch(const T& x)
     {
-      if (std::abs(x) < 1e-4) {
+      if (detail::libm::abs(x) < 1e-4) {
         const T square {x * x};
         return T {1.0} + detail::over_real(square, 6.0) * (T {1.0} + detail::over_real(square, 20.0));
       }
@@ -490,23 +495,23 @@ namespace numerical {
     {
       for (std::size_t i {0}; i < n; ++i) {
         const T lambda {T {scale} *t[(i * n) + i]};
-        x[(i * n) + i] = std::exp(lambda);
+        x[(i * n) + i] = detail::libm::exp(lambda);
         if (i + 1 < n) {
           const T next     {T {scale} *t[((i + 1) * n) + i + 1]};
           const T half_sum {detail::over_real(lambda + next, 2.0)};
           const T half_gap {detail::over_real(lambda - next, 2.0)};
-          if (std::abs(half_gap) > divided_exponentials_past) {
+          if (detail::libm::abs(half_gap) > divided_exponentials_past) {
             const T gap      {lambda - next};
-            T       quotient {detail::quotient_of(std::exp(lambda) - std::exp(next), gap)};
+            T       quotient {detail::quotient_of(detail::libm::exp(lambda) - detail::libm::exp(next), gap)};
             if (!is_finite_entry(quotient)) { // each exponential divided by the gap's modulus first, then by its phase
-              const double length {static_cast<double>(std::abs(gap))};
-              const T      log_of {std::log(length)};
-              quotient = detail::quotient_of(std::exp(lambda - log_of) - std::exp(next - log_of), detail::over_real(gap, length));
+              const double length {static_cast<double>(detail::libm::abs(gap))};
+              const T      log_of {detail::libm::log(length)};
+              quotient = detail::quotient_of(detail::libm::exp(lambda - log_of) - detail::libm::exp(next - log_of), detail::over_real(gap, length));
             }
             x[(i * n) + i + 1] = T {scale} *t[(i * n) + i + 1] * quotient;
           }
           else {
-            x[(i * n) + i + 1] = T {scale} *t[(i * n) + i + 1] * std::exp(half_sum) * sinch(half_gap);
+            x[(i * n) + i + 1] = T {scale} *t[(i * n) + i + 1] * detail::libm::exp(half_sum) * sinch(half_gap);
           }
         }
       }
@@ -608,13 +613,13 @@ namespace numerical {
       return matrix<T> {0, 0, buffer<T> {}};
     }
     if (n == 1) {                                                    // the exponential of the one entry, as SciPy's: the approximant was up to 4.5 ulp from it, in 0.6 µs
-      return matrix<T> {1, 1, buffer<T> {std::exp(a(0, 0))}};
+      return matrix<T> {1, 1, buffer<T> {detail::libm::exp(a(0, 0))}};
     }
     if (n >= hermitian_expm_least && detail::exactly_hermitian(a)) { // one eigendecomposition: below, the Padé path is faster
       const auto [values, vectors] {detail::hermitian_system(a)};
       std::vector<T> powers(n);
       for (std::size_t k {0}; k < n; ++k) {
-        powers[k] = T {std::exp(values[k])};
+        powers[k] = T {detail::libm::exp(values[k])};
       }
       return detail::spectral<T>(vectors, powers, true);
     }
@@ -630,8 +635,8 @@ namespace numerical {
     buffer<T>                       a2 {detail::square_product(a0, a0, n)};
     buffer<T>                       a4 {detail::square_product(a2, a2, n)};
     buffer<T>                       a6 {detail::square_product(a4, a2, n)};
-    const double                    d4 {std::pow(detail::one_norm(a4, n), 1.0 / 4.0)};
-    const double                    d6 {std::pow(detail::one_norm(a6, n), 1.0 / 6.0)};
+    const double                    d4 {detail::libm::pow(detail::one_norm(a4, n), 1.0 / 4.0)};
+    const double                    d6 {detail::libm::pow(detail::one_norm(a6, n), 1.0 / 6.0)};
     const double                    eta1 {std::max(d4, d6)};
     constexpr std::array<double, 5> theta {1.495585217958292e-2, 2.539398330063230e-1, 9.504178996162932e-1, 2.097847961257068e0,
                                            5.371920351148152e0};
@@ -650,7 +655,7 @@ namespace numerical {
     if (!estimates) {
       a8 = detail::square_product(a4, a4, n);
     }
-    const double d8    {std::pow(estimates ? detail::product_norm_estimate(a4, four_adjoint, a4, four_adjoint, n) : detail::one_norm(a8, n), 1.0 / 8.0)};
+    const double d8    {detail::libm::pow(estimates ? detail::product_norm_estimate(a4, four_adjoint, a4, four_adjoint, n) : detail::one_norm(a8, n), 1.0 / 8.0)};
     const double eta3  {std::max(d6, d8)};
     if (eta3 <= theta[2] && detail::extra_squarings(moduli, 7, 1.0, norm) == 0) {
       return finish(detail::pade_approximant(a0, powers, n, 7));
@@ -665,12 +670,12 @@ namespace numerical {
     // η₅ = min(η₃, max(d₈, d₁₀)) is η₃ where η₃ ≤ θ₁₃ (s = 0 whatever d₁₀) or d₈ ≥ η₃: d₁₀ found only otherwise
     const auto   d10  = [&] {
                           if (estimates) {
-                            return std::pow(detail::product_norm_estimate(a4, four_adjoint, a6, detail::square_adjoint(a6, n), n), 1.0 / 10.0);
+                            return detail::libm::pow(detail::product_norm_estimate(a4, four_adjoint, a6, detail::square_adjoint(a6, n), n), 1.0 / 10.0);
                           }
-                          return std::pow(detail::one_norm(detail::square_product(a4, a6, n), n), 1.0 / 10.0);
+                          return detail::libm::pow(detail::one_norm(detail::square_product(a4, a6, n), n), 1.0 / 10.0);
                         };
     const double eta5 {eta3 <= theta[4] || d8 >= eta3 ? eta3 : std::min(eta3, std::max(d8, d10()))};
-    std::size_t  s    {eta5 <= theta[4] ? 0 : static_cast<std::size_t>(std::ceil(std::log2(eta5 / theta[4])))};
+    std::size_t  s    {eta5 <= theta[4] ? 0 : static_cast<std::size_t>(std::ceil(detail::libm::log2(eta5 / theta[4])))};
     s += detail::extra_squarings(moduli, 13, std::ldexp(1.0, -static_cast<int>(s)), norm);
     // Each buffer freed once read for the last time: its block kept for the next of its size, in this call
     moduli       = detail::modulus_powers {buffer<double> {}, 0};
@@ -819,7 +824,7 @@ namespace numerical {
       for (std::size_t i {0}; i < n; ++i) {
         double sum {0.0};
         for (std::size_t j {0}; j < k; ++j) {
-          sum += std::abs(x[(i * k) + j]);
+          sum += detail::libm::abs(x[(i * k) + j]);
         }
         largest = std::max(largest, sum);
       }
@@ -867,7 +872,7 @@ namespace numerical {
     for (std::size_t i {0}; i < n; ++i) {
       shifted[(i * n) + i] -= mu;
     }
-    const double        norm {n == 0 ? 0.0 : std::abs(t) * detail::one_norm(shifted, n)}; // ‖tA‖₁
+    const double        norm {n == 0 ? 0.0 : detail::libm::abs(t) * detail::one_norm(shifted, n)}; // ‖tA‖₁
     detail::taylor_plan plan {0, 1};
     if (norm != 0.0 && k != 0) {
       buffer<T> adjoint(n * n); // Aᴴ, for the estimates' products with Aᴴ
@@ -876,7 +881,7 @@ namespace numerical {
           adjoint[(j * n) + i] = detail::conj_of(shifted[(i * n) + j]);
         }
       }
-      const double scale {std::abs(t)};
+      const double scale {detail::libm::abs(t)};
       plan = detail::plan_taylor(norm, k, [&](std::size_t p) { // ‖(tA)ᵖ‖₁^{1/p}, estimated
                                    buffer<T>    product(n);
                                    const double estimate {detail::one_norm_estimate<T>(n, [&](T* x, bool conjugate_transposed) {
@@ -885,14 +890,14 @@ namespace numerical {
                                                                                            std::copy(product.begin(), product.end(), x);
                                                                                          }
                                                                                        })};
-                                   return scale * std::pow(estimate, 1.0 / static_cast<double>(p));
+                                   return scale * detail::libm::pow(estimate, 1.0 / static_cast<double>(p));
                                  });
     }
     constexpr double tol {0x1.0p-53};
     buffer<T>        f(b.begin(), b.end());
     buffer<T>        term(b.begin(), b.end());
     buffer<T>        next(n * k);
-    const T          eta {std::exp(detail::over_real(T {t} *mu, static_cast<double>(plan.steps)))};
+    const T          eta {detail::libm::exp(detail::over_real(T {t} *mu, static_cast<double>(plan.steps)))};
     for (std::size_t step {0}; step < plan.steps; ++step) {
       double c1 {detail::row_sum_norm(term, n, k)};
       for (std::size_t j {0}; j < plan.terms; ++j) {
@@ -992,8 +997,8 @@ namespace numerical {
         double      largest   {-1.0};
         for (std::size_t i {step}; i < size; ++i) {
           for (std::size_t j {step}; j < size; ++j) {
-            if (std::abs(k[i][j]) > largest) {
-              largest   = std::abs(k[i][j]);
+            if (detail::libm::abs(k[i][j]) > largest) {
+              largest   = detail::libm::abs(k[i][j]);
               pivot_row = i;
               pivot_col = j;
             }
@@ -1005,7 +1010,7 @@ namespace numerical {
           std::swap(k[i][step], k[i][pivot_col]);
         }
         std::swap(order[step], order[pivot_col]);
-        if (std::abs(k[step][step]) < smin) {
+        if (detail::libm::abs(k[step][step]) < smin) {
           k[step][step] = T {smin};
         }
         for (std::size_t i {step + 1}; i < size; ++i) {
@@ -1047,10 +1052,10 @@ namespace numerical {
     {
       double largest {0.0};
       for (const T& entry : r) {
-        largest = std::max(largest, std::abs(entry));
+        largest = std::max(largest, detail::libm::abs(entry));
       }
       for (const T& entry : s) {
-        largest = std::max(largest, std::abs(entry));
+        largest = std::max(largest, detail::libm::abs(entry));
       }
       const double smin {std::max(std::numeric_limits<double>::epsilon() * largest, std::numeric_limits<double>::min())};
       buffer<T>    minus_s;
@@ -1387,7 +1392,7 @@ namespace numerical {
         return {matrix<T> {n, n, std::move(r)}, matrix<T> {n, n, std::move(l)}};
       }
     }
-    const int s      {std::max(0, static_cast<int>(std::ceil(std::log2(norm / detail::frechet_bound(13)))))};
+    const int s      {std::max(0, static_cast<int>(std::ceil(detail::libm::log2(norm / detail::frechet_bound(13)))))};
     const T   factor {std::ldexp(1.0, -s)}; // out of the loop: a call each, which GCC keeps in it
     for (std::size_t k {0}; k < n * n; ++k) {
       a0[k] *= factor;
@@ -1523,7 +1528,7 @@ namespace numerical {
           continue;
         }
         const double theta {t[(k * n) + k]};
-        const double mu    {std::sqrt(std::abs(t[(k * n) + k + 1])) * std::sqrt(std::abs(t[((k + 1) * n) + k]))};
+        const double mu    {std::sqrt(detail::libm::abs(t[(k * n) + k + 1])) * std::sqrt(detail::libm::abs(t[((k + 1) * n) + k]))};
         const double alpha {complex_sqrt(std::complex<double> {theta, mu}).real()};
         r[(k * n) + k]             = alpha;
         r[((k + 1) * n) + k + 1]   = alpha;
@@ -1660,8 +1665,8 @@ namespace numerical {
         }
         // the block scaled by a power of two near its largest entry: b·c can neither overflow (an entry past √DBL_MAX)
         // nor vanish, and the rotation, a ratio, is unchanged (a power of two rounds nothing)
-        const double largest {std::max({std::abs(tc[((m - 1) * n) + m - 1]), std::abs(tc[((m - 1) * n) + m]), std::abs(tc[(m * n) + m]),
-                                        std::abs(below)})};
+        const double largest {std::max({detail::libm::abs(tc[((m - 1) * n) + m - 1]), detail::libm::abs(tc[((m - 1) * n) + m]), detail::libm::abs(tc[(m * n) + m]),
+                                        detail::libm::abs(below)})};
         const double scale   {std::ldexp(1.0, -std::ilogb(largest))};
         const C      a       {tc[((m - 1) * n) + m - 1] * scale};
         const C      b       {tc[((m - 1) * n) + m] * scale};
@@ -1670,7 +1675,7 @@ namespace numerical {
         // the first eigenvalue of the block less its last diagonal entry, as rsf2csf's mu[0]
         const C      half    {(a - d) / 2.0};
         const C      mu      {half + complex_sqrt((half * half) + (b * c_s))};
-        const double r       {std::hypot(std::abs(mu), std::abs(c_s))};
+        const double r       {detail::libm::hypot(detail::libm::abs(mu), detail::libm::abs(c_s))};
         const C      c       {mu / r};
         const C      sn      {c_s / r};
         for (std::size_t j {m - 1}; j < n; ++j) { // G = [c̄ s; −s c] on rows m − 1 and m
@@ -1867,7 +1872,7 @@ namespace numerical {
     {
       // the turn a Weyl sequence's fraction (the golden ratio's), well spread for consecutive places
       const std::uint64_t fraction {(static_cast<std::uint64_t>(place) + 1) * std::uint64_t {0x9E3779B97F4A7C15}};
-      return std::polar(1.0, 2.0 * std::numbers::pi * std::ldexp(static_cast<double>(fraction >> 11), -53));
+      return detail::libm::polar(1.0, 2.0 * std::numbers::pi * std::ldexp(static_cast<double>(fraction >> 11), -53));
     }
 
     //! \brief The blocks' size (`rows × columns`) from which \ref solve_upper_blocks forms a block's terms by
@@ -1979,9 +1984,9 @@ namespace numerical {
       buffer<double>    f_moduli(n * n);
       double            size {0.0};
       for (std::size_t e {0}; e < n * n; ++e) {
-        t_moduli[e] = std::abs(t(e / n, e % n).real()) + std::abs(t(e / n, e % n).imag());
-        f_moduli[e] = std::abs(fx[e].real()) + std::abs(fx[e].imag());
-        size        = std::max(size, std::abs(fx[e]));
+        t_moduli[e] = detail::libm::abs(t(e / n, e % n).real()) + detail::libm::abs(t(e / n, e % n).imag());
+        f_moduli[e] = detail::libm::abs(fx[e].real()) + detail::libm::abs(fx[e].imag());
+        size        = std::max(size, detail::libm::abs(fx[e]));
       }
       buffer<double> moduli(n * n); // |F| |T| + |T| |F|: the products' moduli each entry above sums (both upper triangular)
       gemm(n, n, n, f_moduli.data(), n, t_moduli.data(), n, moduli.data(), n, c_start::zero);
@@ -1997,7 +2002,7 @@ namespace numerical {
       solve_upper_blocks(t, starts, error, sources.data());
       double largest {0.0};
       for (const C& entry : error) {
-        largest = std::max(largest, std::abs(entry));
+        largest = std::max(largest, detail::libm::abs(entry));
       }
       return largest / std::max(size, std::numeric_limits<double>::min());
     }
@@ -2012,7 +2017,7 @@ namespace numerical {
       for (std::size_t j {1}; j < t.rows(); ++j) {
         double column {0.0};
         for (std::size_t i {0}; i < j; ++i) {
-          column += std::abs(t(i, j));
+          column += detail::libm::abs(t(i, j));
         }
         upper = std::max(upper, column);
       }
@@ -2090,7 +2095,7 @@ namespace numerical {
         }
         fc[(i * n) + i] = values[i];
       }
-      double smallest {std::abs(t(0, 0))};
+      double smallest {detail::libm::abs(t(0, 0))};
       for (std::size_t p {1}; p < n; ++p) {
         for (std::size_t i {0}; i + p < n; ++i) {
           const std::size_t j     {i + p};
@@ -2112,7 +2117,7 @@ namespace numerical {
           }
           f[(i * n) + j]  = sum;
           fc[(j * n) + i] = sum;
-          smallest        = std::min(smallest, std::abs(gap));
+          smallest        = std::min(smallest, detail::libm::abs(gap));
         }
       }
       buffer<C> rounding(n * n, C {}); // f at each eigenvalue, rounded
@@ -2155,7 +2160,7 @@ namespace numerical {
       }
       for (std::size_t i {0}; i < n; ++i) {
         for (std::size_t j {i + 1}; j < n; ++j) {
-          if (std::abs(values[i] - values[j]) <= delta && id[j] != id[i]) { // j's cluster joins i's
+          if (detail::libm::abs(values[i] - values[j]) <= delta && id[j] != id[i]) { // j's cluster joins i's
             const std::size_t from {id[j]};
             const std::size_t to   {id[i]};
             for (std::size_t& k : id) {
@@ -2197,7 +2202,7 @@ namespace numerical {
     {
       double scale {1.0};
       for (const std::complex<double>& v : values) {
-        scale = std::max(scale, std::abs(v));
+        scale = std::max(scale, detail::libm::abs(v));
       }
       return share * scale;
     }
@@ -2227,7 +2232,7 @@ namespace numerical {
       std::vector<double> outside(count, std::numeric_limits<double>::infinity());
       for (std::size_t c {0}; c < count; ++c) {
         for (std::size_t i {0}; members[c] > 1 && i < values.size(); ++i) {
-          const double distance {std::abs(values[i] - centre[c])};
+          const double distance {detail::libm::abs(values[i] - centre[c])};
           if (cluster[i] == c) {
             spread[c] = std::max(spread[c], distance);
           }
@@ -2314,11 +2319,11 @@ namespace numerical {
         double coupling {0.0};
         for (std::size_t i {0}; i < n; ++i) {
           const bool   member   {i >= first && i < last};
-          const double distance {std::abs(values[i] - centre)};
+          const double distance {detail::libm::abs(values[i] - centre)};
           spread  = member ? std::max(spread, distance) : spread;
           outside = member ? outside : std::min(outside, distance);
           for (std::size_t j {i + 1}; member && j < last; ++j) {
-            coupling = std::max(coupling, std::abs(t(i, j)));
+            coupling = std::max(coupling, detail::libm::abs(t(i, j)));
           }
         }
         circles.centres[b] = centre;
@@ -2345,7 +2350,7 @@ namespace numerical {
         if (circles.radii[b] > 0.0) {
           const std::size_t count {counts.at(drawn++)};
           for (std::size_t k {0}; k < count; ++k) {
-            points.push_back(circles.centres[b] + std::polar(circles.radii[b], 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count)));
+            points.push_back(circles.centres[b] + detail::libm::polar(circles.radii[b], 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count)));
           }
         }
       }
@@ -2425,7 +2430,7 @@ namespace numerical {
       std::vector<complex_divisor<double>> divisors(terms * p);                         // (group, i, lane)
       for (std::size_t q {0}; q < terms; ++q) {
         const std::size_t k     {from + (q * step)};
-        const C           point {centre + std::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count))};
+        const C           point {centre + detail::libm::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count))};
         weights[q] = images[q] * (point - centre);
         for (std::size_t i {0}; i < p; ++i) {
           divisors[((((q / lanes) * p) + i) * lanes) + (q % lanes)] = pivot_divisor(point - t(first + i, first + i));
@@ -2472,7 +2477,7 @@ namespace numerical {
                          for (std::size_t k {0}; k < lanes; ++k) {
                            const C term {weights[(g * lanes) + k] * C {column[(2 * i * lanes) + k], column[(((2 * i) + 1) * lanes) + k]}};
                            sum[(i * p) + j]    += term;
-                           moduli[(i * p) + j] += std::abs(term.real()) + std::abs(term.imag());
+                           moduli[(i * p) + j] += detail::libm::abs(term.real()) + detail::libm::abs(term.imag());
                          }
                        }
                      }
@@ -2489,7 +2494,7 @@ namespace numerical {
     {
       std::vector<std::complex<double>> points;
       for (std::size_t k {from}; k < count; k += step) {
-        points.push_back(centre + std::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count)));
+        points.push_back(centre + detail::libm::polar(radius, 2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count)));
       }
       return points;
     }
@@ -2516,12 +2521,12 @@ namespace numerical {
       for (std::size_t e {0}; e < p * p; ++e) {
         whole[e] /= static_cast<double>(count);
         half[e]  /= static_cast<double>(count) / 2.0;
-        size      = std::max(size, std::abs(whole[e]));
-        gap       = std::max(gap, std::abs(whole[e] - half[e]));
+        size      = std::max(size, detail::libm::abs(whole[e]));
+        gap       = std::max(gap, detail::libm::abs(whole[e] - half[e]));
         rounding  = std::max(rounding, moduli[e]);
       }
       for (std::size_t i {0}; i < p; ++i) {
-        gap = std::max(gap, std::abs(whole[(i * p) + i] - diagonal[i]));
+        gap = std::max(gap, detail::libm::abs(whole[(i * p) + i] - diagonal[i]));
       }
       gap = std::max(gap, std::numeric_limits<double>::epsilon() * rounding / static_cast<double>(count));
       return size > 0.0 ? gap / size : gap;
@@ -2588,7 +2593,7 @@ namespace numerical {
       for (std::size_t b {0}; b < count; ++b) {
         for (std::size_t i {circles.starts[b]}; i < circles.starts[b + 1]; ++i) {
           for (std::size_t j {circles.starts[b + 1]}; j < n; ++j) {
-            separation = std::min(separation, std::abs(t(i, i) - t(j, j)));
+            separation = std::min(separation, detail::libm::abs(t(i, i) - t(j, j)));
           }
         }
       }
@@ -2947,7 +2952,7 @@ namespace numerical {
       // −5000: Parlett's recurrence divided by 10⁻¹², 2·10⁻⁶; this, 10⁻¹⁵)
       double largest {1.0};
       for (const std::complex<double>& value : detail::diagonal_of(plan.t)) {
-        largest = std::max(largest, std::abs(value));
+        largest = std::max(largest, detail::libm::abs(value));
       }
       if (best.second > detail::funm_fallback_error && largest > 1.0) {
         auto absolute {evaluated(regathered(plan, detail::cluster_share / largest))};
@@ -3004,7 +3009,7 @@ namespace numerical {
         return complex_sqrt(a) - C {1.0};
       }
       std::size_t remaining {k};
-      if (std::arg(a) >= std::numbers::pi / 2.0) {
+      if (detail::libm::arg(a) >= std::numbers::pi / 2.0) {
         a = complex_sqrt(a);
         --remaining;
       }
@@ -3029,7 +3034,7 @@ namespace numerical {
       if (l1 == l2) {
         return t12 * p * complex_exp((p - 1.0) * complex_log(l1));
       }
-      if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
+      if (detail::libm::abs(l2 - l1) > detail::libm::abs(l1 + l2) / 2.0) {
         return detail::quotient_of(t12 * (complex_exp(p * complex_log(l2)) - complex_exp(p * complex_log(l1))), l2 - l1);
       }
       const C      z {detail::quotient_of(l2 - l1, l2 + l1)};
@@ -3051,7 +3056,7 @@ namespace numerical {
       if (l1 == l2) {
         return detail::quotient_of(t12, l1);
       }
-      if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
+      if (detail::libm::abs(l2 - l1) > detail::libm::abs(l1 + l2) / 2.0) {
         return detail::quotient_of(t12 * (complex_log(l2) - complex_log(l1)), l2 - l1);
       }
       const C      z {detail::quotient_of(l2 - l1, l2 + l1)};
@@ -3084,13 +3089,13 @@ namespace numerical {
                                                                double p)
     {
       if (l1 == l2) {
-        return t12 * p * std::exp((p - 1.0) * std::log(l1));
+        return t12 * p * detail::libm::exp((p - 1.0) * detail::libm::log(l1));
       }
-      if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
-        return t12 * (std::exp(p * std::log(l2)) - std::exp(p * std::log(l1))) / (l2 - l1);
+      if (detail::libm::abs(l2 - l1) > detail::libm::abs(l1 + l2) / 2.0) {
+        return t12 * (detail::libm::exp(p * detail::libm::log(l2)) - detail::libm::exp(p * detail::libm::log(l1))) / (l2 - l1);
       }
-      const double scaled {t12 * std::exp((p / 2.0) * (std::log(l2) + std::log(l1)))};
-      return scaled * (2.0 * std::sinh(p * std::atanh((l2 - l1) / (l2 + l1))) / (l2 - l1));
+      const double scaled {t12 * detail::libm::exp((p / 2.0) * (detail::libm::log(l2) + detail::libm::log(l1)))};
+      return scaled * (2.0 * detail::libm::sinh(p * detail::libm::atanh((l2 - l1) / (l2 + l1))) / (l2 - l1));
     }
 
     //! \brief \ref log_superdiagonal of real \p l1 and \p l2 above 0 (the unwinding number 0).
@@ -3101,16 +3106,16 @@ namespace numerical {
       if (l1 == l2) {
         return detail::quotient_of(t12, l1);
       }
-      if (std::abs(l2 - l1) > std::abs(l1 + l2) / 2.0) {
-        return t12 * (std::log(l2) - std::log(l1)) / (l2 - l1);
+      if (detail::libm::abs(l2 - l1) > detail::libm::abs(l1 + l2) / 2.0) {
+        return t12 * (detail::libm::log(l2) - detail::libm::log(l1)) / (l2 - l1);
       }
-      return t12 * 2.0 * std::atanh((l2 - l1) / (l2 + l1)) / (l2 - l1);
+      return t12 * 2.0 * detail::libm::atanh((l2 - l1) / (l2 + l1)) / (l2 - l1);
     }
 
     //! \brief `log x` of a real \p x above 0.
     [[nodiscard]] inline double scalar_log(double x)
     {
-      return std::log(x);
+      return detail::libm::log(x);
     }
 
     //! \brief \ref complex_log of \p z.
@@ -3144,7 +3149,7 @@ namespace numerical {
           std::swap(power_, spare_);
           norms_.push_back(one_norm(power_, n_));
         }
-        return std::pow(norms_[p - 2], 1.0 / static_cast<double>(p));
+        return detail::libm::pow(norms_[p - 2], 1.0 / static_cast<double>(p));
       }
 
     private:
@@ -3199,7 +3204,7 @@ namespace numerical {
       const auto far = [&diagonal, &bound]() {
                          double largest {0.0};
                          for (const T& d : diagonal) {
-                           largest = std::max(largest, std::abs(d - T {1.0}));
+                           largest = std::max(largest, detail::libm::abs(d - T {1.0}));
                          }
                          return largest > bound(7);
                        };
@@ -3339,12 +3344,12 @@ namespace numerical {
       bool             near  {false};
       for (std::size_t i {0}; i < n; ++i) {
         const T& d {t[(i * n) + i]};
-        exact = exact || std::abs(d) == 0.0;
-        near  = near || std::abs(d) < tiny;
+        exact = exact || detail::libm::abs(d) == 0.0;
+        near  = near || detail::libm::abs(d) < tiny;
       }
       if (exact) {
         for (std::size_t i {0}; i < n; ++i) {
-          t[(i * n) + i] = std::abs(t[(i * n) + i]) == 0.0 ? T {tiny} : t[(i * n) + i];
+          t[(i * n) + i] = detail::libm::abs(t[(i * n) + i]) == 0.0 ? T {tiny} : t[(i * n) + i];
         }
       }
       return {exact, near && !exact};
@@ -3497,7 +3502,7 @@ namespace numerical {
       const std::size_t n {similar.rows()};
       buffer<double>    u(n * n, 0.0);
       for (std::size_t i {0}; i < n; ++i) {
-        u[(i * n) + i] = std::pow(similar(i, i), p);
+        u[(i * n) + i] = detail::libm::pow(similar(i, i), p);
         for (std::size_t j {i + 1}; j < n; ++j) {
           u[(i * n) + j] = fractional_power_superdiagonal(similar(i, i), similar(j, j), similar(i, j), p);
         }
@@ -3640,7 +3645,7 @@ namespace numerical {
       const std::size_t        n      {a.rows()};
       matrix<T>                square {e < 0.0 ? inverse(a) : a};
       std::optional<matrix<T>> result;
-      for (double k {std::abs(e)}; k > 0.0;) {
+      for (double k {detail::libm::abs(e)}; k > 0.0;) {
         if (std::fmod(k, 2.0) == 1.0) {
           result = result ? *result * square : square;
         }
@@ -3716,7 +3721,7 @@ namespace numerical {
       similarity = detail::similarity_of(a);
       smallest   = std::numeric_limits<double>::infinity();
       for (std::size_t i {0}; i < n; ++i) {
-        const double magnitude {std::abs(std::real(similarity->similar(i, i)))};
+        const double magnitude {detail::libm::abs(std::real(similarity->similar(i, i)))};
         largest  = std::max(largest, magnitude);
         smallest = std::min(smallest, magnitude);
       }
@@ -3730,7 +3735,7 @@ namespace numerical {
       const double k2 {largest / smallest}; // the condition chooses between ⌊p⌋ and ⌈p⌉, as SciPy's
       const double p1 {p - std::floor(p)};
       const double p2 {p - std::ceil(p)};
-      const bool   below {p1 * std::pow(k2, 1.0 - p1) <= -p2 * k2};
+      const bool   below {p1 * detail::libm::pow(k2, 1.0 - p1) <= -p2 * k2};
       const double whole {below ? std::floor(p) : std::ceil(p)};
       if (const auto remainder {detail::remainder_power(a, below ? p1 : p2, similarity)}) {
         return detail::as_complex(detail::integer_power(a, whole)) * *remainder;
@@ -3838,7 +3843,7 @@ namespace numerical {
       std::vector<C> logs(n);
       bool           regular {true};
       for (std::size_t k {0}; k < n; ++k) {
-        regular = regular && std::abs(values[k]) >= 1e-20;
+        regular = regular && detail::libm::abs(values[k]) >= 1e-20;
         logs[k] = detail::complex_log(C {values[k]});
       }
       if (regular) {

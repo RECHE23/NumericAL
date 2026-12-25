@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "complex_math.hpp"
 #include "buffer.hpp"
 
 namespace numerical {
@@ -301,7 +302,7 @@ namespace numerical {
     for (std::size_t i {0}; i < a.size(); ++i) {
       // Equal, or within the tolerance: a NaN is neither, so it is never close, and two equal
       // infinities are equal although their difference is NaN.
-      if (!(a[i] == b[i]) && !(std::abs(a[i] - b[i]) <= tolerance)) {
+      if (!(a[i] == b[i]) && !(detail::libm::abs(a[i] - b[i]) <= tolerance)) {
         return false;
       }
     }

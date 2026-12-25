@@ -28,6 +28,8 @@ def _fuses():
     process, else as its wheels for this platform do (their arm64 compilers contract ``res + c · z · factor``, clang on
     macOS and GCC on Linux; the x86-64 ones have no multiply-add to contract it to)."""
     global _scipy_ppoly_fused
+    if _root.reproducible():
+        return False
     if _scipy_ppoly_fused is None:
         scipy_interpolate = _sys.modules.get("scipy.interpolate")
         if scipy_interpolate is None:
