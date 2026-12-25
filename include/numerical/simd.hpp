@@ -41,9 +41,11 @@
 
 // A loop over a block's vectors unrolled, its sums in registers: GCC keeps a rolled array of vectors in memory.
 #if defined(__GNUC__)
-#  define NUMERICAL_UNROLL_LANES _Pragma("GCC unroll 4") // NOLINT(cppcoreguidelines-macro-usage): a pragma, which no function can stand for
+#  define NUMERICAL_UNROLL_LANES _Pragma("GCC unroll 4")     // NOLINT(cppcoreguidelines-macro-usage): a pragma, which no function can stand for
+#  define NUMERICAL_UNROLL_PARTIALS _Pragma("GCC unroll 16") // NOLINT(cppcoreguidelines-macro-usage): as above
 #else
 #  define NUMERICAL_UNROLL_LANES
+#  define NUMERICAL_UNROLL_PARTIALS
 #endif
 
 namespace numerical::detail {
@@ -558,7 +560,7 @@ namespace numerical::detail {
     for (; r0 + width <= rows; r0 += width) {
       sum = {};
       for (std::size_t j {0}; j < done; j += partials) {
-#  pragma GCC unroll 16 // the sums in registers
+        NUMERICAL_UNROLL_PARTIALS // the sums in registers
         for (std::size_t p {0}; p < partials; ++p) {
           lane mv;
           std::memcpy(&mv, a + ((j + p) * lda) + r0, sizeof(lane));
@@ -642,7 +644,7 @@ namespace numerical::detail {
       cross = {};
       if (count == per) {
         for (std::size_t j {0}; j < done; j += slots) {
-#  pragma GCC unroll 16 // the slots in registers
+          NUMERICAL_UNROLL_PARTIALS // the slots in registers
           for (std::size_t q {0}; q < slots; ++q) {
             step(j, q, parts + (2 * (((j + q) * lda) + r0)));
           }

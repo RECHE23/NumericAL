@@ -17,12 +17,12 @@
 
 namespace {
 
-  namespace own = numerical::detail;
+  namespace inner = numerical::detail;
   using numerical::detail::number_pair;
 
-  constexpr double unbounded       {std::numeric_limits<double>::infinity()};
-  constexpr double not_a_number    {std::numeric_limits<double>::quiet_NaN()};
-  constexpr double widest          {std::numeric_limits<double>::max()};
+  constexpr double unbounded           {std::numeric_limits<double>::infinity()};
+  constexpr double not_a_number        {std::numeric_limits<double>::quiet_NaN()};
+  constexpr double top_double          {std::numeric_limits<double>::max()};
 
   //! \brief The reproducible mode on for a scope, then as it was.
   class reproducible_scope
@@ -246,9 +246,9 @@ namespace {
 
 TEST(own_logarithms)
 {
-  EXPECT(all_close(&own::own_log, log_samples) && all_close(&own::own_log2, log2_samples) && all_close(&own::own_log10, log10_samples));
-  EXPECT(own::own_log2(0x1p-1074) == -1074.0 && own::own_log10(1e22) == 22.0);
-  for (const auto f : {&own::own_log, &own::own_log2, &own::own_log10}) {
+  EXPECT(all_close(&inner::own_log, log_samples) && all_close(&inner::own_log2, log2_samples) && all_close(&inner::own_log10, log10_samples));
+  EXPECT(inner::own_log2(0x1p-1074) == -1074.0 && inner::own_log10(1e22) == 22.0);
+  for (const auto f : {&inner::own_log, &inner::own_log2, &inner::own_log10}) {
     EXPECT(f(1.0) == 0.0 && f(0.0) == -unbounded && f(-0.0) == -unbounded && f(unbounded) == unbounded);
     EXPECT(std::isnan(f(-1.0)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
@@ -256,25 +256,25 @@ TEST(own_logarithms)
 
 TEST(own_exponentials)
 {
-  EXPECT(all_close(&own::own_exp, exp_samples) && all_close(&own::own_exp2, exp2_samples));
-  for (const auto f : {&own::own_exp, &own::own_exp2}) {
+  EXPECT(all_close(&inner::own_exp, exp_samples) && all_close(&inner::own_exp2, exp2_samples));
+  for (const auto f : {&inner::own_exp, &inner::own_exp2}) {
     EXPECT(f(0.0) == 1.0 && f(-unbounded) == 0.0 && f(-2000.0) == 0.0 && f(unbounded) == unbounded && f(2000.0) == unbounded && std::isnan(f(not_a_number)));
   }
-  EXPECT(close(own::own_exp(own::own_log(27.0) / 3.0), 3.0) && own::own_cbrt(27.0) == 3.0 && close(own::own_cbrt(-1e-310), -0x1.a9d1b0b5d7427p-344));
-  EXPECT(own::own_cbrt(0.0) == 0.0 && std::signbit(own::own_cbrt(-0.0)) && own::own_cbrt(-unbounded) == -unbounded && std::isnan(own::own_cbrt(not_a_number)));
+  EXPECT(close(inner::own_exp(inner::own_log(27.0) / 3.0), 3.0) && inner::own_cbrt(27.0) == 3.0 && close(inner::own_cbrt(-1e-310), -0x1.a9d1b0b5d7427p-344));
+  EXPECT(inner::own_cbrt(0.0) == 0.0 && std::signbit(inner::own_cbrt(-0.0)) && inner::own_cbrt(-unbounded) == -unbounded && std::isnan(inner::own_cbrt(not_a_number)));
 }
 
 TEST(own_circular_functions)
 {
-  EXPECT(all_close(&own::own_sine<false>, sine_samples) && all_close(&own::own_sine<true>, cosine_samples) && all_close(&own::own_tan, tan_samples));
-  EXPECT(all_close(&own::own_asin, asin_samples) && all_close(&own::own_acos, acos_samples));
-  for (const auto f : {&own::own_sine<false>, &own::own_sine<true>, &own::own_tan}) {
+  EXPECT(all_close(&inner::own_sine<false>, sine_samples) && all_close(&inner::own_sine<true>, cosine_samples) && all_close(&inner::own_tan, tan_samples));
+  EXPECT(all_close(&inner::own_asin, asin_samples) && all_close(&inner::own_acos, acos_samples));
+  for (const auto f : {&inner::own_sine<false>, &inner::own_sine<true>, &inner::own_tan}) {
     EXPECT(std::isnan(f(unbounded)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
-  for (const auto f : {&own::own_asin, &own::own_acos}) {
+  for (const auto f : {&inner::own_asin, &inner::own_acos}) {
     EXPECT(std::isnan(f(1.5)) && std::isnan(f(-unbounded)) && std::isnan(f(not_a_number)));
   }
-  EXPECT(std::signbit(own::own_sine<false>(-0.0)) && std::signbit(own::own_tan(-0.0)) && std::signbit(own::own_asin(-0.0)));
+  EXPECT(std::signbit(inner::own_sine<false>(-0.0)) && std::signbit(inner::own_tan(-0.0)) && std::signbit(inner::own_asin(-0.0)));
 }
 
 TEST(own_reduction_of_far_angles)
@@ -283,43 +283,43 @@ TEST(own_reduction_of_far_angles)
   bool good {true};
   for (int e {21}; e < 1023; ++e) {
     const double x {std::ldexp(1.2345678901234567, e)};
-    const double s {own::own_sine<false>(x)};
-    const double c {own::own_sine<true>(x)};
-    good = good && std::abs((s * s) + (c * c) - 1.0) < 1e-15 && std::abs(own::own_sine<false>(2.0 * x) - (2.0 * s * c)) < 1e-15;
+    const double s {inner::own_sine<false>(x)};
+    const double c {inner::own_sine<true>(x)};
+    good = good && std::abs((s * s) + (c * c) - 1.0) < 1e-15 && std::abs(inner::own_sine<false>(2.0 * x) - (2.0 * s * c)) < 1e-15;
   }
   EXPECT(good);
 }
 
 TEST(own_hyperbolic_functions)
 {
-  EXPECT(all_close(&own::own_asinh, asinh_samples) && all_close(&own::own_acosh, acosh_samples) && all_close(&own::own_atanh, atanh_samples));
-  EXPECT(std::signbit(own::own_asinh(-0.0)) && own::own_asinh(-unbounded) == -unbounded && std::isnan(own::own_asinh(not_a_number)));
-  EXPECT(own::own_acosh(unbounded) == unbounded && std::isnan(own::own_acosh(0.5)) && std::isnan(own::own_acosh(not_a_number)));
-  EXPECT(own::own_atanh(1.0) == unbounded && own::own_atanh(-1.0) == -unbounded && std::isnan(own::own_atanh(1.5)) && std::isnan(own::own_atanh(not_a_number)));
+  EXPECT(all_close(&inner::own_asinh, asinh_samples) && all_close(&inner::own_acosh, acosh_samples) && all_close(&inner::own_atanh, atanh_samples));
+  EXPECT(std::signbit(inner::own_asinh(-0.0)) && inner::own_asinh(-unbounded) == -unbounded && std::isnan(inner::own_asinh(not_a_number)));
+  EXPECT(inner::own_acosh(unbounded) == unbounded && std::isnan(inner::own_acosh(0.5)) && std::isnan(inner::own_acosh(not_a_number)));
+  EXPECT(inner::own_atanh(1.0) == unbounded && inner::own_atanh(-1.0) == -unbounded && std::isnan(inner::own_atanh(1.5)) && std::isnan(inner::own_atanh(not_a_number)));
 }
 
 TEST(own_power)
 {
-  EXPECT(all_close(&own::own_pow, pow_samples) && own::own_pow(10.0, 22.0) == 1e22 && own::own_pow(0.0, 0.0) == 1.0);
-  EXPECT(own::own_pow(not_a_number, 0.0) == 1.0 && own::own_pow(1.0, not_a_number) == 1.0 && std::isnan(own::own_pow(not_a_number, 1.0)) && std::isnan(own::own_pow(2.0, not_a_number)));
-  EXPECT(own::own_pow(-1.0, unbounded) == 1.0 && own::own_pow(2.0, unbounded) == unbounded && own::own_pow(0.5, unbounded) == 0.0);
-  EXPECT(own::own_pow(2.0, -unbounded) == 0.0 && own::own_pow(-0.5, -unbounded) == unbounded);
-  EXPECT(own::own_pow(0.0, 2.5) == 0.0 && own::own_pow(-0.0, -3.0) == -unbounded && own::own_pow(-0.0, -2.0) == unbounded && std::signbit(own::own_pow(-0.0, 3.0)));
-  EXPECT(own::own_pow(unbounded, 0.1) == unbounded && own::own_pow(-unbounded, 3.0) == -unbounded && own::own_pow(-unbounded, -3.0) == 0.0);
-  EXPECT(std::isnan(own::own_pow(-8.0, 1.0 / 3.0)) && own::own_pow(10.0, 400.0) == unbounded && own::own_pow(10.0, -400.0) == 0.0);
+  EXPECT(all_close(&inner::own_pow, pow_samples) && inner::own_pow(10.0, 22.0) == 1e22 && inner::own_pow(0.0, 0.0) == 1.0);
+  EXPECT(inner::own_pow(not_a_number, 0.0) == 1.0 && inner::own_pow(1.0, not_a_number) == 1.0 && std::isnan(inner::own_pow(not_a_number, 1.0)) && std::isnan(inner::own_pow(2.0, not_a_number)));
+  EXPECT(inner::own_pow(-1.0, unbounded) == 1.0 && inner::own_pow(2.0, unbounded) == unbounded && inner::own_pow(0.5, unbounded) == 0.0);
+  EXPECT(inner::own_pow(2.0, -unbounded) == 0.0 && inner::own_pow(-0.5, -unbounded) == unbounded);
+  EXPECT(inner::own_pow(0.0, 2.5) == 0.0 && inner::own_pow(-0.0, -3.0) == -unbounded && inner::own_pow(-0.0, -2.0) == unbounded && std::signbit(inner::own_pow(-0.0, 3.0)));
+  EXPECT(inner::own_pow(unbounded, 0.1) == unbounded && inner::own_pow(-unbounded, 3.0) == -unbounded && inner::own_pow(-unbounded, -3.0) == 0.0);
+  EXPECT(std::isnan(inner::own_pow(-8.0, 1.0 / 3.0)) && inner::own_pow(10.0, 400.0) == unbounded && inner::own_pow(10.0, -400.0) == 0.0);
 }
 
 TEST(own_angle_and_length)
 {
-  EXPECT(all_close(&own::own_atan2, atan2_samples) && all_close(&own::own_hypot, hypot_samples));
+  EXPECT(all_close(&inner::own_atan2, atan2_samples) && all_close(&inner::own_hypot, hypot_samples));
   const double pi {std::numbers::pi};
-  EXPECT(own::own_atan2(0.0, 1.0) == 0.0 && own::own_atan2(0.0, -1.0) == pi && own::own_atan2(-0.0, -0.0) == -pi && std::signbit(own::own_atan2(-0.0, 0.0)));
-  EXPECT(own::own_atan2(1.0, 0.0) == pi / 2 && own::own_atan2(-unbounded, 3.0) == -pi / 2 && own::own_atan2(1.0, unbounded) == 0.0 && own::own_atan2(1.0, -unbounded) == pi);
-  EXPECT(own::own_atan2(unbounded, unbounded) == pi / 4 && close(own::own_atan2(unbounded, -unbounded), 3 * pi / 4));
-  EXPECT(std::isnan(own::own_atan2(not_a_number, 1.0)) && std::isnan(own::own_atan2(1.0, not_a_number)));
-  EXPECT(own::own_hypot(unbounded, not_a_number) == unbounded && own::own_hypot(not_a_number, -unbounded) == unbounded && std::isnan(own::own_hypot(not_a_number, 1.0)) && std::isnan(own::own_hypot(1.0, not_a_number)));
-  EXPECT(own::own_hypot(0.0, 0.0) == 0.0 && own::own_hypot(-3.0, 0.0) == 3.0 && own::own_hypot(widest, widest) == unbounded);
-  EXPECT(own::pair_sqrt(number_pair {}).high == 0.0);
+  EXPECT(inner::own_atan2(0.0, 1.0) == 0.0 && inner::own_atan2(0.0, -1.0) == pi && inner::own_atan2(-0.0, -0.0) == -pi && std::signbit(inner::own_atan2(-0.0, 0.0)));
+  EXPECT(inner::own_atan2(1.0, 0.0) == pi / 2 && inner::own_atan2(-unbounded, 3.0) == -pi / 2 && inner::own_atan2(1.0, unbounded) == 0.0 && inner::own_atan2(1.0, -unbounded) == pi);
+  EXPECT(inner::own_atan2(unbounded, unbounded) == pi / 4 && close(inner::own_atan2(unbounded, -unbounded), 3 * pi / 4));
+  EXPECT(std::isnan(inner::own_atan2(not_a_number, 1.0)) && std::isnan(inner::own_atan2(1.0, not_a_number)));
+  EXPECT(inner::own_hypot(unbounded, not_a_number) == unbounded && inner::own_hypot(not_a_number, -unbounded) == unbounded && std::isnan(inner::own_hypot(not_a_number, 1.0)) && std::isnan(inner::own_hypot(1.0, not_a_number)));
+  EXPECT(inner::own_hypot(0.0, 0.0) == 0.0 && inner::own_hypot(-3.0, 0.0) == 3.0 && inner::own_hypot(top_double, top_double) == unbounded);
+  EXPECT(inner::pair_sqrt(number_pair {}).high == 0.0);
 }
 
 namespace {
