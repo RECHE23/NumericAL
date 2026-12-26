@@ -44,7 +44,12 @@ jobs:
             libc: manylinux
           - os: ubuntu-24.04-arm
             libc: musllinux
-          - os: macos-latest       # universal: x86_64 + arm64
+          - os: macos-latest       # arm64
+            arch: arm64
+          # x86_64 on an Intel Mac: Rosetta, on an arm64 one, loses a comparison's parity flag now and then (Apple's logf
+          # of -0.98 answered x + x, its branch for a NaN). The last macOS image for Intel, retired in fall 2027.
+          - os: macos-15-intel
+            arch: x86_64
           - os: windows-latest     # amd64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -53,7 +58,7 @@ jobs:
       - name: "Build wheels (cibuildwheel: abi3 cp311, and free-threaded cp314t and cp315t)"
         run: pipx run cibuildwheel==4.3.1 --output-dir wheelhouse
         env:
-          CIBW_ARCHS_MACOS: "x86_64 arm64"
+          CIBW_ARCHS_MACOS: ${{ matrix.arch || 'auto' }}
           # The other libc's wheels skipped; empty elsewhere (an empty CIBW_BUILD would select every Python)
           CIBW_SKIP: ${{ matrix.libc == 'manylinux' && '*musllinux*' || matrix.libc == 'musllinux' && '*manylinux*' || '' }}
       - uses: actions/upload-artifact@v7
