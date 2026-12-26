@@ -29,7 +29,8 @@ operands give the same bits on every processor, operating system and compiler:
 
 It is off at first, and holds for the whole process. On:
 
-- products and decompositions run on the `"portable"` kernel, whatever `limit_gemm_path` allows, with one block size on every processor;
+- products and decompositions round as the `"portable"` kernel does, whatever `limit_gemm_path` allows, with one block size on every
+  processor (on AVX2, the products in registers twice as wide, the same bits);
 - `log`, `sin`, `power` and the other elementary functions are NumericAL's own, by tables and IEEE 754's operations, where the C library's
   are each system's. Of millions of points drawn, none was further than the double next to the correctly rounded one;
 - nothing is rounded as the NumPy, the SciPy or the C library beside the process rounds it: NumPy's bits are then not always given.
@@ -37,16 +38,20 @@ It is off at first, and holds for the whole process. On:
 Some 900 answers (elementary functions, reductions, linear algebra, FFT, sparse solvers, integrals, initial value problems, splines) are recorded
 in `python/tests/reproducible.json`, and every system CI runs must give them, on one thread and several.
 
-**What it costs**, as the time over the usual mode's:
+**What it costs**, as the time over the usual mode's (the Core i7 on one core):
 
 | | M1 Pro | Core i7-9700T |
 | --- | ---: | ---: |
-| `matmul`, order 1000 | 4.3 | 2.8 |
-| `solve`, order 1000 | 2.1 | 1.6 |
-| `eigh`, order 1000 | 1.5 | 1.0 |
-| `exp`, `sin`, `sum` | 1.0 to 1.1 | 1.0 to 1.1 |
-| `power`, `hypot`, `tan` | 1.6 to 2.3 | |
-| `log`, `log2`, `arcsinh` | 3.0 to 3.6 | |
+| `matmul`, order 1000 | 4.4 | 1.8 |
+| `solve`, order 1000 | 2.3 | 1.7 |
+| `eigh`, order 1000 | 1.5 | 1.5 |
+| `exp`, `tanh`, `sum` | 1.0 | 1.0 |
+| `log` | 1.4 | 0.8 |
+| `log2`, `log10` | 1.5 to 1.7 | 0.5 to 1.0 |
+| `sin` | 1.3 | 1.3 |
+| `tan`, `power`, `hypot` | 1.5 to 2.3 | 0.7 to 2.0 |
+| `arcsin`, `arcsinh` | 2.3 to 3.6 | 2.2 to 3.5 |
+| `cbrt` | 5.0 | 1.8 |
 
 **What it leaves out:** what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:
 use `numerical.sin`); NumPy's and SciPy's own calls; `numerical_blas`; the bits of a NaN; another version of NumericAL, whose bits may

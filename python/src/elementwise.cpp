@@ -400,6 +400,12 @@ namespace {
                 return d::log1p_of(source...);
             }
         }
+        if (numerical::reproducible() && name == "log2") { // the mode's own, in vectors
+            return d::mapped_in_runs(source..., &d::own_log2_into);
+        }
+        if (numerical::reproducible() && name == "log10") {
+            return d::mapped_in_runs(source..., &d::own_log10_into);
+        }
         return parallel_map(source..., real_function<R>(name));
     }
 } // namespace
@@ -2902,6 +2908,12 @@ PyObject* module_borrowed_unary(PyObject* /*self*/, PyObject* args)
                     result.emplace(d::exp_of(data, x.shape));
                 }
                 else if (name == "log") {
+                    if constexpr (!complex_scalar<T>) {
+                        if (numerical::reproducible()) { // the mode's own, in vectors
+                            result.emplace(d::mapped_in_runs(data, x.shape, &d::own_log_into));
+                            return;
+                        }
+                    }
                     result.emplace(d::parallel_map(data, x.shape, [](const T& v) { return d::elementary_log(v); }));
                 }
                 else if (name == "sqrt") {

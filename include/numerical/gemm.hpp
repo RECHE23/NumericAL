@@ -3558,6 +3558,32 @@ namespace numerical::detail {
     }
   };
 
+  //! \brief \ref avx2_tile_kernel, or the `float` one, with each product rounded before its sum (\ref avx2_rounded_tile): the
+  //!        vector tile's bits.
+  template <typename T>
+  struct avx2_rounded_kernel : std::conditional_t<std::is_same_v<T, double>, avx2_tile_kernel, avx2_tile_kernel_f32>
+  {
+    //! \brief `C += Aₚ·Bₚ` for one tile of C (\p rows × \p cols) over a panel of depth \p kc, B's rows \p ldb apart.
+    static void tile(std::size_t kc,
+                     const T*    ap,
+                     const T*    bp,
+                     std::size_t ldb,
+                     T*          c,
+                     std::size_t ldc,
+                     std::size_t rows,
+                     std::size_t cols,
+                     bool        fresh = false) noexcept
+    {
+      avx2_rounded_tile(kc, ap, bp, ldb, c, ldc, rows, cols, fresh);
+    }
+  };
+
+  //! \brief Whether \ref avx2_rounded_kernel takes the vector tile's place: in the reproducible mode, on AVX2.
+  [[nodiscard]] inline bool rounds_on_avx2() noexcept
+  {
+    return reproducible() && cpu_features().avx2_fma;
+  }
+
   //! \brief The AVX-512 complex tile (\ref avx512_full_tile_c64).
   struct avx512_complex_tile_kernel
   {
@@ -3879,6 +3905,10 @@ namespace numerical::detail {
       gemm_packed<avx2_tile_kernel, double, B, A>(m, n, k, a, lda, b, ldb, c, ldc, nullptr, start);
       return true;
     }
+    if (rounds_on_avx2()) {
+      gemm_packed<avx2_rounded_kernel<double>, double, B, A>(m, n, k, a, lda, b, ldb, c, ldc, nullptr, start);
+      return true;
+    }
 #endif
     (void)path;
     (void)m, (void)n, (void)k, (void)a, (void)lda, (void)b, (void)ldb, (void)c, (void)ldc, (void)start;
@@ -3923,6 +3953,10 @@ namespace numerical::detail {
       gemm_packed_triangle<avx2_tile_kernel, double, B, A>(n, k, a, lda, b, ldb, c, ldc, lower);
       return;
     }
+    if (rounds_on_avx2()) {
+      gemm_packed_triangle<avx2_rounded_kernel<double>, double, B, A>(n, k, a, lda, b, ldb, c, ldc, lower);
+      return;
+    }
 #endif
     (void)path;
     gemm_packed_triangle<vector_tile_kernel<double>, double, B, A>(n, k, a, lda, b, ldb, c, ldc, lower);
@@ -3952,6 +3986,10 @@ namespace numerical::detail {
     }
     if (path == gemm_path::avx2) {
       gemm_packed_triangle<avx2_tile_kernel_f32, float, B, A>(n, k, a, lda, b, ldb, c, ldc, lower);
+      return;
+    }
+    if (rounds_on_avx2()) {
+      gemm_packed_triangle<avx2_rounded_kernel<float>, float, B, A>(n, k, a, lda, b, ldb, c, ldc, lower);
       return;
     }
 #endif
@@ -4010,6 +4048,10 @@ namespace numerical::detail {
     }
     if (x86_path == gemm_path::avx2) {
       gemm_packed<avx2_tile_kernel_f32, float, B, A>(m, n, k, a, lda, b, ldb, c, ldc, nullptr, start);
+      return true;
+    }
+    if (rounds_on_avx2()) {
+      gemm_packed<avx2_rounded_kernel<float>, float, B, A>(m, n, k, a, lda, b, ldb, c, ldc, nullptr, start);
       return true;
     }
 #endif
@@ -5735,7 +5777,8 @@ namespace numerical::detail {
     neon,   //!< The NEON tile.
     amx,    //!< The AMX tile.
     avx512, //!< The AVX-512 tile.
-    avx2    //!< The AVX2 tile.
+    avx2,   //!< The AVX2 tile.
+    rounded //!< The AVX2 tile of the reproducible mode.
   };
 
   //! \brief A left operand packed once for several products by it (an LU's −L₂₁ against blocks of its U₁₂): the tile
@@ -5816,6 +5859,9 @@ namespace numerical::detail {
     if (path == gemm_path::avx2) {
       return left_kernel::avx2;
     }
+    if (rounds_on_avx2()) {
+      return left_kernel::rounded;
+    }
 #endif
     (void)path;
     return left_kernel::vector;
@@ -5889,6 +5935,10 @@ namespace numerical::detail {
       left.packed  = pack_left_for<avx2_tile_kernel>(m, k, a, lda, storage);
       left.granule = avx2_tile_kernel::mr;
     }
+    if (left.kernel == left_kernel::rounded) {
+      left.packed  = pack_left_for<avx2_rounded_kernel<double>>(m, k, a, lda, storage);
+      left.granule = avx2_rounded_kernel<double>::mr;
+    }
 #endif
     if (left.kernel == left_kernel::vector) {
       left.packed  = pack_left_for<vector_tile_kernel<double>>(m, k, a, lda, storage);
@@ -5948,6 +5998,10 @@ namespace numerical::detail {
     }
     if (left.kernel == left_kernel::avx2) {
       gemm_packed<avx2_tile_kernel>(left.m, n, left.k, left.a, left.lda, b, ldb, c, ldc, left.packed);
+      return;
+    }
+    if (left.kernel == left_kernel::rounded) {
+      gemm_packed<avx2_rounded_kernel<double>>(left.m, n, left.k, left.a, left.lda, b, ldb, c, ldc, left.packed);
       return;
     }
 #endif

@@ -25,10 +25,10 @@ namespace numerical {
 
   /*!
    * \brief Turns the reproducible mode on or off, off at first: on, the same operands give the same bits on every processor,
-   *        operating system and compiler. Products run on `gemm_path::portable` whatever \ref limit_gemm_path allows, the
-   *        elementary functions are this library's own, and none is rounded as a NumPy, a SciPy or a C library beside it
-   *        would. The headers must be compiled with `-ffp-contract=off`. A call under way on another thread may end half in
-   *        one mode, half in the other.
+   *        operating system and compiler. Products are those of `gemm_path::portable` whatever \ref limit_gemm_path allows (on
+   *        AVX2 by registers twice as wide, the same bits), the elementary functions are this library's own, and none is rounded as
+   *        a NumPy, a SciPy or a C library beside it would. The headers must be compiled with `-ffp-contract=off`. A call under
+   *        way on another thread may end half in one mode, half in the other.
    * \return Whether it was on.
    */
   inline bool set_reproducible(bool on) noexcept

@@ -389,6 +389,103 @@ namespace numerical::detail {
     through_rows<avx2_mr, avx2_nr_f32>(c, ldc, rows, cols, [&]<std::size_t Rows>(float* tile, std::size_t ld) noexcept { avx2_full_tile_f32<Rows>(kc, ap, bp, ldb, tile, ld, fresh); });
   }
 
+  /*!
+   * \brief \ref avx2_full_tile_f64 with each product rounded before its sum: the portable vector tile's bits, in registers
+   *        twice as wide. Built for AVX2 alone: no compiler's flags fuse there what has no fused instruction.
+   */
+  template <std::size_t Rows = avx2_mr>
+  NUMERICAL_TARGET("avx2") inline void avx2_rounded_full_tile(std::size_t   kc,
+                                                              const double* ap,
+                                                              const double* bp,
+                                                              std::size_t   ldb,
+                                                              double*       tile,
+                                                              std::size_t   ld,
+                                                              bool          fresh) noexcept
+  {
+    std::array<ymm_register, Rows * 2> acc {};
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      acc[2 * i].v       = fresh ? _mm256_setzero_pd() : _mm256_loadu_pd(tile + (i * ld));
+      acc[(2 * i) + 1].v = fresh ? _mm256_setzero_pd() : _mm256_loadu_pd(tile + (i * ld) + 4);
+    }
+    NUMERICAL_UNROLL_DEPTH_AVX2
+    for (std::size_t p {0}; p < kc; ++p) {
+      _mm_prefetch(reinterpret_cast<const char*>(bp + (p * ldb) + avx2_prefetch_ahead), _MM_HINT_T0);     // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the intrinsic takes a char pointer
+      _mm_prefetch(reinterpret_cast<const char*>(ap + (p * avx2_mr) + avx2_prefetch_ahead), _MM_HINT_T0); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+      const __m256d b0 {_mm256_loadu_pd(bp + (p * ldb))};
+      const __m256d b1 {_mm256_loadu_pd(bp + (p * ldb) + 4)};
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t i {0}; i < Rows; ++i) {
+        const __m256d a      {_mm256_broadcast_sd(ap + (p * avx2_mr) + i)};
+        const __m256d first  {_mm256_mul_pd(a, b0)};
+        acc[2 * i].v       = _mm256_add_pd(acc[2 * i].v, first);
+        const __m256d second {_mm256_mul_pd(a, b1)};
+        acc[(2 * i) + 1].v = _mm256_add_pd(acc[(2 * i) + 1].v, second);
+      }
+    }
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      _mm256_storeu_pd(tile + (i * ld), acc[2 * i].v);
+      _mm256_storeu_pd(tile + (i * ld) + 4, acc[(2 * i) + 1].v);
+    }
+    _mm256_zeroupper();
+  }
+
+  //! \brief \ref avx2_rounded_full_tile for `float`.
+  template <std::size_t Rows = avx2_mr>
+  NUMERICAL_TARGET("avx2") inline void avx2_rounded_full_tile(std::size_t  kc,
+                                                              const float* ap,
+                                                              const float* bp,
+                                                              std::size_t  ldb,
+                                                              float*       tile,
+                                                              std::size_t  ld,
+                                                              bool         fresh) noexcept
+  {
+    std::array<ymm_register_f32, Rows * 2> acc {};
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      acc[2 * i].v       = fresh ? _mm256_setzero_ps() : _mm256_loadu_ps(tile + (i * ld));
+      acc[(2 * i) + 1].v = fresh ? _mm256_setzero_ps() : _mm256_loadu_ps(tile + (i * ld) + 8);
+    }
+    NUMERICAL_UNROLL_DEPTH_AVX2
+    for (std::size_t p {0}; p < kc; ++p) {
+      _mm_prefetch(reinterpret_cast<const char*>(bp + (p * ldb) + (2 * avx2_prefetch_ahead)), _MM_HINT_T0);     // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the intrinsic takes a char pointer
+      _mm_prefetch(reinterpret_cast<const char*>(ap + (p * avx2_mr) + (2 * avx2_prefetch_ahead)), _MM_HINT_T0); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the same
+      const __m256 b0 {_mm256_loadu_ps(bp + (p * ldb))};
+      const __m256 b1 {_mm256_loadu_ps(bp + (p * ldb) + 8)};
+      NUMERICAL_UNROLL_TILE
+      for (std::size_t i {0}; i < Rows; ++i) {
+        const __m256 a      {_mm256_broadcast_ss(ap + (p * avx2_mr) + i)};
+        const __m256 first  {_mm256_mul_ps(a, b0)};
+        acc[2 * i].v       = _mm256_add_ps(acc[2 * i].v, first);
+        const __m256 second {_mm256_mul_ps(a, b1)};
+        acc[(2 * i) + 1].v = _mm256_add_ps(acc[(2 * i) + 1].v, second);
+      }
+    }
+    NUMERICAL_UNROLL_TILE
+    for (std::size_t i {0}; i < Rows; ++i) {
+      _mm256_storeu_ps(tile + (i * ld), acc[2 * i].v);
+      _mm256_storeu_ps(tile + (i * ld) + 8, acc[(2 * i) + 1].v);
+    }
+    _mm256_zeroupper();
+  }
+
+  //! \brief \ref avx2_rounded_full_tile for a tile of \p rows × \p cols, as \ref avx2_tile_f64.
+  template <typename T>
+  void avx2_rounded_tile(std::size_t kc,
+                         const T*    ap,
+                         const T*    bp,
+                         std::size_t ldb,
+                         T*          c,
+                         std::size_t ldc,
+                         std::size_t rows,
+                         std::size_t cols,
+                         bool        fresh) noexcept
+  {
+    constexpr std::size_t nr {std::is_same_v<T, double> ? avx2_nr : avx2_nr_f32};
+    through_rows<avx2_mr, nr>(c, ldc, rows, cols, [&]<std::size_t Rows>(T* tile, std::size_t ld) noexcept { avx2_rounded_full_tile<Rows>(kc, ap, bp, ldb, tile, ld, fresh); });
+  }
+
   //! \brief The rows of C one AVX2 complex tile covers.
   inline constexpr std::size_t avx2_complex_mr {3};
 

@@ -365,6 +365,108 @@ TEST(reproducible_calls_agree_with_the_c_library)
   EXPECT(modes_agree<float>(4e-7F));
 }
 
+namespace {
+  //! \brief The bits of \p x, one NaN's for all.
+  std::uint64_t one_nan(double x)
+  {
+    return std::bit_cast<std::uint64_t>(std::isnan(x) ? not_a_number : x);
+  }
+
+  //! \brief Whether \p into gives \p scalar's bits for every element, in place, whatever the count up to past two blocks.
+  bool runs_as_the_scalar(void (*into)(const double*, double*, std::size_t),
+                          double (*scalar)(double))
+  {
+    // a block and more of normal numbers, then the edges among others
+    std::vector<double> x;
+    for (std::size_t i {0}; i < 150; ++i) {
+      x.push_back(std::ldexp(1.0 + (static_cast<double>((i * 37) % 128) / 128.0), static_cast<int>((i * 53) % 2046) - 1022));
+    }
+    for (const double edge : {0.0, -0.0, unbounded, -unbounded, not_a_number, -1.0, 1.0, top_double, 0x1p-1022, 0x1.fffffffffffffp-1023, 0x1p-1074}) {
+      x.push_back(edge);
+      x.push_back(1.0 + std::ldexp(1.0, -static_cast<int>(x.size() % 52)));
+    }
+    bool same {true};
+    for (std::size_t count {0}; count <= x.size(); ++count) {
+      std::vector<double> y(x);
+      into(y.data(), y.data(), count);
+      for (std::size_t i {0}; i < x.size(); ++i) {
+        same = same && one_nan(y[i]) == one_nan(i < count ? scalar(x[i]) : x[i]);
+      }
+    }
+    return same;
+  }
+}
+
+TEST(own_logarithms_in_vectors_are_the_scalar_ones)
+{
+  EXPECT(runs_as_the_scalar(&inner::own_log_into, &inner::own_log));
+  EXPECT(runs_as_the_scalar(&inner::own_log2_into, &inner::own_log2));
+  EXPECT(runs_as_the_scalar(&inner::own_log10_into, &inner::own_log10));
+}
+
+namespace {
+  //! \brief \p count numbers of [−1/2, 1/2), drawn by a congruential generator from \p seed.
+  template <typename T>
+  std::vector<T> drawn(std::size_t   count,
+                       std::uint64_t seed)
+  {
+    std::vector<T> out(count);
+    for (T& x : out) {
+      seed = (seed * 6364136223846793005U) + 1442695040888963407U;
+      x    = static_cast<T>((static_cast<double>(seed >> 11U) * 0x1p-53) - 0.5);
+    }
+    return out;
+  }
+
+  //! \brief The products `C += A·B`, their lower triangle's and those by an operand packed once, of several shapes.
+  template <typename T>
+  std::vector<T> products()
+  {
+    std::vector<T> out;
+    for (const std::size_t m : {std::size_t {3}, std::size_t {5}, std::size_t {12}, std::size_t {251}}) { // 3 and 251 rows: packed, whatever the threads
+      for (const std::size_t n : {std::size_t {7}, std::size_t {32}, std::size_t {293}}) {
+        for (const std::size_t k : {std::size_t {9}, std::size_t {130}, std::size_t {270}}) {
+          const std::vector<T>  a {drawn<T>(m * k, 1)};
+          const std::vector<T>  b {drawn<T>(k * n, 2)};
+          std::vector<T>        c {drawn<T>(m * n, 3)};
+          inner::gemm<T>(m, n, k, a.data(), k, b.data(), n, c.data(), n);
+          numerical::buffer<T>  storage;
+          const auto            left {inner::pack_left<T>(m, n, k, a.data(), k, storage)};
+          inner::gemm_with<T>(left, n, b.data(), n, c.data(), n);
+          out.insert(out.end(), c.begin(), c.end());
+        }
+      }
+    }
+    const std::size_t    order {61};
+    const std::size_t    depth {40};
+    const std::vector<T> a     {drawn<T>(order * depth, 4)};
+    const std::vector<T> b     {drawn<T>(depth * order, 5)};
+    std::vector<T>       c     {drawn<T>(order * order, 6)};
+    inner::gemm_triangle<inner::a_rows, inner::b_rows>(order, depth, a.data(), depth, b.data(), order, c.data(), order, true);
+    for (std::size_t i {0}; i < order; ++i) {
+      out.insert(out.end(), c.data() + (i * order), c.data() + (i * order) + i + 1);
+    }
+    return out;
+  }
+
+  //! \brief Whether the mode's products have the bits of the portable kernel's.
+  template <typename T>
+  bool products_are_the_portable_ones()
+  {
+    (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
+    const std::vector<T>     portable {products<T>()};
+    (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+    const reproducible_scope on;
+    return products<T>() == portable;
+  }
+}
+
+TEST(reproducible_products_are_the_portable_kernels)
+{
+  EXPECT(products_are_the_portable_ones<double>());
+  EXPECT(products_are_the_portable_ones<float>());
+}
+
 TEST(reproducible_mode_and_the_kernel_limit)
 {
   const numerical::gemm_path best {numerical::limit_gemm_path(numerical::gemm_path::amx)};

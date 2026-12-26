@@ -902,6 +902,54 @@ namespace numerical {
       return complex_log(x);
     }
 
+    //! \brief \ref own_log of the \p count doubles at \p in into \p out, in vectors (with the FMA instructions on an x86-64
+    //!        processor, \ref run_fused).
+    inline void own_log_into(const double* in,
+                             double*       out,
+                             std::size_t   count)
+    {
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run<false>(in, out, count, {}); });
+    }
+
+    //! \brief \ref own_log2 of the \p count doubles at \p in into \p out, as \ref own_log_into.
+    inline void own_log2_into(const double* in,
+                              double*       out,
+                              std::size_t   count)
+    {
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run<true>(in, out, count, log2_scale); });
+    }
+
+    //! \brief \ref own_log10 of the \p count doubles at \p in into \p out, as \ref own_log_into.
+    inline void own_log10_into(const double* in,
+                               double*       out,
+                               std::size_t   count)
+    {
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run<true>(in, out, count, log10_scale); });
+    }
+
+    //! \brief \p into, which takes doubles, over every one of the row-major reals at \p data, of shape \p shape: by chunks of
+    //!        \ref elementwise_chunk among the threads, a `float`'s through doubles (\ref through_doubles).
+    template <std::floating_point T,
+              typename Into>
+    [[nodiscard]] tensor<T> mapped_in_runs(const T*                        data,
+                                           const std::vector<std::size_t>& shape,
+                                           Into                            into)
+    {
+      if constexpr (std::is_same_v<T, float>) {
+        return through_doubles(data, shape, into);
+      }
+      else {
+        const std::size_t count  {element_count(shape.begin(), shape.end())};
+        buffer<T>         out(count);
+        const std::size_t chunks {(count + elementwise_chunk - 1) / elementwise_chunk};
+        parallel_for(chunks, elementwise_chunk, [&](std::size_t c) {
+                       const std::size_t first {c * elementwise_chunk};
+                       into(data + first, out.data() + first, std::min(elementwise_chunk, count - first));
+                     });
+        return tensor<T> {shape, std::move(out)};
+      }
+    }
+
     //! \brief `log1p` of a scalar, as `std::log1p` gives it.
     template <typename T>
     [[nodiscard]] T elementary_log1p(const T& x)
@@ -1046,7 +1094,7 @@ namespace numerical {
     template <bool Cosine>
     [[nodiscard]] double far_sine(double x)
     {
-      return reproducible() ? own_sine<Cosine>(x) : library_sine<Cosine>::call(x);
+      return reproducible() ? libm::own<&own_sine<Cosine>>(x) : library_sine<Cosine>::call(x);
     }
 
     //! \brief sin (\p Cosine false) or cos of a `double` that a float holds: \ref reduced_sine to \ref
@@ -1129,7 +1177,7 @@ namespace numerical {
       }
 #endif
       if (reproducible()) {
-        std::transform(in, in + count, out, [](double x) { return own_sine<Cosine>(x); });
+        std::transform(in, in + count, out, [](double x) { return libm::own<&own_sine<Cosine>>(x); });
         return;
       }
       run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA {
@@ -2524,6 +2572,14 @@ namespace numerical {
       return runs_into(a, through_doubles_piece {into});
     }
 
+    //! \brief \p into, which takes doubles, over every real of \p a, a view read where it lies (\ref by_runs).
+    template <std::floating_point T>
+    [[nodiscard]] tensor<T> mapped_in_runs(const tensor<T>& a,
+                                           doubles_into     into)
+    {
+      return by_runs(a, into);
+    }
+
     //! \brief `exp` of every element of \p a: of a contiguous copy (\ref exp_of).
     template <typename T>
     [[nodiscard]] tensor<T> exp_viewed(const tensor<T>& a)
@@ -2767,12 +2823,15 @@ namespace numerical {
   template <typename T>
   [[nodiscard]] tensor<T> log(const tensor<T>& a)
   {
-    if constexpr (std::floating_point<T>) {
+    if constexpr (detail::native_scalar<T>) {
       if (!reproducible()) { // asked once, not at every element
         return detail::parallel_map(a, [](const T& x) { return std::log(x); });
       }
+      return detail::mapped_in_runs(a, &detail::own_log_into);
     }
-    return detail::parallel_map(a, [](const T& x) { return detail::elementary_log(x); });
+    else {
+      return detail::parallel_map(a, [](const T& x) { return detail::elementary_log(x); });
+    }
   }
 
   /*!

@@ -49,8 +49,8 @@ namespace numerical::detail {
                               double& cosine)
   {
     if (reproducible()) {
-      sine   = own_sine<false>(x);
-      cosine = own_sine<true>(x);
+      sine   = libm::own<&own_sine<false>>(x);
+      cosine = libm::own<&own_sine<true>>(x);
       return;
     }
 #if defined(__GLIBC__)
@@ -69,8 +69,8 @@ namespace numerical::detail {
                               float& cosine)
   {
     if (reproducible()) {
-      sine   = static_cast<float>(own_sine<false>(static_cast<double>(x)));
-      cosine = static_cast<float>(own_sine<true>(static_cast<double>(x)));
+      sine   = libm::own<&own_sine<false>>(x);
+      cosine = libm::own<&own_sine<true>>(x);
       return;
     }
 #if defined(__GLIBC__)

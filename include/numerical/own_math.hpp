@@ -7,6 +7,7 @@
 #ifndef NUMERICAL_OWN_MATH_HPP
 #define NUMERICAL_OWN_MATH_HPP
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -27,6 +28,7 @@
 
 #include "elementary.hpp"
 #include "reproducible.hpp"
+#include "x86.hpp"
 
 namespace numerical::detail {
 
@@ -122,16 +124,129 @@ namespace numerical::detail {
     return product.high + std::fma(log.low, high, std::fma(log.high, low, product.low));
   }
 
+  //! \brief 1 / ln of a logarithm's base, `high` + `low`; \ref own_log's own for 1.
+  struct log_scale
+  {
+    double high {1.0}; //!< The `double` nearest.
+    double low  {0.0}; //!< What `high` leaves out.
+  };
+
+  //! \brief 1 / ln 2.
+  inline constexpr log_scale log2_scale {.high = 0x1.71547652b82fep+0, .low = 0x1.777d0ffda0d24p-56};
+
+  //! \brief 1 / ln 10.
+  inline constexpr log_scale log10_scale {.high = 0x1.bcb7b1526e50ep-2, .low = 0x1.95355baaafad3p-57};
+
   //! \brief log₂(\p x), exact at the powers of two.
   [[nodiscard]] inline double own_log2(double x) noexcept
   {
-    return own_log_scaled(x, 0x1.71547652b82fep+0, 0x1.777d0ffda0d24p-56);
+    return own_log_scaled(x, log2_scale.high, log2_scale.low);
   }
 
   //! \brief log₁₀(\p x), exact at the powers of ten.
   [[nodiscard]] inline double own_log10(double x) noexcept
   {
-    return own_log_scaled(x, 0x1.bcb7b1526e50ep-2, 0x1.95355baaafad3p-57);
+    return own_log_scaled(x, log10_scale.high, log10_scale.low);
+  }
+
+  /*!
+   * \brief \ref own_log of \p x, a normal number above 0, or \ref own_log_scaled of it (\p Scaled): each operation theirs,
+   *        without a branch.
+   */
+  template <bool Scaled>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double log_of_normal(double           x,
+                                                             const log_scale& scale) noexcept
+  {
+    double sum   {};
+    double small {};
+    log_parts(x, 0.0, sum, small);
+    if constexpr (Scaled) {
+      double high          {};
+      double low           {};
+      two_sum(sum, small, high, low);
+      const double product {high * scale.high};
+      const double left    {std::fma(high, scale.high, -product)};
+      return product + std::fma(low, scale.high, std::fma(high, scale.low, left));
+    }
+    else {
+      return sum + small;
+    }
+  }
+
+#ifdef NUMERICAL_EXP_NEON
+  //! \brief \ref log_of_normal of each lane.
+  template <bool Scaled>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE float64x2_t log_of_normal(float64x2_t      x,
+                                                                  const log_scale& scale) noexcept
+  {
+    float64x2_t sum   {};
+    float64x2_t small {};
+    log_parts(x, vdupq_n_f64(0.0), sum, small);
+    if constexpr (Scaled) {
+      const float64x2_t by      {vdupq_n_f64(scale.high)};
+      float64x2_t       high    {};
+      float64x2_t       low     {};
+      two_sum(sum, small, high, low);
+      const float64x2_t product {vmulq_f64(high, by)};
+      const float64x2_t left    {vfmaq_f64(vnegq_f64(product), high, by)};
+      return vaddq_f64(product, vfmaq_f64(vfmaq_f64(left, high, vdupq_n_f64(scale.low)), low, by));
+    }
+    else {
+      return vaddq_f64(sum, small);
+    }
+  }
+
+#endif
+
+  /*!
+   * \brief \ref own_log (\p Scaled: \ref own_log_scaled) of the \p count doubles at \p in into \p out, which may be \p in: in
+   *        vectors by blocks whose elements are all normal numbers above 0, one by one in the others
+   *        and in a short last one.
+   */
+  template <bool Scaled>
+  NUMERICAL_ALWAYS_INLINE void own_log_run(const double*    in,
+                                           double*          out,
+                                           std::size_t      count,
+                                           const log_scale& scale) noexcept
+  {
+    constexpr std::size_t     block {64};
+    constexpr std::size_t     few   {16}; // under which a whole block costs more than its elements one by one
+    std::array<double, block> x     {};   // whole blocks, apart from what is read and written: loops GCC vectorises at -O2
+    std::array<double, block> y     {};
+    for (std::size_t first {0}; first < count; first += block) {
+      const std::size_t size {std::min(block, count - first)};
+      if (size < block) {
+        x.fill(1.0);
+      }
+      std::copy_n(in + first, size, x.begin());
+      std::uint64_t odd {0};
+      for (std::size_t i {0}; i < block; ++i) {
+        // the bits of a normal number above 0 less the least one's are under those of 2046 exponents
+        odd |= static_cast<std::uint64_t>(std::bit_cast<std::uint64_t>(x[i]) - 0x0010000000000000U >= 0x7fe0000000000000U);
+      }
+      if (odd != 0 || size < few) {
+        for (std::size_t i {0}; i < size; ++i) {
+          if constexpr (Scaled) {
+            y[i] = own_log_scaled(x[i], scale.high, scale.low);
+          }
+          else {
+            y[i] = own_log(x[i]);
+          }
+        }
+      }
+      else {
+#ifdef NUMERICAL_EXP_NEON
+        for (std::size_t i {0}; i < block; i += 2) {
+          vst1q_f64(y.data() + i, log_of_normal<Scaled>(vld1q_f64(x.data() + i), scale));
+        }
+#else
+        for (std::size_t i {0}; i < block; ++i) {
+          y[i] = log_of_normal<Scaled>(x[i], scale);
+        }
+#endif
+      }
+      std::copy_n(y.begin(), size, out + first);
+    }
   }
 
   //! \brief exp(\p x): \ref table_exp where the result is a number other than 0, 0 below.
@@ -552,12 +667,29 @@ namespace numerical::detail {
    *        number are in \ref complex_math.hpp.
    */
   namespace libm {
+#if defined(NUMERICAL_X86_COMPILED) && (!defined(_MSC_VER) || defined(__clang__))
+    //! \brief \ref own in a function built for AVX2 and FMA, \p F and all it calls inlined into it: `std::fma` is an instruction
+    //!        there, a call of the C library's in code for the base x86-64. The same bits.
+    template <auto F, std::floating_point T, std::floating_point... Rest>
+    [[gnu::flatten, gnu::noinline]] NUMERICAL_TARGET("avx2,fma") T own_with_fma(T       x,
+                                                                                Rest... y)
+    {
+      return static_cast<T>(F(static_cast<double>(x), static_cast<double>(y)...));
+    }
+
+#endif
+
     //! \brief \p F of \p x and \p y as `T`s, out of line: beside a call of the C library's in a loop, this library's functions
     //!        would take its registers.
     template <auto F, std::floating_point T, std::floating_point... Rest>
     NUMERICAL_OUT_OF_LINE T own(T       x,
                                 Rest... y)
     {
+#if defined(NUMERICAL_X86_COMPILED) && (!defined(_MSC_VER) || defined(__clang__))
+      if (cpu_features().avx2_fma) {
+        return own_with_fma<F>(x, y ...);
+      }
+#endif
       return static_cast<T>(F(static_cast<double>(x), static_cast<double>(y)...));
     }
 
