@@ -51,7 +51,7 @@ in `python/tests/reproducible.json`, and every system CI runs must give them, on
 | `sin` | 1.3 | 1.3 |
 | `tan`, `power`, `hypot` | 1.5 to 2.3 | 0.7 to 2.0 |
 | `arcsin`, `arcsinh` | 2.3 to 3.6 | 2.2 to 3.5 |
-| `cbrt` | 5.0 | 1.8 |
+| `cbrt` | 1.3 | 0.8 |
 
 **What it leaves out:** what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:
 use `numerical.sin`); NumPy's and SciPy's own calls; `numerical_blas`; the bits of a NaN; another version of NumericAL, whose bits may

@@ -262,6 +262,9 @@ TEST(own_exponentials)
   }
   EXPECT(close(inner::own_exp(inner::own_log(27.0) / 3.0), 3.0) && inner::own_cbrt(27.0) == 3.0 && close(inner::own_cbrt(-1e-310), -0x1.a9d1b0b5d7427p-344));
   EXPECT(inner::own_cbrt(0.0) == 0.0 && std::signbit(inner::own_cbrt(-0.0)) && inner::own_cbrt(-unbounded) == -unbounded && std::isnan(inner::own_cbrt(not_a_number)));
+  for (const double root : {1.0, 1.2, 1.26, 1.5, 1.587, 1.9, 0x1p-340, 0x1p-350, 0x1.8p+340}) { // a cube of each third of the exponents, and both ends
+    EXPECT(close(inner::own_cbrt(root * root * root), root) && inner::own_cbrt(-(root * root * root)) == -inner::own_cbrt(root * root * root));
+  }
 }
 
 TEST(own_circular_functions)

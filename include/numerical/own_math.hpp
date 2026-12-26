@@ -355,16 +355,30 @@ namespace numerical::detail {
     return x < 0.0 && odd_integer(y) ? -power : power;
   }
 
-  //! \brief The cube root of \p x, to a few ulps: exp(ln |x| / 3), brought nearer by one step of Newton's.
+  /*!
+   * \brief The cube root of \p x, a normal number above 0, within an ulp: a third of the exponent and of the leading bits, off by
+   *        a thirtieth at most, brought within 2^-24 by a polynomial for (t³ / x)^(-1/3), and to rounding by one step of Halley's.
+   */
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double cbrt_of_normal(double x) noexcept
+  {
+    const std::uint64_t third {((std::bit_cast<std::uint64_t>(x) >> 32U) * 0xaaaaaaabU) >> 33U}; // of the upper half, exactly
+    const double        t     {std::bit_cast<double>((third + 715092163U) << 32U)};
+    const double        u     {std::fma(t * t, t / x, -1.0)};
+    const double        upper {std::fma(std::fma(0x1.2a93e56628cf0p-3, u, -0x1.64dc5a715c6fbp-3), u, 0x1.c718d28246017p-3)};
+    const double        near  {t * std::fma(std::fma(upper, u, -0x1.555480f726337p-2), u, 0x1.00000011a920bp+0)};
+    const double        other {x / (near * near)}; // near, were it the root
+    return std::fma(near, (other - near) / (near + near + other), near);
+  }
+
+  //! \brief The cube root of \p x, within an ulp: \ref cbrt_of_normal, a subnormal scaled by 2^54.
   [[nodiscard]] inline double own_cbrt(double x) noexcept
   {
     const double magnitude {std::fabs(x)};
     if (!positive_finite(magnitude)) {
       return x;
     }
-    const number_pair log  {pair_log(magnitude, 0.0)};
-    const double      root {own_exp_pair(log.high / 3.0, 0.0)};
-    return std::copysign(root - ((root - ((magnitude / root) / root)) / 3.0), x);
+    const double root {magnitude < std::numeric_limits<double>::min() ? cbrt_of_normal(magnitude * 0x1p54) * 0x1p-18 : cbrt_of_normal(magnitude)};
+    return std::copysign(root, x);
   }
 
   //! \brief atan(\p a / \p b) for 0 ≤ a ≤ b, b positive.
