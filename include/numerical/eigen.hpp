@@ -80,7 +80,7 @@ namespace numerical {
     [[nodiscard]] inline std::complex<double> times(const std::complex<double>& a,
                                                     const std::complex<double>& b)
     {
-      return {(a.real() * b.real()) - (a.imag() * b.imag()), (a.real() * b.imag()) + (a.imag() * b.real())};
+      return rounded_product(a, b);
     }
 
     /*!

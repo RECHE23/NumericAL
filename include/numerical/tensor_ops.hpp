@@ -100,8 +100,8 @@ namespace numerical {
                                    bool     fused)
     {
       using R = typename C::value_type;
-      const R ii {a.imag() * b.imag()};
-      const R ir {a.imag() * b.real()};
+      const R ii {rounded_alone(a.imag() * b.imag())};
+      const R ir {rounded_alone(a.imag() * b.real())};
       return C {numpy_muladd(a.real(), b.real(), -ii, fused), numpy_muladd(a.real(), b.imag(), ir, fused)};
     }
 

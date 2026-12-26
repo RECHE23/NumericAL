@@ -1127,6 +1127,67 @@ TEST(hermitian_eigen_by_implicit_ql_on_request)
   EXPECT_THROWS(numerical::hermitian_eigen(a, numerical::eigen_method::jacobi), std::invalid_argument);
 }
 
+namespace {
+  // `y += conj(x) · f`, the factor in registers.
+  void add_conjugate(std::complex<double>*       y,
+                     const std::complex<double>* x,
+                     std::complex<double>        f,
+                     std::size_t                 count)
+  {
+    numerical::detail::add_conjugate_product(y, x, f, count);
+  }
+
+  // `y −= f · conj(x)`, element by element.
+  void subtract_conjugate(std::complex<double>*       y,
+                          const std::complex<double>* x,
+                          std::complex<double>        f,
+                          std::size_t                 count)
+  {
+    for (std::size_t i {0}; i < count; ++i) {
+      y[i] -= numerical::detail::times(f, numerical::detail::conj_of(x[i]));
+    }
+  }
+}
+
+// `y += conj(x) · f` and `y −= f · conj(x)` over rows of small integers, exact, and the row of a Hermitian product on the
+// portable path: GCC 14 at -O3 for a processor with ARMv8.3's FCMLA vectorised these loops with the conjugate of the wrong
+// factor. Called through volatile pointers: inlined here, where the factor is known, the loops are others.
+TEST(conjugate_products_conjugate_their_own_factor)
+{
+  using c          = std::complex<double>;
+  using row_update = void (*)(c*, const c*, c, std::size_t);
+  using row_kernel = c (*)(numerical::detail::symmetric_row_kernel, const c*, const c*, c*, std::size_t);
+  const volatile row_update add       {&add_conjugate};
+  const volatile row_update subtract  {&subtract_conjugate};
+  const volatile row_kernel hermitian {&numerical::detail::hermitian_row};
+  const c                   f         {3.0, -2.0};
+  (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
+  for (const std::size_t n : {std::size_t {1}, std::size_t {2}, std::size_t {5}, std::size_t {16}, std::size_t {33}}) {
+    std::vector<c> x(n + 1);
+    std::vector<c> want(n);
+    for (std::size_t j {0}; j < n; ++j) {
+      const int re {static_cast<int>(j % 5) - 2};
+      const int im {static_cast<int>(j % 7) - 3};
+      x[j]    = c {static_cast<double>(re), static_cast<double>(im)};
+      want[j] = c {static_cast<double>((3 * re) - (2 * im)), static_cast<double>((-2 * re) - (3 * im))};
+    }
+    std::vector<c> added(n);
+    std::vector<c> subtracted(n);
+    std::vector<c> product(n + 1);
+    std::vector<c> v(n + 1);
+    v[n] = f;
+    add(added.data(), x.data(), f, n);
+    subtract(subtracted.data(), x.data(), f, n);
+    (void)hermitian(nullptr, x.data(), v.data(), product.data(), n);
+    for (std::size_t j {0}; j < n; ++j) {
+      EXPECT(added[j] == want[j]);
+      EXPECT(subtracted[j] == -want[j]);
+      EXPECT(product[j] == want[j]);
+    }
+  }
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+}
+
 // A complex Hermitian matrix: real eigenvalues, a unitary V with A = V Λ Vᴴ. [[2, 1−i], [1+i, 3]] has
 // eigenvalues 1 and 4. The lower triangle is read and the diagonal's imaginary part ignored, as NumPy reads
 // it; a real symmetric matrix gives symmetric_eigen's values.
