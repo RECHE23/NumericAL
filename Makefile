@@ -447,8 +447,10 @@ alone/%: always
 
 always:
 
+# The lint's own status counts beside its messages: without clang-tidy it fails and prints neither.
 lint-gate:
-	@$(MAKE) --no-print-directory lint | tee $(BUILD)/lint.log; ! grep -qE 'warning:|error:' $(BUILD)/lint.log
+	@mkdir -p $(BUILD); $(MAKE) --no-print-directory lint > $(BUILD)/lint.log 2>&1; rc=$$?; cat $(BUILD)/lint.log; \
+	  test $$rc -eq 0 && ! grep -qE 'warning:|error:' $(BUILD)/lint.log
 
 stubtest-gate:
 	@if $(MYPY_PYTHON) -c 'import mypy' >/dev/null 2>&1; then $(MAKE) --no-print-directory python-stubtest; \

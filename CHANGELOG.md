@@ -146,12 +146,20 @@ numerical` takes the time it did.
   under GCC, 4.0 → 9.
   Python's operators, which are NumPy's loops, are not concerned.
 
+## 2026.12.16 — 2026-12-26
+
+### Changed
+
+- **An element read and the arithmetic of rank-0 Tensors take a third to a half of the time**, their answers the same to the bit: `t[0]` 110 ns for
+  223, `a + 1.0` 119 for 186, `a ** 2` 131 for 386, `float(t[0])` 141 for 305, `a.item()` 18 for 1079, on one M1 Pro. What reads a Tensor
+  element by element in Python gains by it: an integrand, an objective.
+
 ### Fixed
 
 - **Complex products by a conjugate are right when the C++ headers are compiled by GCC 14 at `-O3` for a processor with ARMv8.3's
   complex instructions** (`-mcpu=apple-m1`, GCC's default on a Mac; Neoverse V1): GCC vectorised `y += conj(x) · f` with the conjugate of
   the wrong factor. The rows of a Hermitian matrix's product on the portable kernel (`limit_gemm_path`) came out wrong, and other loops
-  of the complex eigenvalue routines, the sparse products and the element-wise ones were open to it. The Python wheels, built for any
+  of the complex eigenvalue routines and the element-wise ones were open to it. The Python wheels, built for any
   arm64 processor, and Clang's builds were not affected.
 
 ## 2026.12.15 — 2026-12-22
