@@ -124,11 +124,14 @@ namespace numerical::detail {
     return product.high + std::fma(log.low, high, std::fma(log.high, low, product.low));
   }
 
-  //! \brief 1 / ln of a logarithm's base, `high` + `low`; \ref own_log's own for 1.
+  //! \brief The scale of the natural logarithm: none.
+  struct natural_scale {};
+
+  //! \brief 1 / ln of a logarithm's base, `high` + `low`.
   struct log_scale
   {
-    double high {1.0}; //!< The `double` nearest.
-    double low  {0.0}; //!< What `high` leaves out.
+    double high {}; //!< The `double` nearest.
+    double low  {}; //!< What `high` leaves out.
   };
 
   //! \brief 1 / ln 2.
@@ -149,65 +152,101 @@ namespace numerical::detail {
     return own_log_scaled(x, log10_scale.high, log10_scale.low);
   }
 
-  /*!
-   * \brief \ref own_log of \p x, a normal number above 0, or \ref own_log_scaled of it (\p Scaled): each operation theirs,
-   *        without a branch.
-   */
-  template <bool Scaled>
-  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double log_of_normal(double           x,
-                                                             const log_scale& scale) noexcept
+#ifdef NUMERICAL_EXP_NEON
+  //! \brief A natural logarithm's parts \p sum + \p small rounded, as \ref own_log does, in each lane.
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE float64x2_t rounded_log(float64x2_t sum,
+                                                                float64x2_t small,
+                                                                natural_scale /*scale*/) noexcept
   {
-    double sum   {};
-    double small {};
-    log_parts(x, 0.0, sum, small);
-    if constexpr (Scaled) {
-      double high          {};
-      double low           {};
-      two_sum(sum, small, high, low);
-      const double product {high * scale.high};
-      const double left    {std::fma(high, scale.high, -product)};
-      return product + std::fma(low, scale.high, std::fma(high, scale.low, left));
-    }
-    else {
-      return sum + small;
-    }
+    return vaddq_f64(sum, small);
   }
 
-#ifdef NUMERICAL_EXP_NEON
-  //! \brief \ref log_of_normal of each lane.
-  template <bool Scaled>
-  [[nodiscard]] NUMERICAL_ALWAYS_INLINE float64x2_t log_of_normal(float64x2_t      x,
-                                                                  const log_scale& scale) noexcept
+  //! \brief A natural logarithm's parts \p sum + \p small by \p scale, rounded, as \ref own_log_scaled does, in each lane.
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE float64x2_t rounded_log(float64x2_t      sum,
+                                                                float64x2_t      small,
+                                                                const log_scale& scale) noexcept
+  {
+    const float64x2_t by      {vdupq_n_f64(scale.high)};
+    float64x2_t       high    {};
+    float64x2_t       low     {};
+    two_sum(sum, small, high, low);
+    const float64x2_t product {vmulq_f64(high, by)};
+    const float64x2_t left    {vfmaq_f64(vnegq_f64(product), high, by)};
+    return vaddq_f64(product, vfmaq_f64(vfmaq_f64(left, high, vdupq_n_f64(scale.low)), low, by));
+  }
+
+  //! \brief The logarithm by \p scale of each lane of \p x, normal numbers above 0: \ref own_log's operations or \ref
+  //!        own_log_scaled's.
+  template <typename Scale>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE float64x2_t log_of_normal(float64x2_t  x,
+                                                                  const Scale& scale) noexcept
   {
     float64x2_t sum   {};
     float64x2_t small {};
     log_parts(x, vdupq_n_f64(0.0), sum, small);
-    if constexpr (Scaled) {
-      const float64x2_t by      {vdupq_n_f64(scale.high)};
-      float64x2_t       high    {};
-      float64x2_t       low     {};
-      two_sum(sum, small, high, low);
-      const float64x2_t product {vmulq_f64(high, by)};
-      const float64x2_t left    {vfmaq_f64(vnegq_f64(product), high, by)};
-      return vaddq_f64(product, vfmaq_f64(vfmaq_f64(left, high, vdupq_n_f64(scale.low)), low, by));
-    }
-    else {
-      return vaddq_f64(sum, small);
-    }
+    return rounded_log(sum, small, scale);
+  }
+
+#else
+  //! \brief A natural logarithm's parts \p sum + \p small rounded, as \ref own_log does.
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double rounded_log(double sum,
+                                                           double small,
+                                                           natural_scale /*scale*/) noexcept
+  {
+    return sum + small;
+  }
+
+  //! \brief A natural logarithm's parts \p sum + \p small by \p scale, rounded, as \ref own_log_scaled does.
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double rounded_log(double           sum,
+                                                           double           small,
+                                                           const log_scale& scale) noexcept
+  {
+    double high          {};
+    double low           {};
+    two_sum(sum, small, high, low);
+    const double product {high * scale.high};
+    const double left    {std::fma(high, scale.high, -product)};
+    return product + std::fma(low, scale.high, std::fma(high, scale.low, left));
+  }
+
+  //! \brief The logarithm by \p scale of \p x, a normal number above 0: \ref own_log's operations or \ref own_log_scaled's,
+  //!        without a branch.
+  template <typename Scale>
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE double log_of_normal(double       x,
+                                                             const Scale& scale) noexcept
+  {
+    double sum   {};
+    double small {};
+    log_parts(x, 0.0, sum, small);
+    return rounded_log(sum, small, scale);
   }
 
 #endif
 
+  //! \brief \ref own_log of any \p x.
+  [[nodiscard]] inline double log_by(double x,
+                                     natural_scale /*scale*/) noexcept
+  {
+    return own_log(x);
+  }
+
+  //! \brief \ref own_log_scaled of any \p x.
+  [[nodiscard]] inline double log_by(double           x,
+                                     const log_scale& scale) noexcept
+  {
+    return own_log_scaled(x, scale.high, scale.low);
+  }
+
   /*!
-   * \brief \ref own_log (\p Scaled: \ref own_log_scaled) of the \p count doubles at \p in into \p out, which may be \p in: in
+   * \brief \ref own_log, or by a \ref log_scale \ref own_log_scaled, of the \p count doubles at \p in into \p out, which may be \p in: in
    *        vectors by blocks whose elements are all normal numbers above 0, one by one in the others
    *        and in a short last one.
    */
-  template <bool Scaled>
+  template <typename Scale>
   NUMERICAL_ALWAYS_INLINE void own_log_run(const double*    in,
                                            double*          out,
                                            std::size_t      count,
-                                           const log_scale& scale) noexcept
+                                           const Scale&     scale) noexcept
   {
     constexpr std::size_t     block {64};
     constexpr std::size_t     few   {16}; // under which a whole block costs more than its elements one by one
@@ -226,22 +265,17 @@ namespace numerical::detail {
       }
       if (odd != 0 || size < few) {
         for (std::size_t i {0}; i < size; ++i) {
-          if constexpr (Scaled) {
-            y[i] = own_log_scaled(x[i], scale.high, scale.low);
-          }
-          else {
-            y[i] = own_log(x[i]);
-          }
+          y[i] = log_by(x[i], scale);
         }
       }
       else {
 #ifdef NUMERICAL_EXP_NEON
         for (std::size_t i {0}; i < block; i += 2) {
-          vst1q_f64(y.data() + i, log_of_normal<Scaled>(vld1q_f64(x.data() + i), scale));
+          vst1q_f64(y.data() + i, log_of_normal(vld1q_f64(x.data() + i), scale));
         }
 #else
         for (std::size_t i {0}; i < block; ++i) {
-          y[i] = log_of_normal<Scaled>(x[i], scale);
+          y[i] = log_of_normal(x[i], scale);
         }
 #endif
       }
