@@ -578,8 +578,7 @@ TEST(complex_band_and_toeplitz_solves_take_lapacks_divisions_under_every_standar
     }
   }
   EXPECT_EQ(bits_hash(numerical::solve_banded(1, 1, matrix<C> {3, n, ab}, matrix<C> {n, 2, rhs})), std::uint64_t {0x214162408a5f3b0eULL});
-  // Toeplitz of orders 1 and 4 on the portable path: dot products too short for its vectors, so the same sums
-  // whatever their width (MSVC's, without native vectors, a running complex sum: its own bits); each of the
+  // Toeplitz of orders 1 and 4 on the portable path: dot products too short for its vectors; each of the
   // recursion's divisions one libc++ rounds otherwise (seed 16), its later steps reached from order 3 only
   (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
   state = 16;
@@ -602,9 +601,5 @@ TEST(complex_band_and_toeplitz_solves_take_lapacks_divisions_under_every_standar
     hash = bits_hash(numerical::solve_toeplitz(numerical::vector<C> {c}, numerical::vector<C> {r}, matrix<C> {order, 2, b}), hash);
   }
   (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
-#if defined(__GNUC__)
   EXPECT_EQ(hash, std::uint64_t {0x3474b91d2ecf3751ULL});
-#else // MSVC's dot products sum one complex product at a time (no native vectors): other bits, its own
-  EXPECT_EQ(hash, std::uint64_t {0xe5f7bc9266f3777bULL});
-#endif
 }
