@@ -529,7 +529,7 @@ namespace {
 
   //! \brief FNV-1a of the bytes of \p x's elements, row-major, continuing \p hash.
   std::uint64_t bits_hash(const matrix<C>& x,
-                          std::uint64_t    hash = 1469598103934665603ULL)
+                          std::uint64_t    hash = 14695981039346656037ULL)
   {
     for (const C& v : x) {
       for (const double part : {v.real(), v.imag()}) {
@@ -577,12 +577,12 @@ TEST(complex_band_and_toeplitz_solves_take_lapacks_divisions_under_every_standar
       ab[(2 * n) + j]     = dl[j];
     }
   }
-  EXPECT_EQ(bits_hash(numerical::solve_banded(1, 1, matrix<C> {3, n, ab}, matrix<C> {n, 2, rhs})), std::uint64_t {0x214162408a5f3b0eULL});
+  EXPECT_EQ(bits_hash(numerical::solve_banded(1, 1, matrix<C> {3, n, ab}, matrix<C> {n, 2, rhs})), std::uint64_t {0xe1dbbd890db7c5a4ULL});
   // Toeplitz of orders 1 and 4 on the portable path: dot products too short for its vectors; each of the
   // recursion's divisions one libc++ rounds otherwise (seed 16), its later steps reached from order 3 only
   (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
   state = 16;
-  std::uint64_t hash {1469598103934665603ULL};
+  std::uint64_t hash {14695981039346656037ULL};
   for (const std::size_t order : {std::size_t {1}, std::size_t {4}}) {
     std::vector<C> c(order);
     std::vector<C> r(order);
@@ -601,5 +601,5 @@ TEST(complex_band_and_toeplitz_solves_take_lapacks_divisions_under_every_standar
     hash = bits_hash(numerical::solve_toeplitz(numerical::vector<C> {c}, numerical::vector<C> {r}, matrix<C> {order, 2, b}), hash);
   }
   (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
-  EXPECT_EQ(hash, std::uint64_t {0x3474b91d2ecf3751ULL});
+  EXPECT_EQ(hash, std::uint64_t {0x17a3f9b717f62f5fULL});
 }
