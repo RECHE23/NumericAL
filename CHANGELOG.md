@@ -185,9 +185,11 @@ numerical` takes the time it did.
 
 ### Fixed
 
-- **Complex products under GCC for an arm64 processor with the complex-arithmetic unit** (`-mcpu=apple-m1`, GCC's default on a Mac; Neoverse V1): GCC 14
-  took the conjugate of the wrong factor in the portable kernel's row of a Hermitian product, whose answer was then wrong, and fused other
-  complex products that are rounded apart elsewhere. The wheels, built for the arm64 baseline, are not concerned.
+- **Complex products by a conjugate are right when the C++ headers are compiled by GCC 14 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`, GCC's default on a Mac; Neoverse V1): GCC vectorised `y += conj(x) · f` with the conjugate of
+  the wrong factor. The rows of a Hermitian matrix's product on the portable kernel (`limit_gemm_path`) came out wrong, and other loops
+  of the complex eigenvalue routines, the sparse products and the element-wise ones were open to it. The Python wheels, built for any
+  arm64 processor, and Clang's builds were not affected.
 
 ## 2026.12.15 — 2026-12-22
 
