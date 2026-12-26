@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2026.12.16 — 2026-12-26
+
 ### Changed
 
 - **An element read and the arithmetic of rank-0 Tensors take a third to a half of the time**, their answers the same to the bit: `t[0]` 110 ns for
