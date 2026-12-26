@@ -94,7 +94,7 @@ namespace numerical {
     [[nodiscard]] T sparse_product(const T& a,
                                    const T& b) noexcept
     {
-      return {(a.real() * b.real()) - (a.imag() * b.imag()), (a.real() * b.imag()) + (a.imag() * b.real())};
+      return rounded_product(a, b);
     }
 
     //! \brief `a + b`, an integer wrapped.

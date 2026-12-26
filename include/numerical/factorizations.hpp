@@ -4570,9 +4570,9 @@ namespace numerical {
         const R a  {x[i].real()};
         const R b  {-x[i].imag()};
         const R ac {a * c};
-        const R bd {b * d};
+        const R bd {rounded_alone(b * d)};
         const R ad {a * d};
-        const R bc {b * c};
+        const R bc {rounded_alone(b * c)};
         const R re {ac - bd};
         const R im {ad + bc};
         y[i] = T {y[i].real() + re, y[i].imag() + im};

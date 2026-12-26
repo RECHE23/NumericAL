@@ -176,6 +176,14 @@ numerical` takes the time it did.
   393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
   times SciPy's time, most of it in the factorisation and its solutions. The last bits change, and the first vector drawn by default.
 
+### Fixed
+
+- **Complex products by a conjugate are right when the C++ headers are compiled by GCC 14 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`, GCC's default on a Mac; Neoverse V1): GCC vectorised `y += conj(x) · f` with the conjugate of
+  the wrong factor. The rows of a Hermitian matrix's product on the portable kernel (`limit_gemm_path`) came out wrong, and other loops
+  of the complex eigenvalue routines, the sparse products and the element-wise ones were open to it. The Python wheels, built for any
+  arm64 processor, and Clang's builds were not affected.
+
 ## 2026.12.15 — 2026-12-22
 
 ### Fixed
