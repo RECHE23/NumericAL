@@ -15,9 +15,9 @@ find_package(numerical CONFIG REQUIRED)
 target_link_libraries(app PRIVATE numerical::numerical)
 ```
 
-`-DNUMERICAL_BUILD_BLAS=ON` also builds the `numerical_blas` shared library ({doc}`blas`). Under GCC, compile with
-`-ffp-contract=on`, and under Clang for arm64 with `-mllvm -force-ordered-reductions=false`; {doc}`reproducibility`
-says why.
+`-DNUMERICAL_BUILD_BLAS=ON` also builds the `numerical_blas` shared library ({doc}`blas`). The target compiles with
+`-ffp-contract=off` under GCC and Clang; a build that does not go through it passes the option itself, for the reason
+{doc}`reproducibility` gives.
 
 ## Supported toolchains
 
@@ -31,7 +31,7 @@ These are the toolchains each push is built and tested with; an older one may wo
 | MSVC (Visual Studio 2022) | Windows x64: the CMake build, tests and install |
 | Apple Clang 16 | macOS arm64: the local gate (`make check-push`), not CI |
 
-CMake 3.16 or newer; Python 3.10 or newer for the binding. The x86-64 kernels are checked on an emulated AVX-512
+CMake 3.16 or newer; Python 3.11 or newer for the binding. The x86-64 kernels are checked on an emulated AVX-512
 processor in CI.
 
 ## Containers

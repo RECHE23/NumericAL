@@ -136,7 +136,7 @@ jobs:
   # - 32-bit Windows (2026.10.9, 2026.10.31, 2026.11.23, 2026.12.0, 2026.12.1): intp and Py_ssize_t of 32 bits, so
   #   NumPy's default integer int32 where ours is int64, and an index past them wrapped by NumPy;
   # - musllinux x86-64 (2026.10.31), and aarch64 beside it: musl's libm, a square root compared with NumPy's to the bit;
-  # - macOS x86-64 (2026.11.3): the Intel wheel, tested under Rosetta on the arm64 runner.
+  # - macOS x86-64 (2026.11.3): on an Intel Mac, for the reason release.yml gives.
   # About 6 minutes each, beside the jobs above.
   wheels:
     strategy:
@@ -153,7 +153,7 @@ jobs:
             build: cp311-musllinux_aarch64
           - os: windows-latest
             build: cp311-win32
-          - os: macos-latest
+          - os: macos-15-intel
             build: cp311-macosx_x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
