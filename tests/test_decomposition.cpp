@@ -1188,6 +1188,82 @@ TEST(conjugate_products_conjugate_their_own_factor)
   (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
 }
 
+namespace {
+  // `a · b` rounded, whatever the compiler would fuse it with.
+  template <typename R>
+  R rounded_apart(R a,
+                  R b)
+  {
+    const volatile R product {a * b};
+    return product;
+  }
+
+  // `y += f · x`, element by element.
+  template <typename C>
+  void add_scaled(C*          y,
+                  const C*    x,
+                  const C*    f,
+                  std::size_t count)
+  {
+    for (std::size_t i {0}; i < count; ++i) {
+      numerical::detail::complex_scaled_add(y[i], *f, x[i]);
+    }
+  }
+
+  // `y −= f · x`, a panel's correction of one term.
+  template <typename C>
+  void subtract_correction(C*          y,
+                           const C*    x,
+                           const C*    f,
+                           std::size_t count)
+  {
+    numerical::detail::subtract_corrections(y, f, x, count, 1, count);
+  }
+
+  // Whether both loops give the elements whose four part products are rounded before their sums, on numbers whose products
+  // are not exact. Called through volatile pointers, as the test above.
+  template <typename R>
+  bool products_rounded_apart()
+  {
+    using C          = std::complex<R>;
+    using row_update = void (*)(C*, const C*, const C*, std::size_t);
+    const volatile row_update add      {&add_scaled<C>};
+    const volatile row_update subtract {&subtract_correction<C>};
+    const auto                part     = [](std::size_t k) { return (static_cast<R>((k * 37) % 101) - R {50}) / R {77}; };
+    bool                      held {true};
+    for (std::size_t draw {0}; draw < 200; ++draw) {
+      const std::size_t n {1 + (draw % 9)}; // short rows: the fusion was in the elements past the vectors
+      const C           f {part(draw + 3), part((5 * draw) + 8)};
+      std::vector<C>    x(n);
+      std::vector<C>    y(n);
+      for (std::size_t i {0}; i < n; ++i) {
+        x[i] = C {part((2 * i) + (3 * draw) + 1), part((3 * i) + draw + 2)};
+        y[i] = C {part((5 * i) + (7 * draw) + 4), part((7 * i) + (11 * draw) + 6)};
+      }
+      std::vector<C> added      {y};
+      std::vector<C> subtracted {y};
+      add(added.data(), x.data(), &f, n);
+      subtract(subtracted.data(), x.data(), &f, n);
+      for (std::size_t i {0}; i < n; ++i) {
+        const R re {rounded_apart(f.real(), x[i].real()) - rounded_apart(f.imag(), x[i].imag())};
+        const R im {rounded_apart(f.real(), x[i].imag()) + rounded_apart(f.imag(), x[i].real())};
+        held = held && added[i] == C {y[i].real() + re, y[i].imag() + im} && subtracted[i] == C {y[i].real() - re, y[i].imag() - im};
+      }
+    }
+    return held;
+  }
+}
+
+// `y += f · x` and `y −= f · x` on the portable path round each part product before its sum, under a compiler that has a
+// fused complex instruction too (GCC for ARMv8.3's FCMLA).
+TEST(complex_updates_round_their_products_apart)
+{
+  (void)numerical::limit_gemm_path(numerical::gemm_path::portable);
+  EXPECT(products_rounded_apart<double>());
+  EXPECT(products_rounded_apart<float>());
+  (void)numerical::limit_gemm_path(numerical::gemm_path::amx);
+}
+
 // A complex Hermitian matrix: real eigenvalues, a unitary V with A = V Λ Vᴴ. [[2, 1−i], [1+i, 3]] has
 // eigenvalues 1 and 4. The lower triangle is read and the diagonal's imaginary part ignored, as NumPy reads
 // it; a real symmetric matrix gives symmetric_eigen's values.

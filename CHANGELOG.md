@@ -205,6 +205,9 @@ numerical` takes the time it did.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
   integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0, and
   `make_smoothing_spline` an infinite `lam`.
+- **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
+  element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
 
 ## 2026.12.16 — 2026-12-26
 
