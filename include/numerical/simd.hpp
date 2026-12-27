@@ -1440,9 +1440,9 @@ namespace numerical::detail {
   {
     using R = C::value_type;
     const R ac {f.real() * x.real()};
-    const R bd {f.imag() * x.imag()};
+    const R bd {rounded_alone(f.imag() * x.imag())};
     const R ad {f.real() * x.imag()};
-    const R bc {f.imag() * x.real()};
+    const R bc {rounded_alone(f.imag() * x.real())};
     const R re {ac - bd};
     const R im {ad + bc};
     y = C {y.real() + re, y.imag() + im};

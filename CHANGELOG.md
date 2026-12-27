@@ -180,6 +180,12 @@ numerical` takes the time it did.
   393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
   times SciPy's time, most of it in the factorisation and its solutions. The last bits change, and the first vector drawn by default.
 
+### Fixed
+
+- **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
+  element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
+
 ## 2026.12.16 — 2026-12-26
 
 ### Changed
