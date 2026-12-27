@@ -908,7 +908,7 @@ namespace numerical {
                              double*       out,
                              std::size_t   count)
     {
-      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run(in, out, count, natural_scale {}); });
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_run(in, out, count, log_kernel {natural_scale {}}); });
     }
 
     //! \brief \ref own_log2 of the \p count doubles at \p in into \p out, as \ref own_log_into.
@@ -916,7 +916,7 @@ namespace numerical {
                               double*       out,
                               std::size_t   count)
     {
-      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run(in, out, count, log2_scale); });
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_run(in, out, count, log_kernel {log2_scale}); });
     }
 
     //! \brief \ref own_log10 of the \p count doubles at \p in into \p out, as \ref own_log_into.
@@ -924,7 +924,23 @@ namespace numerical {
                                double*       out,
                                std::size_t   count)
     {
-      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_log_run(in, out, count, log10_scale); });
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_run(in, out, count, log_kernel {log10_scale}); });
+    }
+
+    //! \brief \ref own_asin of the \p count doubles at \p in into \p out, as \ref own_log_into.
+    inline void own_asin_into(const double* in,
+                              double*       out,
+                              std::size_t   count)
+    {
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_run(in, out, count, asin_kernel {}); });
+    }
+
+    //! \brief \ref own_asinh of the \p count doubles at \p in into \p out, as \ref own_log_into.
+    inline void own_asinh_into(const double* in,
+                               double*       out,
+                               std::size_t   count)
+    {
+      run_fused([&](std::size_t) NUMERICAL_INLINE_LAMBDA { own_run(in, out, count, asinh_kernel {}); });
     }
 
     //! \brief \p into, which takes doubles, over every one of the row-major reals at \p data, of shape \p shape: by chunks of

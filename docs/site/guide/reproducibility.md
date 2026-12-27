@@ -50,7 +50,7 @@ in `python/tests/reproducible.json`, and every system CI runs must give them, on
 | `log2`, `log10` | 1.5 to 1.7 | 0.5 to 1.0 |
 | `sin` | 1.3 | 1.3 |
 | `tan`, `power`, `hypot` | 1.5 to 2.3 | 0.7 to 2.0 |
-| `arcsin`, `arcsinh` | 2.3 to 3.6 | 2.2 to 3.5 |
+| `arcsin`, `arcsinh` | 1.3 to 1.5 | 0.7 to 1.4 |
 | `cbrt` | 1.3 | 0.8 |
 
 **What it leaves out:** what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:

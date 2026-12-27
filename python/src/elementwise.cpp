@@ -406,6 +406,12 @@ namespace {
         if (numerical::reproducible() && name == "log10") {
             return d::mapped_in_runs(source..., &d::own_log10_into);
         }
+        if (numerical::reproducible() && name == "arcsin") {
+            return d::mapped_in_runs(source..., &d::own_asin_into);
+        }
+        if (numerical::reproducible() && name == "arcsinh") {
+            return d::mapped_in_runs(source..., &d::own_asinh_into);
+        }
         return parallel_map(source..., real_function<R>(name));
     }
 } // namespace

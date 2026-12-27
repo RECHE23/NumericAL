@@ -237,51 +237,89 @@ namespace numerical::detail {
     return own_log_scaled(x, scale.high, scale.low);
   }
 
-  /*!
-   * \brief \ref own_log, or by a \ref log_scale \ref own_log_scaled, of the \p count doubles at \p in into \p out, which may be \p in: in
-   *        vectors by blocks whose elements are all normal numbers above 0, one by one in the others
-   *        and in a short last one.
-   */
-  template <typename Scale>
-  NUMERICAL_ALWAYS_INLINE void own_log_run(const double*    in,
-                                           double*          out,
-                                           std::size_t      count,
-                                           const Scale&     scale) noexcept
+  //! \brief The elements a function's own kernel takes at once.
+  inline constexpr std::size_t own_block {64};
+
+  //! \brief A whole block of `double`s.
+  using own_block_values = std::array<double, own_block>;
+
+  //! \brief Whether \p x is outside [\p from, \p to), both above 0, the least and the greatest a kernel takes.
+  [[nodiscard]] NUMERICAL_ALWAYS_INLINE std::uint64_t outside(double x,
+                                                              double from,
+                                                              double to) noexcept
   {
-    constexpr std::size_t     block {64};
-    constexpr std::size_t     few   {16}; // under which a whole block costs more than its elements one by one
-    std::array<double, block> x     {};   // whole blocks, apart from what is read and written: loops GCC vectorises at -O2
-    std::array<double, block> y     {};
-    for (std::size_t first {0}; first < count; first += block) {
-      const std::size_t size {std::min(block, count - first)};
-      if (size < block) {
-        x.fill(1.0);
+    const auto least {std::bit_cast<std::uint64_t>(from)}; // the bits of numbers above 0 are in their order, a negative one's past them
+    return static_cast<std::uint64_t>(std::bit_cast<std::uint64_t>(x) - least >= std::bit_cast<std::uint64_t>(to) - least);
+  }
+
+  /*!
+   * \brief \p kernel's function of the \p count doubles at \p in into \p out, which may be \p in: `kernel.block` for the blocks
+   *        whose elements it takes, all of them (`kernel.odd` 0), `kernel.each` one by one in the others and in a short last one.
+   */
+  template <typename Kernel>
+  NUMERICAL_ALWAYS_INLINE void own_run(const double* in,
+                                       double*       out,
+                                       std::size_t   count,
+                                       const Kernel& kernel) noexcept
+  {
+    constexpr std::size_t few {16}; // under which a whole block costs more than its elements one by one
+    own_block_values      x   {};   // whole blocks, apart from what is read and written: loops GCC vectorises at -O2
+    own_block_values      y   {};
+    for (std::size_t first {0}; first < count; first += own_block) {
+      const std::size_t size {std::min(own_block, count - first)};
+      if (size < own_block) {
+        x.fill(0.5); // which every kernel takes
       }
       std::copy_n(in + first, size, x.begin());
       std::uint64_t odd {0};
-      for (std::size_t i {0}; i < block; ++i) {
-        // the bits of a normal number above 0 less the least one's are under those of 2046 exponents
-        odd |= static_cast<std::uint64_t>(std::bit_cast<std::uint64_t>(x[i]) - 0x0010000000000000U >= 0x7fe0000000000000U);
+      for (std::size_t i {0}; i < own_block; ++i) {
+        odd |= kernel.odd(x[i]);
       }
       if (odd != 0 || size < few) {
         for (std::size_t i {0}; i < size; ++i) {
-          y[i] = log_by(x[i], scale);
+          y[i] = kernel.each(x[i]);
         }
       }
       else {
-#ifdef NUMERICAL_EXP_NEON
-        for (std::size_t i {0}; i < block; i += 2) {
-          vst1q_f64(y.data() + i, log_of_normal(vld1q_f64(x.data() + i), scale));
-        }
-#else
-        for (std::size_t i {0}; i < block; ++i) {
-          y[i] = log_of_normal(x[i], scale);
-        }
-#endif
+        kernel.block(x, y);
       }
       std::copy_n(y.begin(), size, out + first);
     }
   }
+
+  //! \brief \ref own_run's kernel of \ref own_log, or by a \ref log_scale of \ref own_log_scaled, over the normal numbers above 0.
+  template <typename Scale>
+  struct log_kernel
+  {
+    Scale scale {}; //!< The logarithm's.
+
+    //! \brief Whether \p x is not a normal number above 0.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE std::uint64_t odd(double x) const noexcept
+    {
+      return outside(x, std::numeric_limits<double>::min(), std::numeric_limits<double>::infinity());
+    }
+
+    //! \brief The logarithm of any \p x.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE double each(double x) const noexcept
+    {
+      return log_by(x, scale);
+    }
+
+    //! \brief The logarithms of \p x into \p y.
+    NUMERICAL_ALWAYS_INLINE void block(const own_block_values& x,
+                                       own_block_values&       y) const noexcept
+    {
+#ifdef NUMERICAL_EXP_NEON
+      for (std::size_t i {0}; i < own_block; i += 2) {
+        vst1q_f64(y.data() + i, log_of_normal(vld1q_f64(x.data() + i), scale));
+      }
+#else
+      for (std::size_t i {0}; i < own_block; ++i) {
+        y[i] = log_of_normal(x[i], scale);
+      }
+#endif
+    }
+  };
 
   //! \brief exp(\p x): \ref table_exp where the result is a number other than 0, 0 below.
   [[nodiscard]] inline double own_exp(double x) noexcept
@@ -493,6 +531,134 @@ namespace numerical::detail {
     }
     return std::copysign(magnitude >= 0x1p28 ? log_of_double(magnitude) : log_of_sum(magnitude, 1.0), x);
   }
+
+  //! \brief A block of \ref number_pair, their parts apart.
+  struct own_block_pairs
+  {
+    own_block_values high {}; //!< The `high`s.
+    own_block_values low  {}; //!< The `low`s.
+  };
+
+  //! \brief \ref pair_sqrt of each of \p a, above 0, in place: the square roots by vectors where the compiler would call the C
+  //!        library's for its `errno`.
+  NUMERICAL_ALWAYS_INLINE void block_sqrt(own_block_pairs& a) noexcept
+  {
+    own_block_values roots {};
+#if defined(NUMERICAL_EXP_NEON)
+    for (std::size_t i {0}; i < own_block; i += 2) {
+      vst1q_f64(roots.data() + i, vsqrtq_f64(vld1q_f64(a.high.data() + i)));
+    }
+#elif defined(NUMERICAL_X86_COMPILED)
+    for (std::size_t i {0}; i < own_block; i += 2) {
+      _mm_storeu_pd(roots.data() + i, _mm_sqrt_pd(_mm_loadu_pd(a.high.data() + i)));
+    }
+#else
+    for (std::size_t i {0}; i < own_block; ++i) {
+      roots[i] = std::sqrt(a.high[i]);
+    }
+#endif
+    for (std::size_t i {0}; i < own_block; ++i) {
+      const double      root {roots[i]};
+      const number_pair pair {pair_of(root, (std::fma(-root, root, a.high[i]) + a.low[i]) / (2.0 * root))};
+      a.high[i] = pair.high;
+      a.low[i]  = pair.low;
+    }
+  }
+
+  //! \brief \ref own_run's kernel of \ref own_asin, over 2⁻²⁷ ≤ |x| < 1. Its operations, both of \ref angle_of's octants computed.
+  struct asin_kernel
+  {
+    //! \brief Whether the block's operations do not hold for \p x.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE std::uint64_t odd(double x) const noexcept
+    {
+      return outside(std::fabs(x), 0x1p-27, 1.0);
+    }
+
+    //! \brief asin of any \p x.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE double each(double x) const noexcept
+    {
+      return own_asin(x);
+    }
+
+    //! \brief The arcsines of \p x into \p y.
+    NUMERICAL_ALWAYS_INLINE void block(const own_block_values& x,
+                                       own_block_values&       y) const noexcept
+    {
+      own_block_pairs cosine {};
+      for (std::size_t i {0}; i < own_block; ++i) {
+        const number_pair square {one_less_square(x[i])};
+        cosine.high[i] = square.high;
+        cosine.low[i]  = square.low;
+      }
+      block_sqrt(cosine);
+      for (std::size_t i {0}; i < own_block; ++i) {
+        const double      sine  {std::fabs(x[i])};
+        const double      high  {cosine.high[i]};
+        const double      low   {cosine.low[i]};
+        const bool        steep {sine > high};
+        const number_pair part  {pair_atan({.high = blend(steep, high, sine), .low = blend(steep, low, 0.0)},
+                                           {.high = blend(steep, sine, high), .low = blend(steep, 0.0, low)})};
+        const number_pair rest  {pair_of(half_pi_parts[0], -part.high)};
+        const double      far   {rest.high + std::fma(1.0, half_pi_parts[1], std::fma(-1.0, part.low, rest.low))};
+        y[i] = std::copysign(blend(steep, far, part.high + part.low), x[i]);
+      }
+    }
+  };
+
+  //! \brief \ref own_run's kernel of \ref own_asinh, over 2⁻²⁷ ≤ |x| < 2²⁸, by \ref log_of_sum's operations.
+  struct asinh_kernel
+  {
+    //! \brief Whether the block's operations do not hold for \p x.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE std::uint64_t odd(double x) const noexcept
+    {
+      return outside(std::fabs(x), 0x1p-27, 0x1p28);
+    }
+
+    //! \brief asinh of any \p x.
+    [[nodiscard]] NUMERICAL_ALWAYS_INLINE double each(double x) const noexcept
+    {
+      return own_asinh(x);
+    }
+
+    //! \brief The inverse hyperbolic sines of \p x into \p y.
+    NUMERICAL_ALWAYS_INLINE void block(const own_block_values& x,
+                                       own_block_values&       y) const noexcept
+    {
+      own_block_pairs whole {};
+      for (std::size_t i {0}; i < own_block; ++i) {
+        const number_pair square {pair_product(std::fabs(x[i]), std::fabs(x[i]))};
+        const number_pair moved  {pair_of(square.high, 1.0)};
+        const number_pair under  {pair_of(moved.high, moved.low + square.low)};
+        whole.high[i] = under.high;
+        whole.low[i]  = under.low;
+      }
+      block_sqrt(whole);
+      for (std::size_t i {0}; i < own_block; ++i) {
+        const number_pair sum {pair_of(whole.high[i], std::fabs(x[i]))};
+        const number_pair all {pair_of(sum.high, sum.low + whole.low[i])};
+        whole.high[i] = all.high;
+        whole.low[i]  = all.low;
+      }
+#ifdef NUMERICAL_EXP_NEON
+      for (std::size_t i {0}; i < own_block; i += 2) {
+        float64x2_t sum   {};
+        float64x2_t small {};
+        log_parts(vld1q_f64(whole.high.data() + i), vld1q_f64(whole.low.data() + i), sum, small);
+        vst1q_f64(y.data() + i, rounded_log(sum, small, natural_scale {}));
+      }
+#else
+      for (std::size_t i {0}; i < own_block; ++i) {
+        double sum   {};
+        double small {};
+        log_parts(whole.high[i], whole.low[i], sum, small);
+        y[i] = rounded_log(sum, small, natural_scale {});
+      }
+#endif
+      for (std::size_t i {0}; i < own_block; ++i) {
+        y[i] = std::copysign(y[i], x[i]);
+      }
+    }
+  };
 
   //! \brief acosh(\p x).
   [[nodiscard]] inline double own_acosh(double x) noexcept

@@ -375,16 +375,22 @@ namespace {
     return std::bit_cast<std::uint64_t>(std::isnan(x) ? not_a_number : x);
   }
 
-  //! \brief Whether \p into gives \p scalar's bits for every element, in place, whatever the count up to past two blocks.
+  //! \brief Whether \p into gives \p scalar's bits for every element, in place, whatever the count up to past two blocks:
+  //!        numbers of \p exponents exponents from \p least, which the vectors take, of both signs where \p both_signs.
   bool runs_as_the_scalar(void (*into)(const double*, double*, std::size_t),
-                          double (*scalar)(double))
+                          double (*scalar)(double),
+                          int least,
+                          int exponents,
+                          bool both_signs)
   {
-    // a block and more of normal numbers, then the edges among others
+    // a block and more of numbers the vectors take, then the edges among others
     std::vector<double> x;
     for (std::size_t i {0}; i < 150; ++i) {
-      x.push_back(std::ldexp(1.0 + (static_cast<double>((i * 37) % 128) / 128.0), static_cast<int>((i * 53) % 2046) - 1022));
+      const double magnitude {std::ldexp(1.0 + (static_cast<double>((i * 37) % 128) / 128.0), (static_cast<int>(i * 53) % exponents) + least)};
+      x.push_back(both_signs && i % 3 == 0 ? -magnitude : magnitude);
     }
-    for (const double edge : {0.0, -0.0, unbounded, -unbounded, not_a_number, -1.0, 1.0, top_double, 0x1p-1022, 0x1.fffffffffffffp-1023, 0x1p-1074}) {
+    for (const double edge : {0.0, -0.0, unbounded, -unbounded, not_a_number, -1.0, 1.0, top_double, 0x1p-1022, 0x1.fffffffffffffp-1023, 0x1p-1074,
+                              0x1p-27, 0x1.fffffffffffffp-28, 0x1p28, 0x1.fffffffffffffp+27, 0x1.fffffffffffffp-1, 1.5}) {
       x.push_back(edge);
       x.push_back(1.0 + std::ldexp(1.0, -static_cast<int>(x.size() % 52)));
     }
@@ -396,15 +402,25 @@ namespace {
         same = same && one_nan(y[i]) == one_nan(i < count ? scalar(x[i]) : x[i]);
       }
     }
+    // each edge alone in a block of numbers the vectors take: one let in shows
+    const std::vector<double> block(x.begin(), x.begin() + 64);
+    for (const double edge : {0.0, -0.0, unbounded, not_a_number, -1.0, 1.0, 1.2, -1.2, 0x1p-1023, 0x1p-600, -0x1p-600, 0x1p-28, 0x1p28, 0x1p600, top_double}) {
+      std::vector<double> y {block};
+      y[21] = edge;
+      into(y.data(), y.data(), y.size());
+      same = same && one_nan(y[21]) == one_nan(scalar(edge)) && one_nan(y[20]) == one_nan(scalar(block[20]));
+    }
     return same;
   }
 }
 
-TEST(own_logarithms_in_vectors_are_the_scalar_ones)
+TEST(own_functions_in_vectors_are_the_scalar_ones)
 {
-  EXPECT(runs_as_the_scalar(&inner::own_log_into, &inner::own_log));
-  EXPECT(runs_as_the_scalar(&inner::own_log2_into, &inner::own_log2));
-  EXPECT(runs_as_the_scalar(&inner::own_log10_into, &inner::own_log10));
+  EXPECT(runs_as_the_scalar(&inner::own_log_into, &inner::own_log, -1022, 2046, false));
+  EXPECT(runs_as_the_scalar(&inner::own_log2_into, &inner::own_log2, -1022, 2046, false));
+  EXPECT(runs_as_the_scalar(&inner::own_log10_into, &inner::own_log10, -1022, 2046, false));
+  EXPECT(runs_as_the_scalar(&inner::own_asin_into, &inner::own_asin, -27, 27, true));
+  EXPECT(runs_as_the_scalar(&inner::own_asinh_into, &inner::own_asinh, -27, 55, true));
 }
 
 namespace {
