@@ -66,3 +66,7 @@ test-command = [
 
 [tool.cibuildwheel.macos]
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
+# NumPy 2.6 has no 32-bit Windows wheel: the tests take the last version that has one, rather than build NumPy.
+[tool.cibuildwheel.windows]
+environment = { PIP_ONLY_BINARY = "numpy" }

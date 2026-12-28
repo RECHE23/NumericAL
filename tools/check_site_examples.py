@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every ```pycon block of the site's pages as a doctest, page by page.
+"""Run every ```pycon block of the site's pages, and each session of the home page (snippets/*.pycon), as a doctest.
 
 The site's Python examples are shown as interactive sessions; this makes each shown result a
 checked one. The blocks of one page run in order in one namespace (a page builds on its earlier
@@ -32,7 +32,7 @@ def run_page(name: str, page_text: str, report: bool = True) -> tuple[int, int]:
         return 0, 0
     parser = doctest.DocTestParser()
     test = parser.get_doctest(text, {}, name, name, 0)
-    runner = doctest.DocTestRunner(optionflags=doctest.NORMALIZE_WHITESPACE)
+    runner = doctest.DocTestRunner(optionflags=doctest.NORMALIZE_WHITESPACE | doctest.ELLIPSIS)
     result = runner.run(test, out=None if report else (lambda _text: None))
     return result.failed, result.attempted
 
@@ -42,6 +42,10 @@ def check(site: Path) -> int:
     pages = sorted(site.rglob("*.md"))
     for page in pages:
         f, a = run_page(str(page.relative_to(site.parent.parent)), page.read_text(encoding="utf-8"))
+        failed += f
+        attempted += a
+    for session in sorted(site.glob("snippets/*.pycon")):
+        f, a = run_page(session.name, f"```pycon\n{session.read_text(encoding='utf-8')}```\n")
         failed += f
         attempted += a
     if failed:
