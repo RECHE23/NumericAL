@@ -175,7 +175,8 @@ class NearAnEigenvalue(unittest.TestCase):
         whole = nl.linalg.eigvalsh(a if "M" not in given else nl.linalg.solve(nl.linalg.cholesky(given["M"]), nl.linalg.solve(nl.linalg.cholesky(given["M"]), a).T))
         want = sorted(sorted(whole.tolist(), key=lambda v: abs(v - sigma))[:k])
         values, vectors = eigsh(csr_array(a), k, sigma=sigma, **{n: csr_array(m) for n, m in given.items()})
-        self.assertTrue(close(values.astype("float64"), nl.asarray(want), atol), (values, want))
+        far = [nl.asarray(sorted(abs(v - sigma) for v in side)) for side in (values.tolist(), want)]  # as near: of two on either side, any will do
+        self.assertTrue(close(*far, atol), (values, want))
         beside = vectors if "M" not in given else given["M"] @ vectors
         self.assertLessEqual(nl.max(nl.abs(a @ vectors - beside * values)).item(), atol)
 
@@ -197,6 +198,19 @@ class NearAnEigenvalue(unittest.TestCase):
             except RuntimeError as error:
                 self.assertIn("singular", str(error))
         self.pairs(nl.diag(nl.arange(1.0, 9.0)), 2, 3.000000000000001 + 1e-9, 1e-8)
+
+    def test_beside_a_repeated_eigenvalue(self):
+        for seed in range(40):
+            n = 20 + seed
+            q = nl.linalg.qr(drawn(n, n, seed))[0]
+            each = nl.round(3.0 * drawn(1, n, seed + 9)[0])
+            a = (q * each) @ q.T
+            a = (a + a.T) / 2
+            for off in (3e-12, -1e-12, 1e-9):
+                try:
+                    self.pairs(a, 6, each[4].item() + off, 1e-6)
+                except (RuntimeError, ArpackNoConvergence) as error:
+                    self.assertTrue("singular" in str(error) or isinstance(error, ArpackNoConvergence), error)
 
     def test_single_precision_and_a_mass_matrix(self):
         a = laplacian(40, 3)
