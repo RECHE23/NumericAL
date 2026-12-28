@@ -501,7 +501,7 @@ namespace numerical {
       const double first {x_.front()};
       const double last  {x_.back()};
       const double point {first + detail::floored_remainder(x - first, last - first)};
-      return std::isnan(point) ? point : std::clamp(point, std::min(first, last), std::max(first, last));
+      return std::clamp(point, std::min(first, last), std::max(first, last)); // a NaN, which compares with neither, as it is
     }
 
     //! \brief SciPy's `_ppoly.integrate` for `a ≤ b`: each column's sum of its intervals' antiderivatives' rises.
