@@ -341,6 +341,8 @@ def _operators(A, M, sigma, mode, Minv, OPinv, dtype, tol):
         raise ValueError("Minv should not be specified when sigma is specified.")
     if mode not in ("normal", "buckling", "cayley"):
         raise ValueError(f"unrecognized mode '{mode}'")
+    if mode != "normal" and sigma == 0:  # the transformation is then the same number for every eigenvalue
+        raise ValueError(f"mode '{mode}' needs a sigma other than 0")
     solve = _solves(_shifted(A, M, sigma), dtype, tol) if OPinv is None else _products(OPinv, dtype)
     if mode == "normal":
         return (solve if weigh is None else lambda x: solve(weigh(x))), weigh, lambda v: 1 / v + sigma

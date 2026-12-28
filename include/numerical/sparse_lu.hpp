@@ -62,11 +62,22 @@ namespace numerical {
         : n_ {offsets.size() - 1}, sets_(n_), within_(n_), of_columns_(rows.size()), weight_(n_, 1), degree_(n_, 0), next_(n_, none), previous_(n_, none),
           heads_(n_ + 1, none), merged_(n_, none), left_(n_, 0), stamp_(n_, none), seen_(n_, none), made_(n_, none), above_(n_, none)
       {
-        for (const std::int64_t row : rows) {
-          ++sets_[static_cast<std::size_t>(row)].room;
+        // A row nearly full joins every column whatever the order: left out, it hides nothing. A column nearly full is read again
+        // at each pivot it meets: put last, as COLAMD's, where it fills nothing else.
+        const auto dense   {static_cast<std::size_t>(std::max(16.0, 10.0 * std::sqrt(static_cast<double>(n_))))};
+        const auto entries {[&](std::size_t j) {
+                              return rows.subspan(static_cast<std::size_t>(offsets[j]), static_cast<std::size_t>(offsets[j + 1] - offsets[j]));
+                            }};
+        for (std::size_t j {0}; j < n_; ++j) {
+          if (entries(j).size() > dense) {
+            weight_[j] = 0;
+            aside_.push_back(j);
+            continue;
+          }
+          for (const std::int64_t row : entries(j)) {
+            ++sets_[static_cast<std::size_t>(row)].room;
+          }
         }
-        // A row nearly full joins every column whatever the order: left out, it hides nothing.
-        const auto  dense {static_cast<std::size_t>(std::max(16.0, 10.0 * std::sqrt(static_cast<double>(n_))))};
         std::size_t total {0};
         for (column_set& set : sets_) {
           set.room  = set.room > dense ? 0 : set.room;
@@ -78,8 +89,11 @@ namespace numerical {
         std::size_t at {0};
         for (std::size_t j {0}; j < n_; ++j) {
           within_[j].begin = at;
-          for (auto k {static_cast<std::size_t>(offsets[j])}; k < static_cast<std::size_t>(offsets[j + 1]); ++k) {
-            const auto  s   {static_cast<std::size_t>(rows[k])};
+          if (weight_[j] == 0) {
+            continue;
+          }
+          for (const std::int64_t row : entries(j)) {
+            const auto  s   {static_cast<std::size_t>(row)};
             column_set& set {sets_[s]};
             if (set.room != 0) {
               of_sets_[set.begin + set.count++] = j;
@@ -91,8 +105,10 @@ namespace numerical {
         }
         least_ = n_;
         for (std::size_t j {n_}; j-- > 0;) {
-          degree_[j] = std::min(degree_[j], n_ - 1);
-          link(j);
+          if (weight_[j] != 0) {
+            degree_[j] = std::min(degree_[j], n_ - 1);
+            link(j);
+          }
         }
       }
 
@@ -101,7 +117,8 @@ namespace numerical {
       [[nodiscard]] std::vector<std::size_t> order()
       {
         eliminated_.reserve(n_);
-        while (eliminated_.size() < n_) {
+        const std::size_t ordered {n_ - aside_.size()};
+        while (eliminated_.size() < ordered) {
           while (heads_[least_] == none) {
             ++least_;
           }
@@ -115,7 +132,7 @@ namespace numerical {
         const std::size_t        count {steps_.size()};
         std::vector<std::size_t> first(count + 1, none);
         std::vector<std::size_t> other(count, none);
-        steps_.push_back(n_);
+        steps_.push_back(ordered);
         for (std::size_t step {0}; step < count; ++step) {
           const std::size_t parent {above_[step] == none ? count : above_[step]};
           other[step]   = first[parent];
@@ -138,6 +155,7 @@ namespace numerical {
             }
           }
         }
+        out.insert(out.end(), aside_.begin(), aside_.end());
         return out;
       }
 
@@ -330,6 +348,7 @@ namespace numerical {
       std::vector<std::size_t>                         of_sets_;    // the columns of each
       std::vector<set_list>                            within_;
       std::vector<std::size_t>                         of_columns_; // the sets of each column
+      std::vector<std::size_t>                         aside_;      // the columns nearly full, eliminated last
       std::vector<std::size_t>                         weight_;     // the columns each stands for, 0 once eliminated or merged
       std::vector<std::size_t>                         degree_;     // the columns of each degree, linked
       std::vector<std::size_t>                         next_;

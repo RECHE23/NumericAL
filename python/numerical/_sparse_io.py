@@ -132,10 +132,11 @@ def load_npz(file):
         ValueError: for one that holds no sparse array.
     """
     import zipfile
+    import zlib
     try:
         with zipfile.ZipFile(file) as archive:
             held = {name[:-4]: _parsed(name, archive.read(name)) for name in archive.namelist() if name.endswith(".npy")}
-    except zipfile.BadZipFile as wrong:
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError) as wrong:  # damaged, or packed or locked as none is
         raise ValueError(f"The file {file} does not contain a sparse array or matrix.") from wrong
     form = held.get("format")
     if form is None or "data" not in held or "shape" not in held:

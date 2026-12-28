@@ -275,5 +275,39 @@ class ARepeatedEigenvalue(unittest.TestCase):
                 self.assertTrue(math.isfinite(abs(v)) and min(abs(v), abs(v - 1)) < 1e-2, (seed, found))
 
 
+
+class DamagedFiles(unittest.TestCase):
+    def test_a_changed_bit_raises_what_the_docstring_names(self):
+        file = io.BytesIO()
+        save_npz(file, csr_array(nl.arange(30.0).reshape(5, 6)))
+        whole, state, refused = file.getvalue(), 7, 0
+        for _ in range(1500):
+            state = (state * 6364136223846793005 + 1442695040888963407) % 2**64
+            damaged = bytearray(whole)
+            damaged[(state >> 20) % len(whole)] ^= 1 << ((state >> 60) % 8)
+            try:
+                load_npz(io.BytesIO(bytes(damaged)))
+            except (OSError, ValueError):
+                refused += 1
+        self.assertGreater(refused, 500)
+
+
+class AFullColumn(unittest.TestCase):
+    def test_it_is_eliminated_last(self):
+        n = 3000
+        a = nl.sparse.diags_array([nl.arange(1.0, n + 1)], offsets=[0], shape=(n, n)) + csr_array(
+            (nl.ones(n), (nl.arange(n), nl.full(n, 700))), shape=(n, n))
+        for whole in (a.tocsc(), (a + a.T).tocsc()):
+            factors = nl.sparse.linalg.splu(whole)
+            self.assertLessEqual(factors.nnz, whole.nnz + n)  # no fill
+            self.assertEqual(factors.perm_c.tolist()[700], n - 1)
+            x = drawn(1, n, 3)[0]
+            self.assertTrue(close(factors.solve(whole @ x), x, 1e-9))
+
+    def test_a_transformation_that_tells_nothing_apart_is_refused(self):
+        for mode in ("cayley", "buckling"):
+            self.assertRaises(ValueError, eigsh, csr_array(nl.eye(8)), 2, sigma=0, mode=mode)
+
+
 if __name__ == "__main__":
     unittest.main()
