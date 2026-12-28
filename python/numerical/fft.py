@@ -311,7 +311,14 @@ def _shift(x, axes, inverse):
         axes = range(tensor.ndim)
     elif isinstance(axes, int):
         axes = [axes]
-    return _numerical._fftshift(tensor, [_axis(axis, tensor.ndim) for axis in axes], inverse)
+    axes = [_axis(axis, tensor.ndim) for axis in axes]
+    whole = asarray(x)
+    if whole.dtype in ("int64", "bool"):  # moved, not computed on: its own dtype, past 2^53 too
+        for axis in axes:
+            extent = whole.shape[axis]
+            whole = _numerical_root.roll(whole, extent - extent // 2 if inverse else extent // 2, axis)
+        return whole
+    return _numerical._fftshift(tensor, axes, inverse)
 
 
 def fftshift(x, axes=None):

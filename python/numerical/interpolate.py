@@ -28,13 +28,13 @@ def _fuses():
     macOS and GCC on Linux; the x86-64 ones have no multiply-add to contract it to)."""
     global _scipy_ppoly_fused
     if _scipy_ppoly_fused is None:
-        scipy_interpolate = _sys.modules.get("scipy.interpolate")
-        if scipy_interpolate is None:
+        scipy_ppoly = getattr(_sys.modules.get("scipy.interpolate"), "PPoly", None)
+        if scipy_ppoly is None:  # not there, or still being imported by another thread
             return _sys.platform in ("darwin", "linux") and _root._platform_machine() in ("arm64", "aarch64")
         # a cubic's derivative whose terms, each a product and a sum, differ from their fused rounding (by its last bit)
         c = [[-0.12853466294403426], [1.3664634705496859], [-0.6651946734866135], [0.3515100700930197]]
         rounded = float.fromhex("0x1.e9eab119db6bcp-1")
-        _scipy_ppoly_fused = float(scipy_interpolate.PPoly(c, [0.0, 1.0])(0.6538466003331285, 1)) != rounded
+        _scipy_ppoly_fused = float(scipy_ppoly(c, [0.0, 1.0])(0.6538466003331285, 1)) != rounded
     return _scipy_ppoly_fused
 
 
