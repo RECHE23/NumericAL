@@ -273,6 +273,7 @@ TEST(a_knot_inserted_leaves_the_spline)
   EXPECT_THROWS(static_cast<void>(s.insert_knot(quiet)), std::invalid_argument);
   const b_spline<double> point {{1.0, 1.0}, tensor<double> {{1}, {5.0}}, 0};
   EXPECT_THROWS(static_cast<void>(point.insert_knot(1.0)), std::invalid_argument);
+  EXPECT(near(b_spline<double> {{1.0, 1.0, 1.0, 1.0}, row({5.0, 5.0}), 1}(row({1.0})), reals {0.0})); // no interval at all
 
   reals x;
   reals y;

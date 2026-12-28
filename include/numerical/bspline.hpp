@@ -464,10 +464,7 @@ namespace numerical {
         throw std::invalid_argument("Cannot insert a knot in an empty base interval.");
       }
       const bool periodic {extrapolate_ == extrapolation::periodic};
-      auto       at       {static_cast<std::size_t>(l)};
-      if (t_[at] == t_[at + k_ + 1]) { // a knot of multiplicity past k + 1
-        --at;
-      }
+      const auto at       {static_cast<std::size_t>(l)};
       if (periodic && at + 1 <= 2 * k_ && at + 1 + (2 * k_) >= t_.size()) {
         throw std::invalid_argument("Not enough internal knots.");
       }
