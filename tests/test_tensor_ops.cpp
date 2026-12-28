@@ -1541,6 +1541,8 @@ TEST(creation_routines)
   EXPECT(numerical::linspace(0.0, 0.3, 7).data().back() == 0.3);
   EXPECT(numerical::linspace(2.0, 3.0, 1) == (tensor<double> {{1}, {2.0}}));
   EXPECT(numerical::linspace(2.0, 3.0, 0).size() == 0U);
+  constexpr double endless {std::numeric_limits<double>::infinity()};
+  EXPECT(numerical::linspace(endless, endless, 3) == (tensor<double> {{3}, {endless, endless, endless}}));
 }
 
 TEST(map_and_pow)
@@ -1865,6 +1867,10 @@ namespace {
                                   : numerical::detail::numpy_muladd(x.real(), ratio, x.imag(), fused)};
         ok = ok && r == (real_larger ? C {R {1} / d, -ratio / d} : C {ratio / d, R {-1} / d});
       }
+    }
+    for (const R zero : {R {0}, -R {0}}) {
+      const C r {numpy_reciprocal(C {zero, zero}, false)};
+      ok = ok && r.real() == std::numeric_limits<R>::infinity() && std::isnan(r.imag());
     }
     // the tensors' forms, fused as the loops say
     const numerical::tensor<C>   t     {{2}, numerical::buffer<C> {a, wide}};

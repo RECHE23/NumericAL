@@ -30,6 +30,10 @@ class WithoutNumPy(unittest.TestCase):
         self.assertEqual(numerical.reciprocal(numerical.asarray([4.0, -0.0])).tolist(), [0.25, -math.inf])
         self.assertEqual(numerical.reciprocal(numerical.asarray([1, -1, 5], "int64")).tolist(), [1, -1, 0])
         self.assertEqual(numerical.reciprocal(numerical.asarray([1j])).tolist(), [-1j])
+        for dtype in ("complex128", "complex64"):
+            for x in (numerical.reciprocal(numerical.zeros(1, dtype)), numerical.zeros(1, dtype) ** -1):
+                self.assertEqual(x[0].item().real, math.inf)
+                self.assertTrue(math.isnan(x[0].item().imag))
         self.assertEqual(numerical.fabs(numerical.asarray([-2], "int64")).tolist(), [2.0])
         self.assertEqual(numerical.signbit([-0.0, 0.0, -math.nan, -1.0]).tolist(), [True, False, True, True])
         self.assertEqual(numerical.isposinf([math.inf, -math.inf]).tolist(), [True, False])
