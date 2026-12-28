@@ -352,10 +352,12 @@ TEST(sparse_lu_orders_a_grid)
   const auto kept  {sparse_elimination<double> {view_of(arrow), 1.0}.factors(column_ordering {arrow.offsets(), arrow.columns()}.order())};
   EXPECT(kept.lower.values.size() + kept.upper.values.size() < 5000);
   // A line nearly full, of the factorisation's a column: eliminated last, where it fills nothing.
-  const auto turned {csr_matrix<double>::from_triplets(1600, 1600, column, row, values)};
-  const auto last   {column_ordering {turned.offsets(), turned.columns()}.order()};
+  const std::vector<std::int64_t>& down   {column}; // its rows are the arrow's columns
+  const std::vector<std::int64_t>& across {row};
+  const auto                       turned {csr_matrix<double>::from_triplets(1600, 1600, down, across, values)};
+  const auto                       last   {column_ordering {turned.offsets(), turned.columns()}.order()};
   EXPECT(last.size() == 1600 && last.back() == 0);
-  const auto thin   {sparse_elimination<double> {view_of(turned), 1.0}.factors(last)};
+  const auto thin                         {sparse_elimination<double> {view_of(turned), 1.0}.factors(last)};
   EXPECT(thin.lower.values.size() + thin.upper.values.size() < 5000);
 }
 
