@@ -88,7 +88,7 @@ _COVERS = (
     ("scipy.sparse.linalg", "numerical.sparse.linalg", "guide/scipy",
      "Iterative solvers, sparse LU, <code>eigsh</code>, <code>eigs</code>, <code>svds</code>, <code>expm_multiply</code>"),
     ("scipy.integrate", "numerical.integrate", "guide/scipy", "<code>quad</code>, <code>solve_ivp</code>, the rules over samples"),
-    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "Piecewise polynomials, cubic splines, PCHIP, Akima"),
+    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "Piecewise polynomials, B-splines, cubic and smoothing splines, PCHIP, Akima"),
     ("scipy.differentiate", "numerical.differentiate", "guide/scipy", "Derivatives, Jacobians and Hessians of a function, by differences"),
 )
 
