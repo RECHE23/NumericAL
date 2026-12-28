@@ -192,6 +192,8 @@ numerical` takes the time it did.
   [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
   under GCC, 4.0 → 9.
   Python's operators, which are NumPy's loops, are not concerned.
+- **A value of an interpolant no longer costs its breakpoints**: a `PPoly`, a `BSpline` and the cubic interpolants are checked and copied at
+  their first call alone.
 - **`splu`, `spsolve` and `sparse_lu_decomposition` are up to ten times as fast**: columns are eliminated sixteen at a time, by matrix
   products, those of nearly one pattern together, and the search of what each reaches skips what a later column tells (Eisenstat and
   Liu). The last bits of the factors change, and an element that comes to exactly zero is no longer stored. One M1 Pro, against SciPy
