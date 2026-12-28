@@ -159,6 +159,8 @@ numerical` takes the time it did.
 
 ### Changed
 
+- **The site has a home page of its own**, a guide for those who come from NumPy, a page of timings and one on how the library works; the
+  Python reference is split by subject.
 - **An element read and the arithmetic of rank-0 Tensors take a third to a half of the time**, their answers the same to the bit: `t[0]` 110 ns for
   223, `a + 1.0` 119 for 186, `a ** 2` 131 for 386, `float(t[0])` 141 for 305, `a.item()` 18 for 1079, on one M1 Pro. What reads a Tensor
   element by element in Python gains by it: an integrand, an objective.

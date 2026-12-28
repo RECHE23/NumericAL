@@ -1,0 +1,12 @@
+>>> from numerical.integrate import quad, solve_ivp
+>>> from numerical.sparse import diags_array
+>>> from numerical.sparse.linalg import spsolve
+>>> a = diags_array([[4.0], [-1.0], [-1.0]], offsets=[0, 1, -1], shape=(1000, 1000), format="csc")
+>>> x = spsolve(a, a @ ([1.0] * 1000))
+>>> round(float(x[500]), 12)
+1.0
+>>> round(quad(lambda t: t * t, 0, 3)[0], 12)
+9.0
+>>> decay = solve_ivp(lambda t, y: -y, (0, 1), [1.0], rtol=1e-10, atol=1e-12)
+>>> round(float(decay.y[0, -1]), 8)
+0.36787944
