@@ -273,7 +273,12 @@ TEST(a_knot_inserted_leaves_the_spline)
   EXPECT_THROWS(static_cast<void>(s.insert_knot(quiet)), std::invalid_argument);
   const b_spline<double> point {{1.0, 1.0}, tensor<double> {{1}, {5.0}}, 0};
   EXPECT_THROWS(static_cast<void>(point.insert_knot(1.0)), std::invalid_argument);
-  EXPECT(near(b_spline<double> {{1.0, 1.0, 1.0, 1.0}, row({5.0, 5.0}), 1}(row({1.0})), reals {0.0})); // no interval at all
+  for (std::size_t k {1}; k <= 7; ++k) { // no interval at all
+    for (const bool fused : {false, true}) {
+      const b_spline<double> none {reals((2 * k) + 2, 1.0), tensor<double> {{k + 1}, reals(k + 1, 5.0)}, k, extrapolation::extend, fused};
+      EXPECT(near(none(row({1.0})), reals {0.0}));
+    }
+  }
 
   reals x;
   reals y;
