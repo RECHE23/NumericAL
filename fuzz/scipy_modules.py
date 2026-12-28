@@ -614,6 +614,87 @@ def singular_values(rng):
     return which
 
 
+@family(3)
+def shift_at_an_eigenvalue(rng):
+    """`sigma` at an eigenvalue, to rounding or beside it: one transformed eigenvalue is 1e15 times the others."""
+    n = int(rng.integers(6, 80))
+    k = int(rng.integers(1, min(n - 1, 7)))
+    if rng.random() < 0.5:  # a graph's Laplacian, singular
+        w = np.triu(rng.random((n, n)) * (rng.random((n, n)) < 0.1), 1) + np.diag(rng.random(n - 1) + 0.05, 1)
+        a = np.diag((w + w.T).sum(0)) - w - w.T
+    else:
+        a = hermitian_of(rng, n, rng.random() < 0.3)
+    whole = np.linalg.eigvalsh(a)
+    top = max(np.abs(whole).max(), 1e-300)
+    sigma = float(whole[rng.integers(n)]) + float(rng.choice([0, 1e-15, -1e-12, 1e-9])) * top
+    label = f"eigsh n={n} k={k} sigma at an eigenvalue, {sigma!r}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
+    if ended is not None:
+        check("singular" in str(ended), f"{label}: {ended!r}")
+        return "singular"
+    values, vectors = map(arr, found)
+    want = np.sort(np.abs(whole - sigma))[:k]
+    close(np.sort(np.abs(values - sigma)), want, 1e-7, 1e-7 * top, label)
+    # The vectors of copies beside the shift keep a part of the others now and then, SciPy's oftener.
+    check(np.abs(a @ vectors - vectors * values).max() <= 1e-3 * top, f"{label}: residual")
+    return "beside"
+
+
+@family(3)
+def every_scale(rng):
+    """A matrix times a number near either end of its dtype's range: the same eigenvalues and singular values, times it."""
+    n, single = int(rng.integers(12, 50)), rng.random() < 0.5
+    k, dtype = int(rng.integers(1, 4)), np.float32 if single else np.float64
+    a = rng.standard_normal((n, n))
+    call = str(rng.choice(["eigsh", "eigs", "svds", "norm"]))
+    a = a + a.T if call[0] == "e" else a
+    scale = 10.0 ** float(rng.uniform(-30, 30) if single else rng.uniform(-280, 280))
+    held, label = ns.csr_array((a * scale).astype(dtype)), f"{call} n={n} k={k} {dtype.__name__} times {scale:.1e}"
+    if call == "norm":
+        close(float(nsl.norm(held, 2)) / scale, np.linalg.norm(a, 2), 1e-4, 0, label)
+        return call
+    options = {"return_singular_vectors": False} if call == "svds" else {"return_eigenvectors": False}
+    found = np.abs(arr(getattr(nsl, call)(held, k, **options)).astype(complex) / scale)
+    whole = np.sort(np.linalg.svd(a, compute_uv=False) if call == "svds" else np.abs(np.linalg.eigvalsh(a)))
+    close(np.sort(found), whole[-k:], 1e-4, 1e-4 * whole[-1], label)
+    return call
+
+
+@family(2)
+def least_singular_values(rng):
+    """The least singular values of an ill-conditioned matrix: right to the square root of the rounding, or refused."""
+    cols = int(rng.integers(5, 30))
+    rows, k = cols + int(rng.integers(0, 40)), int(rng.integers(1, 4))
+    dtype, condition = (np.float32, 10.0 ** rng.uniform(0, 6)) if rng.random() < 0.5 else (np.float64, 10.0 ** rng.uniform(0, 12))
+    u, v = np.linalg.qr(rng.standard_normal((rows, cols)))[0], np.linalg.qr(rng.standard_normal((cols, cols)))[0]
+    a = ((u * np.geomspace(1 / condition, 1, cols)) @ v.T).astype(dtype)
+    label, eps = f"svds {rows}×{cols} k={k} {dtype.__name__} condition {condition:.0e}", np.finfo(dtype).eps
+    found, ended = outcome(lambda: nsl.svds(ns.csr_array(a), k, which="SM"))
+    if ended is not None:
+        check(isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        return "no convergence"
+    left, s, right = map(arr, found)
+    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 3 * np.sqrt(eps), label)
+    for q in (left.T @ left, right @ right.T):
+        check(np.abs(q - np.eye(k)).max() <= 300 * eps, f"{label}: vectors not orthonormal by {np.abs(q - np.eye(k)).max():.1e}")
+    return dtype.__name__
+
+
+@family(3)
+def beside_scipys_arrays(rng):
+    """One of SciPy's arrays on either side of an operator."""
+    m, n = (int(v) for v in rng.integers(1, 9, 2))
+    a, b = ((rng.integers(-3, 4, (m, n)) * (rng.random((m, n)) < 0.6)).astype(float) for _ in range(2))
+    f, g = (str(rng.choice(["csr", "csc", "coo", "bsr", "dia"])) for _ in range(2))
+    name = str(rng.choice(["add", "sub", "mul", "eq", "ne", "lt", "gt", "le", "ge", "matmul"]))
+    b = b.T if name == "matmul" else b
+    x, y, call = getattr(ss, f + "_array")(a), getattr(ns, g + "_array")(b), getattr(operator, name)
+    for left, right, want in ((x, y, call(a, b)), (y, x, call(b, a))):
+        got = call(left, right)
+        check(np.array_equal(arr(got.toarray()), want), f"{name} of SciPy's {f} and {g}, {m}×{n}")
+    return name
+
+
 @family(2)
 def exponential_action(rng):
     n, cplx = int(rng.integers(1, 30)), rng.random() < 0.3

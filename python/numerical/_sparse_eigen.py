@@ -61,16 +61,18 @@ class _Start:
 class _Lanczos:
     """The eigenvalues of `apply`, self-adjoint for the inner product of `weigh` (None for the plain one), asked by `which`."""
 
-    def __init__(self, apply, weigh, dtype, k, ncv, which, tol):
-        self._apply, self._weigh, self._dtype = apply, weigh, dtype
+    def __init__(self, apply, weigh, dtype, k, ncv, which, tol, scale=1.0, inverse=False):
+        self._apply, self._weigh, self._dtype, self._inverse = apply, weigh, dtype, inverse
         self._k, self._ncv, self._which = k, ncv, which
         self._eps = _nl.finfo(dtype).eps
         self._tol = tol if tol > 0 else self._eps
+        self._floor = self._eps ** (2 / 3) * min(scale, 1.0)  # ARPACK's, under which a tolerance is no more relative, of `apply` unscaled
         self._basis, self._weighed = [], []  # the vectors, and the inner product's matrix times each
         self._projected = []  # the matrix in the basis, real and symmetric: the rows of its lower triangle
         self._couplings = []  # the next row's elements before the diagonal
         self._found_before = set()  # the places in the basis of the eigenvectors found before the last restart
         self.converged = 0
+        self._rounding = 0.0  # of the greatest eigenvalue
         self._products = 0
         self._near = 0  # the solutions in a row whose estimates were all within the matrix's rounding
         self.surveyed = True  # whether the first eigenvalue not asked is told apart, and none before it is still to come
@@ -113,6 +115,11 @@ class _Lanczos:
             whole = _math.sqrt(x.shape[0])
             if size > 1e3 * self._eps * whole:
                 x, weighed, _, size = self._cleared(1.0 / size * x, 1.0 / size * weighed)
+                if self._inverse:  # into its range: what it takes to nothing beside the others would stay in the eigenvectors
+                    image = self._apply(1.0 / size * x)
+                    image, beside, _, length = self._cleared(*self._pair(image))
+                    if length > 0:
+                        x, weighed, _, size = self._cleared(1.0 / length * image, 1.0 / length * beside)
                 return x, weighed, size
         raise ArpackError(-9999, {-9999: "Could not build an Arnoldi factorization."})
 
@@ -125,7 +132,7 @@ class _Lanczos:
             self._products += 1
             whole = _math.sqrt(max(self._inner(x, weighed).real, 0.0))
             x, weighed, components, size = self._cleared(x, weighed)
-            rows.append([*self._couplings, components[step].real])  # the couplings to the steps before, real as the diagonal is
+            rows.append([*self._couplings, self._diagonal(components[step])])  # the couplings to the steps before, real as the diagonal is
             coupling = size if size > self._eps * whole * 10 else 0.0
             self._couplings = [0.0] * step + [coupling]
             if len(self._basis) == n:
@@ -134,6 +141,12 @@ class _Lanczos:
                 x, weighed, size = self._another(fresh)
             self._add(x, weighed, size)
         return coupling
+
+    def _diagonal(self, c):
+        """The real number an element of the diagonal is, to rounding: of an inverse at an eigenvalue, whose pivot is a rounding of any phase,
+        that of its magnitude."""
+        rounding = self._inverse and abs(c.imag) > 1e-3 * abs(c.real)
+        return _math.copysign(abs(c), c.real) if rounding else c.real
 
     def solve(self, coupling):
         """The eigenvalues in the basis, and how many of those asked have converged."""
@@ -148,13 +161,15 @@ class _Lanczos:
             columns = _nl.concat([_nl.eye(size)[:, _nl.asarray(apart)], _nl.eye(size)[:, _nl.asarray(rest)] @ vectors], axis=1)
             order = sorted(range(size), key=joined.__getitem__)
             joined, vectors = [joined[p] for p in order], columns[:, _nl.asarray(order)]
-        rounding = self._eps * max(map(abs, joined))  # the residuals' own: no estimate falls surely below it
-        self.values, self._coordinates = self._parted(joined, vectors, 100 * rounding)
+        # Each estimate is held to its own eigenvalue: near a `sigma` that is one, the greatest is 1e15 times those beside it.
+        top = max(map(abs, joined))
+        self._rounding = rounding = self._eps * top
+        self.values, self._coordinates = self._parted(joined, vectors, 100 * self._eps)
         last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
-        floor = self._eps ** (2 / 3)
         wanted = _chosen(self.values, self._k, self._which)
-        self.found = [p for p in wanted if last[p] <= max(rounding, self._tol * max(floor, abs(self.values[p])))]
-        self._near = self._near + 1 if all(last[p] <= 100 * rounding for p in wanted) else 0
+        own = [top if self._nothing(v) else abs(v) for v in self.values]  # a zero, to rounding, has no other measure than the greatest
+        self.found = [p for p in wanted if last[p] <= max(self._eps * own[p], self._tol * max(self._floor, abs(self.values[p])))]
+        self._near = self._near + 1 if all(last[p] <= 100 * self._eps * own[p] for p in wanted) else 0
         if self._near > 5:  # they fall no further
             self.found = wanted
         self.converged = len(self.found)
@@ -162,14 +177,22 @@ class _Lanczos:
         self.surveyed = all(last[p] <= max(1e-3 * min(abs(self.values[p] - self.values[q]) for q in (wanted[0], wanted[-1])), 1e6 * rounding) for p in beyond)
         return self.converged
 
+    def _nothing(self, value):
+        """Whether an eigenvalue is zero, to the rounding of the matrix; of an inverse, one beside a greater is still its own."""
+        return not self._inverse and abs(value) <= 10 * self._rounding
+
+    def alike(self, value, other):
+        """Whether two answers for an eigenvalue agree."""
+        return abs(value - other) <= 1e-6 * max(abs(value), abs(other)) or (self._nothing(value) and self._nothing(other))
+
     @staticmethod
     def _parted(values, vectors, spread):
-        """The eigenvectors, those of eigenvalues equal within `spread` turned among themselves so that one alone holds what all of them have
+        """The eigenvectors, those of eigenvalues equal within `spread` of them turned among themselves so that one alone holds what all of them have
         of the last vector, the last of them: the others are found, whatever copies of that eigenvalue are still to come."""
         values, turned, first = list(values), [], 0
         while first < len(values):
             end = first + 1
-            while end < len(values) and values[end] - values[first] <= spread:
+            while end < len(values) and values[end] - values[first] <= spread * max(abs(values[first]), abs(values[end])):
                 end += 1
             part = vectors[:, first:end]
             tail = part[-1].tolist()
@@ -383,20 +406,72 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
     fresh = _Start(rng, n, dtype)
-    process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol)
-    process.start(_first(v0, n, dtype, fresh))
+    first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
+    process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol, scale, sigma is not None)
+    process.start(first)
     restarts = _iterated(process, fresh, n, k, maxiter, which)
-    values = [back(process.values[p]) for p in process.found]
+    values = [back(process.values[p] / scale) for p in process.found]
     order = sorted(range(len(values)), key=values.__getitem__)
     places = [process.found[p] for p in order]
     real = "float32" if dtype in ("float32", "complex64") else "float64"
-    values = _nl.asarray([values[p] for p in order], dtype=real) if order else _nl.zeros(0, dtype=real)
+    values = [values[p] for p in order]
     vectors = None
-    if return_eigenvectors or len(places) < k:
+    if return_eigenvectors or len(places) < k or sigma is not None:
         vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=dtype)
+        if sigma is not None and places:
+            values, vectors = _polished(vectors, values, _products(A, dtype), apply, weigh if mode != "buckling" else _products(M, dtype) if M is not None else None)
+    values = _nl.asarray(values, dtype=real) if order else _nl.zeros(0, dtype=real)
     if len(places) < k:
         raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
     return (values, vectors) if return_eigenvectors else values
+
+
+def _polished(vectors, values, times, apply, weigh):
+    """The eigenvalues and eigenvectors of an inverse, those whose residual in the matrix itself (`times`) is more than a rounding made
+    better where they can be: the eigenvalue by its vector's Rayleigh quotient, and the vector taken by the inverse once more (Ericsson and
+    Ruhe), as it may hold of eigenvectors the inverse takes to nearly nothing, which no estimate sees."""
+    columns, eps = [vectors[:, j] for j in range(vectors.shape[1])], _nl.finfo(vectors.dtype).eps
+    duals = [x if weigh is None else weigh(x) for x in columns]
+
+    def quotient(x, dual, value=None):
+        """The eigenvalue for `x`, `value` where it is given, the length of its residual, and of the image of `x`."""
+        image = times(x)
+        if value is None:
+            value = (_nl.vdot(x, image).item() / _nl.vdot(x, dual).item()).real
+        return value, _nl.linalg.norm(image - value * dual).item(), _nl.linalg.norm(image).item()
+
+    drawn = _Start(None, vectors.shape[0], vectors.dtype)()
+    size = _nl.linalg.norm(times(1.0 / _nl.linalg.norm(drawn).item() * drawn)).item()
+    values = list(values)
+    for j, value in enumerate(values):
+        _, left, own = quotient(columns[j], duals[j], value)
+        for _ in range(3):
+            if left <= 100 * eps * max(size, own):
+                break
+            better, less, _ = quotient(columns[j], duals[j])
+            if less < left:
+                values[j], left = better, less
+            image = apply(columns[j])
+            length = _nl.max(_nl.abs(image)).item()
+            if not 0 < length < _math.inf:
+                break
+            x, whole = 1.0 / length * image, 1.0
+            for _ in range(2):
+                for i, y in enumerate(columns):
+                    x = x if i == j else x - _nl.vdot(duals[i], x).item() * y
+                dual = x if weigh is None else weigh(x)
+                whole = _nl.vdot(x, dual).item().real
+                if whole <= 0:
+                    break
+                x, dual = (_of_dtype(1.0 / _math.sqrt(whole) * v, vectors.dtype) for v in (x, dual))
+            if whole <= 0:
+                break
+            better, less, _ = quotient(x, dual)
+            if less >= left:
+                break
+            values[j], left, columns[j], duals[j] = better, less, x, dual
+    order = sorted(range(len(values)), key=values.__getitem__)
+    return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1)
 
 
 _WHICH_OF_ANY = ("LM", "SM", "LR", "SR", "LI", "SI")
@@ -416,8 +491,8 @@ def _wants(which, real):
 class _Arnoldi(_Lanczos):
     """The eigenvalues of `apply` asked by `which`, Arnoldi's process restarted from the leading part of a Schur form."""
 
-    def __init__(self, apply, dtype, k, ncv, which, tol):
-        super().__init__(apply, None, dtype, k, ncv, which, tol)
+    def __init__(self, apply, dtype, k, ncv, which, tol, scale=1.0):
+        super().__init__(apply, None, dtype, k, ncv, which, tol, scale)
         self.real = not _is_complex(dtype)
         self._wanted = _wants(which, self.real)
         self._columns = []  # of the matrix in the basis, the rows after those held zero
@@ -448,10 +523,10 @@ class _Arnoldi(_Lanczos):
         self.values = values.tolist()
         self._ranked = sorted(range(size), key=lambda p: (*self._wanted(self.values[p]), self.values[p].imag), reverse=True)
         last = [abs(coupling * c) for c in self._coordinates[-1].tolist()]
-        floor = self._eps ** (2 / 3)
-        rounding = 10 * self._eps * max(map(abs, self.values))
+        self._rounding = self._eps * max(map(abs, self.values))
+        rounding = 10 * self._rounding
         asked = self._ranked[:self._k]
-        ready = [p for p in self._ranked if last[p] <= self._tol * max(floor, abs(self.values[p]))]
+        ready = [p for p in self._ranked if last[p] <= self._tol * max(self._floor, abs(self.values[p]))]
         # In the place of those wanted as much as the last asked, any others of them will do: of the real eigenvalues, every one has the
         # least imaginary part.
         least = self._wanted(self.values[asked[-1]])[0]
@@ -606,10 +681,9 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
     if ncv <= k + 1:
         raise ValueError(f"ncv must be k+1<ncv<=n, ncv={ncv}")
     fresh = _Start(rng, n, dtype)
-    process = _Arnoldi(apply, dtype, k, ncv, which, tol)
-    first = _first(v0, n, dtype, fresh)
-    # An inverse may be of a norm far over its eigenvalues: a vector already in its range does not meet it, nor leaves its rounding.
-    process.start(first if sigma is None or not _nl.any(first != 0) else apply(1.0 / _nl.linalg.norm(first).item() * first))
+    first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
+    process = _Arnoldi(apply, dtype, k, ncv, which, tol, scale)
+    process.start(first)
     restarts = _iterated(process, fresh, n, k, maxiter, which)
     places = process.found
     vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=_nl.result_type(dtype, "complex64"))
@@ -621,7 +695,7 @@ def eigs(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=None
         order = sorted(range(len(values)), key=lambda p: (*wanted(seen(values[p])), values[p].imag), reverse=True)
         values, vectors = [values[p] for p in order], vectors[:, _nl.asarray(order)]
     else:
-        values = [back(process.values[p]) for p in places]
+        values = [back(process.values[p] / scale) for p in places]
         if weigh is not None and places:
             sizes = _nl.sum(_nl.real(_nl.conj(vectors) * aslinearoperator(M).matmat(vectors)), axis=0)
             vectors = _of_dtype(vectors / _nl.sqrt(sizes), vectors.dtype)
@@ -637,7 +711,13 @@ def _of_span(A, M, vectors):
     images = aslinearoperator(A).matmat(vectors)
     beside = vectors if M is None else aslinearoperator(M).matmat(vectors)
     turned = vectors.conj().T
-    values, mixes = _nl.eig(turned @ images, b=turned @ beside)
+    gram = turned @ beside
+    lengths = _nl.sqrt(_nl.real(_nl.diagonal(gram)))
+    least = _nl.linalg.eigvalsh(gram / lengths[:, None] / lengths)[0].item()
+    if least <= _math.sqrt(_nl.finfo(vectors.dtype).eps):  # copies of a repeated eigenvalue, near one another: their span is less than k
+        values = _nl.sum(_nl.conj(vectors) * images, axis=0) / lengths**2
+        return values.tolist(), _of_dtype(vectors / lengths, vectors.dtype)
+    values, mixes = _nl.eig(turned @ images, b=gram)
     found, beside = vectors @ _of_dtype(mixes, vectors.dtype), beside @ _of_dtype(mixes, vectors.dtype)
     sizes = _nl.sqrt(_nl.sum(_nl.real(_nl.conj(found) * beside), axis=0))
     return values.tolist(), _of_dtype(found / sizes, vectors.dtype)
@@ -658,6 +738,37 @@ def _first(v0, n, dtype, fresh):
     return _of_dtype(first, dtype)
 
 
+def _scale(length, dtype):
+    """The power of two that brings `length`, of a product by a unit vector, to about 1: 1 for one whose square, and a tolerance of
+    it, the dtype holds with room to spare."""
+    single = dtype in ("float32", "complex64")
+    if not 0 < length < _math.inf or (2.0**-14 if single else 2.0**-30) <= length <= (2.0**24 if single else 2.0**200):
+        return 1.0
+    limit = 120 if single else 1000
+    return 2.0 ** min(max(-_math.frexp(length)[1], -limit), limit)
+
+
+def _length_of(apply, x, fresh):
+    """`apply` of `x` made a unit vector, and the greatest magnitude in it; of a drawn one where that is zero."""
+    image = apply(1.0 / _nl.linalg.norm(x).item() * x)
+    length = _nl.max(_nl.abs(image)).item()
+    if length == 0:
+        x = fresh()
+        length = _nl.max(_nl.abs(apply(1.0 / _nl.linalg.norm(x).item() * x))).item()
+    return image, length
+
+
+def _scaled(apply, first, inverse, fresh):
+    """The vector to begin with, `apply` times a power of two that keeps the squares of its products' lengths in range, and that power.
+    An `inverse` may be of a norm far over its eigenvalues: a vector already in its range does not meet it, nor leaves its rounding."""
+    if not _nl.any(first != 0):
+        return first, apply, 1.0
+    image, length = _length_of(apply, first, fresh)
+    scale = _scale(length, first.dtype)
+    begin = image if inverse else first
+    return (begin, apply, 1.0) if scale == 1 else (scale * begin if inverse else begin, lambda x: scale * apply(x), scale)
+
+
 def _iterated(process, fresh, n, k, maxiter, which):
     """Restart `process` until it has found the `k` eigenvalues asked, `maxiter` times at most; how many times. They are taken once found
     again: by Lanczos's process from a vector drawn anew, which has a part along the copies of a repeated eigenvalue the first had not,
@@ -671,8 +782,7 @@ def _iterated(process, fresh, n, k, maxiter, which):
         done = process.solve(coupling) == k
         if done:
             values = sorted(process.measure(process.values[p]) for p in process.found)
-            slack = 1e-6 * max(map(abs, process.values))
-            alike = seen is not None and all(abs(v - w) <= slack for v, w in zip(values, seen))
+            alike = seen is not None and all(map(process.alike, values, seen))
             least = which == "SI" and not lanczos and process.real and not any(values)  # no imaginary part is less than none
             same = same + 1 if alike else 0
             renewed = lanczos and not alike
@@ -690,26 +800,32 @@ def _iterated(process, fresh, n, k, maxiter, which):
 
 
 def _of_null_space(tall, u, s, vh, fresh):
-    """The left vectors `u` of `tall`, those of a singular value of zero made anew: they came out as the rounding of a zero product. Each is
-    what a drawn vector has outside the range of `tall`, orthogonal to the others."""
+    """The left vectors `u` of `tall`, those of a singular value of zero, to rounding, made anew where they came out as the rounding of a
+    zero product. Each is what a drawn vector has outside the range of `tall`, orthogonal to the others."""
     back = tall.rmatmat(u)
     apart = _nl.linalg.norm(back - vh.conj().T * s, axis=0).tolist()
     first = fresh()
     size = _nl.linalg.norm(tall.rmatvec(first)).item() / _nl.linalg.norm(first).item()
-    slack = _math.sqrt(_nl.finfo(u.dtype).eps) * max(size, *s.tolist())
-    wrong = [j for j, r in enumerate(apart) if r > slack]
+    eps, size = _nl.finfo(u.dtype).eps, max(size, *s.tolist())
+    zero = 10 * max(tall.shape) * eps * size
+    wrong = [j for j, r in enumerate(apart) if r > _math.sqrt(eps) * size and s[j].item() <= zero]
     if not wrong:
         return u
     columns = [u[:, j] for j in range(u.shape[1]) if j not in wrong]
     made = {}
-    eps = _nl.finfo(u.dtype).eps
+
+    def cleared(x):
+        for y in columns:
+            x = x - _nl.vdot(y, x).item() * y
+        return x
     for j in wrong:
         x = fresh()
         for _ in range(2):
-            for y in columns:
-                x = x - _nl.vdot(y, x).item() * y
+            x = cleared(x)
             x = x - tall.matvec(lsmr(tall, x, atol=eps, btol=eps, conlim=1 / eps, maxiter=10 * min(tall.shape))[0])
             x = _of_dtype(x / _nl.linalg.norm(x).item(), u.dtype)
+        x = cleared(cleared(x))  # last: what the least-squares solution leaves is not orthogonal to them
+        x = _of_dtype(x / _nl.linalg.norm(x).item(), u.dtype)
         columns.append(x)
         made[j] = x
     return _nl.stack([made.get(j, u[:, j]) for j in range(u.shape[1])], axis=1)
@@ -788,6 +904,10 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
     k = int(k)
     tall = operator if operator.shape[0] >= operator.shape[1] else operator.H
     dtype = operator.dtype if operator.dtype not in ("bool", "int64", None) else "float64"
+    fresh = _Start(rng, least, dtype)
+    scale = _scale(_length_of(lambda x: _of_dtype(tall.matvec(x), dtype), _Start(0, least, dtype)(), fresh)[1], dtype)
+    if scale != 1:  # the products of the products are squares of it
+        tall = scale * tall
     if k == least:
         found = _nl.eye(least, dtype=dtype)
     else:
@@ -799,9 +919,9 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
         found = _nl.linalg.qr(found)[0]
     u, s, vh = _nl.linalg.svd(_of_dtype(tall.matmat(found), dtype), full_matrices=False)
     if return_singular_vectors is False:
-        return s[::-1]
+        return _of_dtype(s[::-1] / scale, s.dtype)
     u = _of_null_space(tall, u, s, vh @ found.conj().T, _Start(rng, tall.shape[0], dtype))
-    u, s, vh = u[:, ::-1], s[::-1], vh[::-1] @ found.conj().T
-    if tall is not operator:
+    u, s, vh = u[:, ::-1], _of_dtype(s[::-1] / scale, s.dtype), vh[::-1] @ found.conj().T
+    if operator.shape[0] < operator.shape[1]:
         u, vh = vh.conj().T, u.conj().T
     return (None if return_singular_vectors == "vh" else u), s, (None if return_singular_vectors == "u" else vh)
