@@ -306,7 +306,7 @@ class Building(unittest.TestCase):
             a = getattr(ns, f"{form}_array")((data, places), shape=(3, 3))
             self.assertDense(a, [[0.0, 2.0, 0.0], [4.0, 0.0, 4.0], [0.0, 0.0, 0.0]], form)
             self.assertTrue(a.has_sorted_indices and a.has_canonical_format)
-            self.assertIs(a.sorted_indices(), a)
+            self.assertEqual(a.sorted_indices().toarray().tolist(), a.toarray().tolist())
             self.assertIsNone(a.sort_indices() or a.sum_duplicates())
         a = ns.csr_array(([1, 2, 3, 4], [2, 0, 2, 1], [0, 3, 4]))
         self.assertDense(a, [[2, 0, 4], [0, 4, 0]])

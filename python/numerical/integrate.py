@@ -363,12 +363,12 @@ def _fuses():
     multiply-add to contract it to)."""
     global _scipy_quad_fused
     if _scipy_quad_fused is None:
-        scipy_integrate = _sys.modules.get("scipy.integrate")
-        if scipy_integrate is None:
+        scipy_quad = getattr(_sys.modules.get("scipy.integrate"), "quad", None)
+        if scipy_quad is None:  # not there, or still being imported by another thread
             return _sys.platform in ("darwin", "linux") and _nl._platform_machine() in ("arm64", "aarch64")
         # ∫₀¹ 1 / (1 + x²) dx's 21 points: their rounded sums end one unit above the fused ones
         unfused = float.fromhex("0x1.921fb54442d19p-1")
-        _scipy_quad_fused = scipy_integrate.quad(lambda x: 1.0 / (1.0 + x * x), 0.0, 1.0)[0] != unfused
+        _scipy_quad_fused = scipy_quad(lambda x: 1.0 / (1.0 + x * x), 0.0, 1.0)[0] != unfused
     return _scipy_quad_fused
 
 

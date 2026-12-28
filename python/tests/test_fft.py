@@ -127,5 +127,20 @@ class FourierTransforms(unittest.TestCase):
         self.assertIs(numerical.fft, nfft)
 
 
+
+class ShiftsKeepTheDtype(unittest.TestCase):
+    def test_integers_past_2_to_the_53_and_bools(self):
+        for extent in range(1, 6):
+            x = [2**53 + 1 + k for k in range(extent)]
+            half = extent // 2
+            moved = numerical.fft.fftshift(numerical.asarray(x))
+            self.assertEqual((moved.dtype, moved.tolist()), ("int64", x[-half:] + x[:-half] if half else x))
+            back = numerical.fft.ifftshift(moved)
+            self.assertEqual((back.dtype, back.tolist()), ("int64", x))
+        table = numerical.asarray([[True, False, False], [False, False, True]])
+        self.assertEqual(numerical.fft.fftshift(table).tolist(), [[True, False, False], [False, True, False]])
+        self.assertEqual(numerical.fft.ifftshift(numerical.fft.fftshift(table)).tolist(), table.tolist())
+
+
 if __name__ == "__main__":
     unittest.main()

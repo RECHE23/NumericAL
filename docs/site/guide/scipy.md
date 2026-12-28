@@ -138,7 +138,9 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`lil_array`, `dok_array`** hold Python's numbers, always of the array's dtype, and never share them with the array they are made from;
   `+=` and `*=` change a `dok_array` in place too, in the dtype it has. SciPy 1.18's `dok_array` raises `KeyError` where a position is
   given twice and assigned zero.
-- **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
+- **NumPy's ufuncs do not take a sparse array**: `np.sqrt(a)`, `np.abs(a)` raise `TypeError`, where SciPy's arrays answer. Use the array's own
+  methods, `a.sqrt()` and `abs(a)`.
+- **Indices are int64**; an array, a `kron` or a `reshape` whose positions pass them raises `OverflowError`; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
 ## What is not there
 
