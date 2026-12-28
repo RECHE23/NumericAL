@@ -1,0 +1,154 @@
+<!doctype html>
+{#- The home page, rendered to index.html (conf.py): a page of its own, which does not extend the theme's layout. The examples are
+    the files of snippets/, run by the gate; the timings are read from BENCHMARKS.md, the menu from contents.md. -#}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NumericAL: linear algebra, tensors and calculus with one answer, to the last bit</title>
+<meta name="description" content="Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++, under NumPy's and SciPy's names, with the same result to the bit on any number of threads.">
+<script>
+  (function () {
+    var mode = null;
+    try { mode = localStorage.getItem("mode"); } catch (refused) { /* no storage: the system's theme */ }
+    var dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<link rel="stylesheet" href="{{ pathto('_static/landing.css', 1) }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="name" href="#main">NumericAL</a>
+    <nav aria-label="Site">
+      {%- for title, page in landing_nav %}
+      <a href="{{ pathto(page) }}">{{ title }}</a>
+      {%- endfor %}
+    </nav>
+    <div class="tools">
+      <a href="{{ repository }}">GitHub</a>
+      <button type="button" id="theme">Dark</button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero wrap">
+  <h1>One answer, down to the last bit.</h1>
+  <div class="hero-side">
+    <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL answers to NumPy's and
+      SciPy's names, stands on no BLAS, and gives the same bits on one thread as on all of them.</p>
+    <div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip">Copy</button></div>
+    <p class="links"><a class="go" href="{{ pathto('getting-started') }}">Get started</a>
+      <a href="{{ pathto('guide/differences') }}">What differs from NumPy and SciPy</a></p>
+  </div>
+</section>
+
+<section class="listing" aria-labelledby="bits-title">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="bits-title">The sum of <span id="count">20,000</span> numbers, shared among threads</h2>
+      <button type="button" id="again">Draw other numbers</button>
+    </div>
+    <div class="halves">
+      <figure>
+        <figcaption><strong>One piece for each thread.</strong> The pieces change with the threads, and the rounding with them.</figcaption>
+        <table class="bits" id="by-thread"><thead><tr><th scope="col">Threads</th><th scope="col">The 64 bits of the answer</th></tr></thead><tbody></tbody></table>
+      </figure>
+      <figure>
+        <figcaption><strong>The same pieces for all.</strong> Threads share out the work, not the order of the sum.</figcaption>
+        <table class="bits" id="by-block"><thead><tr><th scope="col">Threads</th><th scope="col">The 64 bits of the answer</th></tr></thead><tbody></tbody></table>
+      </figure>
+    </div>
+    <p class="note" id="verdict" aria-live="polite"></p>
+    <p class="note">Computed in your browser as you read, to show the principle. The library holds its products, decompositions and
+      solvers to it: <a href="{{ pathto('guide/reproducibility') }}">what is guaranteed, and where it stops</a>.</p>
+  </div>
+</section>
+
+<section class="wrap split">
+  <div>
+    <h2>The names you know</h2>
+    <p>A NumPy array, a nested list or a number goes in; a <code>Tensor</code> comes out, which NumPy, PyTorch, JAX and CuPy read
+      without a copy. A matrix that holds a NaN, or a system that has no solution, is refused instead of answered.</p>
+    <p><a href="{{ pathto('guide/tensors') }}">Tensors and dtypes</a></p>
+  </div>
+  <div class="code">
+    <div class="tabs" role="tablist" aria-label="Language">
+      {%- for snippet in snippets %}
+      <button type="button" role="tab" id="tab-{{ loop.index }}" aria-controls="panel-{{ loop.index }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ snippet.title }}</button>
+      {%- endfor %}
+    </div>
+    {%- for snippet in snippets %}
+    <div role="tabpanel" id="panel-{{ loop.index }}" aria-labelledby="tab-{{ loop.index }}" tabindex="0"{% if not loop.first %} hidden{% endif %}>{{ snippet.html }}{% if snippet.output %}<pre class="output" aria-label="What it prints">{{ snippet.output|e }}</pre>{% endif %}</div>
+    {%- endfor %}
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>What it covers</h2>
+  <p class="intro">{{ public_names }} public functions and classes, each in the <a href="{{ pathto('reference/python') }}">Python reference</a>, in
+    float32, float64 and their complex types.</p>
+  <div class="scroll"><table class="covers">
+    <thead><tr><th scope="col">Where you use</th><th scope="col">Take</th><th scope="col">For</th></tr></thead>
+    <tbody>
+      {%- for row in covers %}
+      <tr><td><code>{{ row.from }}</code></td><td><a href="{{ pathto(row.page) }}"><code>{{ row.take }}</code></a></td><td>{{ row.what }}</td></tr>
+      {%- endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="wrap">
+  <h2>Against the BLAS that NumPy ships</h2>
+  <p class="intro">Time of each operation at order 1024, as a share of NumPy's. A bar that stops short of the line is faster than NumPy; one
+    that crosses it is slower. Every answer is checked before it is timed.</p>
+  <div class="charts">
+    {%- for machine in machines %}
+    <figure class="chart">
+      <figcaption><strong>{{ machine.name }}</strong><br>{{ machine.detail }}</figcaption>
+      <ul>
+        <li class="axis" aria-hidden="true"><span></span><span class="track"></span><span></span></li>
+        {%- for row in machine.rows %}
+        <li><span class="op">{{ row.name }}</span><span class="track"><span class="fill{% if row.ratio > 1 %} over{% endif %}" style="width:{{ '%.1f' % (row.ratio / 1.5 * 100) }}%"></span></span><span class="value">{{ '%.2f' % row.ratio }}</span></li>
+        {%- endfor %}
+      </ul>
+    </figure>
+    {%- endfor %}
+  </div>
+  <p><a href="{{ pathto('performance') }}">How it is measured, smaller orders, and where it is slower</a></p>
+</section>
+
+<section class="wrap">
+  <h2>What you can count on</h2>
+  <dl class="promises">
+    <div><dt>Bounded errors</dt><dd>Every decomposition is held to a stated backward error by a fuzzer that sets it against NumPy and SciPy on
+      matrices chosen to be hard. <a href="{{ pathto('guide/accuracy') }}">The bounds</a></dd></div>
+    <div><dt>Nothing underneath</dt><dd>C++20 headers and the standard library. No BLAS to choose, no Fortran runtime, no thread that spins
+      between two calls.</dd></div>
+    <div><dt>Python without the GIL</dt><dd>One wheel serves CPython 3.11 and later; the free-threaded 3.14t and 3.15t have their own and run
+      without the lock.</dd></div>
+    <div><dt>Differences written down</dt><dd>Where an answer, a default or a refusal is not NumPy's or SciPy's,
+      <a href="{{ pathto('guide/differences') }}">one page says so</a>.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap stops">
+  <h2>Where it stops</h2>
+  <p>NumericAL does not run on the GPU, does not differentiate your functions for you, and leaves optimization, statistics and signal
+    processing to other libraries. Its tensors cannot be changed in place, and small dtypes such as float16 and int8 are not there. If you
+    need one of those, stay with NumPy, SciPy or a GPU library: a <code>Tensor</code> passes to them at no cost.</p>
+</section>
+</main>
+
+<footer class="wrap foot">
+  <p>NumericAL {{ version }}, MIT license, by René Chenard. A library of the SciForge family, with
+    <a href="https://reche23.github.io/real-regex/">REAL</a> for regular expressions.</p>
+  <p><a href="{{ repository }}/blob/main/CHANGELOG.md">Changes</a> <a href="{{ repository }}/issues">Report a wrong answer</a>
+    <a href="{{ pathto('api/index', 1) }}.html">Headers, by Doxygen</a></p>
+</footer>
+<script src="{{ pathto('_static/landing.js', 1) }}"></script>
+</body>
+</html>

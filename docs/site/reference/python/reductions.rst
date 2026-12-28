@@ -1,0 +1,129 @@
+Reductions and products
+=======================
+
+.. currentmodule:: numerical
+
+Sums, extremes, sorts and statistics along the axes; matrix products and ``einsum``.
+
+Reductions, scans and sorting
+-----------------------------
+
+.. autofunction:: numerical.sum
+.. autofunction:: numerical.mean
+.. autofunction:: numerical.max
+.. autofunction:: numerical.min
+.. autofunction:: numerical.amax
+.. autofunction:: numerical.amin
+.. autofunction:: numerical.prod
+.. autofunction:: numerical.cumsum
+.. autofunction:: numerical.cumprod
+.. autofunction:: numerical.cumulative_sum
+.. autofunction:: numerical.cumulative_prod
+.. autofunction:: numerical.ediff1d
+.. autofunction:: numerical.ptp
+.. autofunction:: numerical.var
+.. autofunction:: numerical.std
+.. autofunction:: numerical.nansum
+.. autofunction:: numerical.nanprod
+.. autofunction:: numerical.nancumsum
+.. autofunction:: numerical.nancumprod
+.. autofunction:: numerical.nanmax
+.. autofunction:: numerical.nanmin
+.. autofunction:: numerical.nanargmax
+.. autofunction:: numerical.nanargmin
+.. autofunction:: numerical.nanmean
+.. autofunction:: numerical.nanvar
+.. autofunction:: numerical.nanstd
+.. autofunction:: numerical.median
+.. autofunction:: numerical.nanmedian
+.. autofunction:: numerical.quantile
+.. autofunction:: numerical.percentile
+.. autofunction:: numerical.nanquantile
+.. autofunction:: numerical.nanpercentile
+.. autofunction:: numerical.average
+.. autofunction:: numerical.cov
+.. autofunction:: numerical.corrcoef
+.. autofunction:: numerical.sort
+.. autofunction:: numerical.unique
+.. autofunction:: numerical.unique_values
+.. autofunction:: numerical.unique_counts
+.. autofunction:: numerical.unique_inverse
+.. autofunction:: numerical.unique_all
+.. autofunction:: numerical.intersect1d
+.. autofunction:: numerical.union1d
+.. autofunction:: numerical.setdiff1d
+.. autofunction:: numerical.setxor1d
+.. autofunction:: numerical.isin
+.. autofunction:: numerical.digitize
+.. autofunction:: numerical.bincount
+.. autofunction:: numerical.histogram
+.. autofunction:: numerical.histogram_bin_edges
+.. autofunction:: numerical.histogram2d
+.. autofunction:: numerical.histogramdd
+.. autofunction:: numerical.diff
+.. autofunction:: numerical.gradient
+.. autofunction:: numerical.trapezoid
+.. autofunction:: numerical.correlate
+.. autofunction:: numerical.convolve
+.. autofunction:: numerical.interp
+.. autofunction:: numerical.polyval
+.. autofunction:: numerical.polyfit
+.. autofunction:: numerical.polyder
+.. autofunction:: numerical.polyint
+.. autofunction:: numerical.polyadd
+.. autofunction:: numerical.polysub
+.. autofunction:: numerical.polymul
+.. autofunction:: numerical.polydiv
+.. autofunction:: numerical.roots
+.. autofunction:: numerical.poly
+.. autofunction:: numerical.hamming
+.. autofunction:: numerical.hanning
+.. autofunction:: numerical.blackman
+.. autofunction:: numerical.bartlett
+.. autofunction:: numerical.kaiser
+.. autofunction:: numerical.i0
+.. autofunction:: numerical.argmax
+.. autofunction:: numerical.argmin
+.. autofunction:: numerical.argsort
+.. autofunction:: numerical.lexsort
+.. autofunction:: numerical.partition
+.. autofunction:: numerical.argpartition
+.. autofunction:: numerical.sort_complex
+.. autofunction:: numerical.nonzero
+.. autofunction:: numerical.tril_indices
+.. autofunction:: numerical.triu_indices
+.. autofunction:: numerical.tril_indices_from
+.. autofunction:: numerical.triu_indices_from
+.. autofunction:: numerical.diag_indices
+.. autofunction:: numerical.diag_indices_from
+.. autofunction:: numerical.mask_indices
+.. autoclass:: numerical.ndindex
+.. autoclass:: numerical.ndenumerate
+.. autodata:: numerical.mgrid
+.. autodata:: numerical.ogrid
+.. autofunction:: numerical.indices
+.. autofunction:: numerical.ix_
+.. autofunction:: numerical.ravel_multi_index
+.. autofunction:: numerical.unravel_index
+.. autofunction:: numerical.flatnonzero
+.. autofunction:: numerical.argwhere
+.. autofunction:: numerical.count_nonzero
+.. autofunction:: numerical.searchsorted
+.. autofunction:: numerical.trace
+
+Products
+--------
+
+.. autofunction:: numerical.matmul
+.. autofunction:: numerical.matvec
+.. autofunction:: numerical.vecmat
+.. autofunction:: numerical.dot
+.. autofunction:: numerical.inner
+.. autofunction:: numerical.vdot
+.. autofunction:: numerical.outer
+.. autofunction:: numerical.vecdot
+.. autofunction:: numerical.tensordot
+.. autofunction:: numerical.einsum
+.. autofunction:: numerical.multi_dot
+.. autofunction:: numerical.cross
+.. autofunction:: numerical.kron

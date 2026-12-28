@@ -95,3 +95,10 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
 THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+
+The documentation's site serves the Spline Sans and Spline Sans Mono typefaces
+(docs/site/_static/fonts), Copyright 2021 and 2022 The Spline Sans Project
+Authors, under the SIL Open Font License 1.1, whose text stands beside them. No
+part of the library or of its packages holds them.

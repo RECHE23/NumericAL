@@ -1,0 +1,29 @@
+/* The site's faces and colours, of the home page and the inner ones: computer listing paper, a red pencil for what is wrong. */
+@font-face { font-family: "Spline Sans"; src: url("fonts/spline-sans.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "Spline Sans Mono"; src: url("fonts/spline-sans-mono.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+html {
+  --face: "Spline Sans", system-ui, sans-serif;
+  --mono: "Spline Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --paper: #fbfdfb;
+  --band: #e2efe3;
+  --ink: #15251c;
+  --soft: #4c6155;
+  --rule: #bfd3c3;
+  --go: #0b5d45;
+  --on-go: #ffffff;
+  --pencil: #c01f2e;
+  --code: #f1f7f1;
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  --paper: #111b16;
+  --band: #1a2a21;
+  --ink: #e3ece5;
+  --soft: #a3b6a9;
+  --rule: #345040;
+  --go: #7fd0ac;
+  --on-go: #0c1913;
+  --pencil: #ff8d88;
+  --code: #17241d;
+  color-scheme: dark;
+}
