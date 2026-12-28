@@ -249,8 +249,10 @@ namespace numerical {
       return out;
     }
 
-    //! \brief The canonical arrays of the matrix of `offsets.size() - 1` rows and \p cols columns the three give, in any order.
-    //!        \throws dimension_error If the offsets do not rise from 0 to the number of elements, or a column is outside the shape.
+    //! \brief The canonical arrays of the matrix of `offsets.size() - 1` rows and \p cols columns the three give, in any order;
+    //!        what \p columns and \p values hold past the last offset is left out.
+    //!        \throws dimension_error If the offsets do not rise from 0 to at most the number of elements, or a column is outside the
+    //!                shape.
     template <typename T>
     [[nodiscard]] csr_arrays<T> csr_from_arrays(std::size_t                   cols,
                                                 std::span<const std::int64_t> offsets,
@@ -260,10 +262,12 @@ namespace numerical {
       if (columns.size() != values.size()) {
         throw dimension_error("sparse: the indices and data arrays differ in length");
       }
-      if (offsets.empty() || offsets.front() != 0 || static_cast<std::uint64_t>(offsets.back()) != values.size()
-          || !std::is_sorted(offsets.begin(), offsets.end())) {
+      if (offsets.empty() || offsets.front() != 0 || !std::is_sorted(offsets.begin(), offsets.end())
+          || static_cast<std::uint64_t>(offsets.back()) > values.size()) {
         throw dimension_error("sparse: the index pointer must rise from 0 to the number of elements");
       }
+      columns = columns.first(static_cast<std::size_t>(offsets.back()));
+      values  = values.first(columns.size());
       check_sparse_indices(columns, cols, "sparse: an index is outside the shape");
       csr_arrays<T> out {buffer<std::int64_t>(offsets.begin(), offsets.end()), buffer<std::int64_t>(columns.begin(), columns.end()),
                          buffer<T>(values.begin(), values.end())};

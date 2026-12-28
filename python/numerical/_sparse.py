@@ -454,13 +454,16 @@ class sparray:
 
     def multiply(self, other):
         """The product element by element with a number, a sparse array or a dense one, broadcast."""
-        other = _operand(other)
+        given, other = other, _operand(other)
         if other is NotImplemented:
             return NotImplemented
         if isinstance(other, _numbers.Number):
             if self.dtype == "bool" and isinstance(other, bool):
                 return self._with(self._data & other)
-            return self._with(_arithmetic(self._data) * other)
+            values = _arithmetic(self._data)
+            if hasattr(given, "dtype"):  # a number of a dtype, NumPy's or a Tensor, counts by it; Python's is weak
+                values = _of_dtype(values, _nl.result_type(values.dtype, _nl.asarray(given).dtype))
+            return self._with(values * other)
         shape = _nl.broadcast_shapes(self.shape, other.shape)
         if len(shape) > 2:
             raise ValueError("inconsistent shapes: >2D multiply() does not yet support broadcasting")
@@ -469,9 +472,10 @@ class sparray:
             return (a if self.shape == other.shape else a.tocsr())._combined(_TIMES, other._broadcast(shape))
         whole = a.tocoo()
         beside = _nl.broadcast_to(other, shape)[whole.coords] if whole.nnz else _nl.zeros(0, dtype=other.dtype)
-        if whole.dtype == beside.dtype == "bool":
+        dtype = _nl.result_type(whole.dtype, beside.dtype)
+        if dtype == "bool":
             return whole._with(whole.data & beside)
-        return whole._with(_arithmetic(whole.data) * _arithmetic(beside))
+        return whole._with(_of_dtype(whole.data, dtype) * _of_dtype(beside, dtype))
 
     def _broadcast(self, shape):
         """This array stretched to `shape`, a line repeated along each axis of extent 1."""
@@ -650,6 +654,8 @@ class sparray:
         if axis is None:
             return None
         axes = axis if isinstance(axis, tuple) else (axis,)
+        if not axes:
+            raise ValueError("a sparse array takes no empty axis (): use toarray() for a dense one, or copy()")
         found = set()
         for k in axes:
             k = _operator.index(k)
@@ -665,13 +671,19 @@ class sparray:
         if out is not None:
             raise TypeError("a Tensor is immutable: sum answers a new one, `out` is not taken")
         a = (self if dtype is None else self.astype(dtype))._one_by_one()
+        a = a._summed() if a.dtype == "bool" else a  # a position given twice is one true
         axis = a._axis(axis)
         values = _arithmetic(a._data)
+
+        def lines(part):
+            ones = _nl.ones(a.shape[axis], dtype=part.dtype)
+            return a._with(part) @ ones if axis == 1 else a._with(part).T @ ones
         if axis is None:
             found = _nl.sum(values)
+        elif _is_complex(values.dtype):  # part by part: an infinite part times a complex one makes the other NaN
+            found = _nl._from_parts(lines(_nl.real(values)), lines(_nl.imag(values)))
         else:
-            ones = _nl.ones(a.shape[axis], dtype=values.dtype)
-            found = a._with(values) @ ones if axis == 1 else a._with(values).T @ ones
+            found = lines(values)
         return found if dtype is None else _of_dtype(found, _dtype_name(dtype))
 
     def mean(self, axis=None, dtype=None, out=None):
@@ -777,7 +789,9 @@ class sparray:
         if (k > 0 and k >= cols) or (k < 0 and -k >= rows):
             raise ValueError("k exceeds array dimensions")
         count = min(rows + min(k, 0), cols - max(k, 0))
-        values = _of_dtype(_nl.asarray(values), self.dtype)
+        values = _nl.asarray(values)
+        # As SciPy's: a vector on an array by coordinates may widen its dtype, the other formats keep theirs.
+        values = _of_dtype(values, _nl.result_type(values.dtype, self.dtype) if values.shape and self.format == "coo" else self.dtype)
         values = _nl.broadcast_to(values, (count,)) if not values.shape else values[:count]
         steps = _nl.arange(values.shape[0])
         return steps + max(-k, 0), steps + max(k, 0), values
@@ -788,8 +802,21 @@ class sparray:
         whole = self.tocoo()
         row, col = whole.coords
         kept = (col - row != k) | (_nl.minimum(row, col) >= values.shape[0])
-        self._take(coo_array._of((_nl.concat([row[kept], down]), _nl.concat([col[kept], across])), _nl.concat([whole.data[kept], values]),
-                                 self.shape))
+        data = _of_dtype(whole.data[kept], values.dtype)
+        self._take(coo_array._of((_nl.concat([row[kept], down]), _nl.concat([col[kept], across])), _nl.concat([data, values]), self.shape))
+
+    def resize(self, *shape):
+        """Give the array another shape in place: the elements outside it are dropped, the lines added are zeros."""
+        shape = tuple(_operator.index(n) for n in (shape[0] if len(shape) == 1 and isinstance(shape[0], (tuple, list)) else shape))
+        if len(shape) != self.ndim:
+            raise ValueError("resize keeps the number of dimensions")
+        if min(shape, default=0) < 0:
+            raise ValueError("a shape is not negative")
+        whole = self.tocoo()
+        kept = _nl.ones(whole.data.shape[0], dtype="bool")
+        for place, extent in zip(whole.coords, shape):
+            kept = kept & (place < extent)
+        self._take(coo_array._of(tuple(place[kept] for place in whole.coords), whole.data[kept], shape))
 
     # -- indexing ----------------------------------------------------------------------------------------------------
 
@@ -940,6 +967,12 @@ class _Indexed(sparray):
 
     def _with(self, data):
         return type(self)._canonical(self._offsets, self._indices, data, self._shape)
+
+    def prune(self):
+        """Nothing: no spare room is kept after the elements. For code written for SciPy's."""
+
+    def check_format(self, full_check=True):
+        """Nothing: the parts are checked where the array is made and cannot be changed after. For code written for SciPy's."""
 
     @property
     def indptr(self):

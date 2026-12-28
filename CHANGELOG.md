@@ -189,6 +189,13 @@ numerical` takes the time it did.
 
 ### Fixed
 
+- **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
+  not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
+  a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.
+- **`solve_ivp`'s LSODA fails where the times are too coarse for its steps**: from 1e14 to 1e14 + 2 it took one step for the whole and
+  reported a success, wrong by a factor of 7.
+- **`minres`, `tfqmr` and `lsqr` raise no OverflowError for a matrix with elements near 1e200**; `minres` reports a matrix with an infinity
+  as not converged, and `lsqr` and `lsmr` no longer call a solution what they cannot judge.
 - **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
 - **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's

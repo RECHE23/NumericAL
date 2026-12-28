@@ -544,6 +544,15 @@ class BesideScipy(unittest.TestCase):
                 with self.subTest(method=method, options=list(options)):
                     self.assertAlike(lambda M, m: M.solve_ivp(heat(m)[0], (0, 0.3), start, method=method, **options), tolerance=1e-3)
 
+    def test_an_end_the_times_are_too_coarse_for(self):
+        for start, end in ((1e14, 1e14 + 2), (1e14 + 2, 1e14)):
+            found = ni.solve_ivp(lambda t, y: -y, (start, end), [1.0], method="LSODA")
+            self.assertFalse(found.success)
+            self.assertIn("step size", found.message)
+        found = ni.solve_ivp(lambda t, y: -y, (1e10, 1e10 + 2), [1.0], method="LSODA")
+        self.assertTrue(found.success)
+        self.assertLess(abs(found.y[0, -1].item() - math.exp(-2)), 1e-3)
+
     def test_lsoda_s_bands(self):
         start = np.sin(np.linspace(0, 3, 10))
         diagonals = np.asarray([[0.0] + [50.0] * 9, [-100.0] * 10, [50.0] * 9 + [0.0]])

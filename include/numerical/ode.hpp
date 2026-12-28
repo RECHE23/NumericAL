@@ -29,7 +29,7 @@ namespace numerical {
   enum class lsoda_status
   {
     success,              //!< The step was taken.
-    excess_work,          //!< The last 500 steps were too short to move the time.
+    excess_work,          //!< The last 500 steps were too short to move the time, or the end is as near as the times' spacing allows.
     excess_accuracy,      //!< The tolerances ask for more than the precision holds.
     error_test_failures,  //!< The local error stayed too large, ten times or down to the least step.
     convergence_failures, //!< The corrector did not converge, ten times or down to the least step.
@@ -694,6 +694,9 @@ namespace numerical {
       held_h_    = h_;
       nil_steps_ = t_ == from ? nil_steps_ + 1 : 0;
       if (status == lsoda_status::success && std::abs(t_ - end_) <= 100.0 * epsilon_ * (std::abs(t_) + std::abs(h_))) {
+        if (std::abs(t_ - end_) > (0.01 * std::abs(t_ - from)) + (4.0 * epsilon_ * std::abs(t_))) { // the times too coarse for the steps
+          return lsoda_status::excess_work;
+        }
         t_ = end_;
       }
       return status;
