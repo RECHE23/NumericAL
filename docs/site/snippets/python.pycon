@@ -1,0 +1,11 @@
+>>> import numerical
+>>> a = [[4.0, 1.0], [1.0, 3.0]]
+>>> numerical.solve(a, [1.0, 2.0])
+numerical.Tensor([0.09090909090909091, 0.6363636363636364], dtype=float64)
+>>> values, vectors = numerical.eigh(a)
+>>> numerical.round(values, 12)
+numerical.Tensor([2.38196601125, 4.61803398875], dtype=float64)
+>>> numerical.solve([[1.0, 2.0], [2.0, 4.0]], [1.0, 1.0])
+Traceback (most recent call last):
+    ...
+numerical.LinAlgError: solve: matrix is singular

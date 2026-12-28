@@ -1,15 +1,29 @@
-/* NumericAL site accents over pydata-sphinx-theme: an ink-blue primary, tabular figures in tables. */
-html[data-theme="light"] {
-  --pst-color-primary: #2f4f8a;
-  --pst-color-secondary: #8a4f1c;
+/* The inner pages: the home page's faces and colours over pydata-sphinx-theme's own names for them. */
+@import url("tokens.css");
+
+html[data-theme="light"], html[data-theme="dark"] {
+  --pst-font-family-base: var(--face);
+  --pst-font-family-heading: var(--face);
+  --pst-font-family-monospace: var(--mono);
+  --pst-color-background: var(--paper);
+  --pst-color-on-background: var(--paper);
+  --pst-color-surface: var(--code);
+  --pst-color-text-base: var(--ink);
+  --pst-color-text-muted: var(--soft);
+  --pst-color-border: var(--rule);
+  --pst-color-primary: var(--go);
+  --pst-color-link: var(--go);
+  --pst-color-link-hover: var(--ink);
+  --pst-color-secondary: var(--go);
+  --pst-color-inline-code: var(--ink);
+  --pst-color-inline-code-links: var(--go);
+  --pst-color-table-row-zebra-low-bg: var(--paper);
+  --pst-color-table-row-zebra-high-bg: var(--band);
+  --pst-color-table-row-hover-bg: var(--band);
 }
-html[data-theme="dark"] {
-  --pst-color-primary: #8fb0eb;
-  --pst-color-secondary: #e0a46a;
-}
-table {
-  font-variant-numeric: tabular-nums;
-}
-.sd-card-title {
-  font-weight: 600;
-}
+.bd-article h1, .bd-article h2, .bd-article h3 { font-weight: 550; letter-spacing: -0.02em; text-wrap: balance; }
+.bd-article h1 { font-size: 2.5rem; letter-spacing: -0.032em; }
+.bd-article table { font-variant-numeric: tabular-nums; }
+.bd-article p, .bd-article li { max-width: 48rem; }
+.bd-header .navbar-brand { font-weight: 650; letter-spacing: -0.02em; }
+.bd-header { box-shadow: none; border-bottom: 1px solid var(--rule); }

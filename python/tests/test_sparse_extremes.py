@@ -323,5 +323,65 @@ class AFullColumn(unittest.TestCase):
             self.assertRaises(ValueError, eigsh, csr_array(nl.eye(8)), 2, sigma=0, mode=mode)
 
 
+class SmallDifferences(unittest.TestCase):
+    """What SciPy answers and these arrays did not."""
+
+    def test_sums(self):
+        twice = coo_array((nl.asarray([True, True]), (nl.asarray([0, 0]), nl.asarray([0, 0]))), shape=(1, 1))
+        self.assertEqual(twice.sum(), 1)
+        self.assertEqual(twice.sum(axis=0).tolist(), [1])
+        endless = csr_array([[complex(math.inf, 0), 1], [complex(0, math.inf), 1]])
+        self.assertEqual(endless.sum(axis=1).tolist(), [complex(math.inf, 0), complex(1, math.inf)])
+        self.assertRaises(ValueError, endless.sum, axis=())
+
+    def test_dtypes(self):
+        a = csr_array(nl.eye(2, dtype="float32"))
+        self.assertEqual((a * nl.ones((2, 2), dtype="bool")).dtype, "float32")
+        self.assertEqual((csr_array(nl.eye(2, dtype="bool")) * nl.ones((2, 2), dtype="float32")).dtype, "float32")
+        self.assertEqual((a * nl.asarray(2.0)).dtype, "float64")
+        self.assertEqual((a * 2.0).dtype, "float32")
+
+    def test_setdiag(self):
+        for make, dtype, held in ((coo_array, "float64", [[1.5, 0], [0, 2.5]]), (csr_array, "int64", [[1, 0], [0, 2]])):
+            a = make([[1, 0], [0, 1]])
+            a.setdiag([1.5, 2.5])
+            self.assertEqual((a.dtype, a.toarray().tolist()), (dtype, held))
+            a = make([[1, 0], [0, 1]])
+            a.setdiag(2.5)
+            self.assertEqual((a.dtype, a.toarray().tolist()), ("int64", [[2, 0], [0, 2]]))
+
+    def test_spare_room_is_left_out(self):
+        a = csr_array(([1.0, 2.0, 9.0], [0, 1, 7], [0, 1, 2]), shape=(2, 2))
+        self.assertEqual((a.nnz, a.toarray().tolist()), (2, [[1.0, 0.0], [0.0, 2.0]]))
+        self.assertRaises(ValueError, csr_array, ([1.0], [0], [0, 1, 2]), (2, 2))
+
+    def test_resize_prune_and_check_format(self):
+        for form in ("coo", "csr", "csc", "dia", "bsr"):
+            a = csr_array([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]).asformat(form)
+            a.resize(3, 2)
+            self.assertEqual((a.format, a.shape, a.toarray().tolist()), (form, (3, 2), [[0.0, 1.0], [3.0, 4.0], [0.0, 0.0]]))
+            a.resize((1, 4))
+            self.assertEqual(a.toarray().tolist(), [[0.0, 1.0, 0.0, 0.0]])
+            for wrong in ((3,), (-1, 2)):
+                self.assertRaises(ValueError, a.resize, wrong)
+        for a in (csr_array(nl.eye(2)), csr_array(nl.eye(2)).tocsc(), csr_array(nl.eye(2)).asformat("bsr")):
+            a.prune()
+            a.check_format()
+            self.assertEqual(a.nnz, 2)
+
+    def test_the_solvers_tell_what_they_cannot_judge(self):
+        b = [1.0] * 4
+        endless, vast = (nl.diag([1.0, 2.0, 3.0, 4.0]) + value * (nl.eye(4, k=1) + nl.eye(4, k=-1)) for value in (0.0, 1e200))
+        broken = csr_array(([1.0, math.inf, math.inf, 2.0, 3.0, 4.0], [0, 1, 0, 1, 2, 3], [0, 2, 4, 5, 6]), shape=(4, 4))
+        solvers = nl.sparse.linalg
+        self.assertEqual(solvers.minres(broken, b)[1], 20)
+        self.assertEqual(solvers.minres(endless, b)[1], 0)
+        for solve in (solvers.minres, solvers.tfqmr):
+            solve(vast, b)  # no OverflowError
+        for solve in (solvers.lsqr, solvers.lsmr):
+            self.assertEqual(solve(vast, b)[1], 7)
+            self.assertIn(solve(endless, b)[1], (1, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

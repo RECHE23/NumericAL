@@ -19,6 +19,11 @@ def _norm(x):
     return float(_nl.linalg.norm(x))
 
 
+def _square(x):
+    """`x` squared: an infinity past the largest number, where ``**`` raises."""
+    return x * x
+
+
 def _over(a, b):
     """``a / b`` of two Python numbers, infinite or NaN over zero as C's."""
     try:
@@ -553,11 +558,11 @@ def qmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M1=None, M2=None, ca
         xi = _norm(z)
         gamma_before, theta_before = gamma, theta
         theta = rho / (gamma_before * abs(beta))
-        gamma = 1 / _math.sqrt(1 + _nl._squared(theta))
+        gamma = 1 / _math.sqrt(1 + _square(theta))
         if abs(gamma) < s.eps:
             return x, -12
-        eta *= -(rho_before / beta) * _nl._squared(gamma / gamma_before)
-        kept = _nl._squared(theta_before * gamma)
+        eta *= -(rho_before / beta) * _square(gamma / gamma_before)
+        kept = _square(theta_before * gamma)
         d = kept * d + eta * p if iteration else eta * p
         e = kept * e + eta * Ap if iteration else eta * Ap
         x = x + d
@@ -614,11 +619,11 @@ def tfqmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=N
             alpha = _over(rho, curvature)
             following = u - alpha * v
         w = w - alpha * Au
-        d = u + _over(_nl._squared(theta), alpha) * eta * d
+        d = u + _over(_square(theta), alpha) * eta * d
         theta = _over(_norm(w), tau)
-        c = _math.sqrt(1.0 / (1 + _nl._squared(theta)))
+        c = _math.sqrt(1.0 / (1 + _square(theta)))
         tau *= theta * c
-        eta = _nl._squared(c) * alpha
+        eta = _square(c) * alpha
         x = x + eta * s.psolve(d)
         if callback is not None:
             callback(x)
@@ -634,7 +639,7 @@ def tfqmr(A, b, x0=None, *, rtol=1e-5, atol=0., maxiter=None, M=None, callback=N
             rho = _dot(r, w)
             beta = _over(rho, before)
             u = w + beta * u
-            v = beta * Au + _nl._squared(beta) * v
+            v = beta * Au + _square(beta) * v
             Au = s.psolve(s.matvec(u))
             v = v + Au
     if show:
@@ -979,7 +984,7 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         if beta < 0:
             raise ValueError("non-symmetric matrix")
         beta = _math.sqrt(beta)
-        tnorm2 += _nl._squared(alfa) + _nl._squared(oldb) + _nl._squared(beta)
+        tnorm2 += _square(alfa) + _square(oldb) + _square(beta)
         if iteration == 1 and beta / beta1 <= 10 * eps:
             stop = -1  # b is an eigenvector
         # the last rotation, then the next
@@ -988,9 +993,9 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         gbar = sn * dbar - cs * alfa
         epsln = sn * beta
         dbar = -cs * beta
-        root = _nl._libm("hypot", gbar, dbar)
+        root = _math.nan if gbar != gbar or dbar != dbar else _nl._libm("hypot", gbar, dbar)  # hypot(inf, nan) is infinite
         ar_norm = phibar * root
-        gamma = max(_nl._libm("hypot", gbar, beta), eps)
+        gamma = _math.nan if gbar != gbar or beta != beta else max(_nl._libm("hypot", gbar, beta), eps)
         cs = gbar / gamma
         sn = beta / gamma
         phi = cs * phibar
@@ -1083,9 +1088,10 @@ def _sign(x):
     return x if x != x else float((x > 0) - (x < 0))
 
 
-def _reason(tests):
-    """The reason of the last of `tests`, ``(reached, reason)``, that is reached, or 0."""
-    return next((reason for reached, reason in reversed(tests) if reached), 0)
+def _reason(ended, a_norm, tests):
+    """The reason of the last of `ended` and `tests`, ``(reached, reason)`` each, that is reached, or 0; of `ended` alone where the
+    matrix's norm overflows, beside which every residual counts as nothing."""
+    return next((reason for reached, reason in reversed((ended, *(tests if a_norm < _math.inf else ()))) if reached), 0)
 
 
 def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=False, calc_var=False, x0=None):
@@ -1166,7 +1172,7 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         beta = _norm(u)
         if beta > 0:
             u = 1 / beta * u
-            a_norm = _math.sqrt(_nl._squared(a_norm) + _nl._squared(alfa) + _nl._squared(beta) + _nl._squared(damp))
+            a_norm = _math.sqrt(_square(a_norm) + _square(alfa) + _square(beta) + _square(damp))
             v = A.rmatvec(u) - beta * v
             alfa = _norm(v)
             if alfa > 0:
@@ -1174,7 +1180,7 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         # the damping's rotation, then the one of the subdiagonal
         rhobar1, psi = rhobar, 0.0
         if damp > 0:
-            rhobar1 = _math.sqrt(_nl._squared(rhobar) + _nl._squared(damp))
+            rhobar1 = _math.sqrt(_square(rhobar) + _square(damp))
             psi = damp / rhobar1 * phibar
             phibar = rhobar / rhobar1 * phibar
         cs, sn, rho = _rotation_of_reals(rhobar1, beta)
@@ -1186,31 +1192,31 @@ def lsqr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, iter_lim=None, show=F
         dk = _over(1, rho) * w
         x = x + _over(phi, rho) * w
         w = v + _over(-theta, rho) * w
-        ddnorm += _nl._squared(_norm(dk))
+        ddnorm += _square(_norm(dk))
         if calc_var:
             var = var + dk ** 2
         # the norm of x, by a rotation on the right
         delta = sn2 * rho
         gambar = -cs2 * rho
         rhs = phi - delta * z
-        x_norm = _math.sqrt(xxnorm + _nl._squared(_over(rhs, gambar)))
-        gamma = _math.sqrt(_nl._squared(gambar) + _nl._squared(theta))
+        x_norm = _math.sqrt(xxnorm + _square(_over(rhs, gambar)))
+        gamma = _math.sqrt(_square(gambar) + _square(theta))
         cs2, sn2, z = _over(gambar, gamma), _over(theta, gamma), _over(rhs, gamma)
-        xxnorm += _nl._squared(z)
+        xxnorm += _square(z)
         # the estimates and the tests
         a_cond = a_norm * _math.sqrt(ddnorm)
-        res2 += _nl._squared(psi)
-        r2_norm = r1_norm = _math.sqrt(_nl._squared(phibar) + res2)
+        res2 += _square(psi)
+        r2_norm = r1_norm = _math.sqrt(_square(phibar) + res2)
         ar_norm = alfa * abs(tau)
         if damp > 0:
-            square = _nl._squared(r2_norm) - _nl._squared(damp) * xxnorm
+            square = _square(r2_norm) - _square(damp) * xxnorm
             r1_norm = -_math.sqrt(-square) if square < 0 else _math.sqrt(square)
         test1 = _over(r2_norm, b_norm)
         test2 = ar_norm / (a_norm * r2_norm + eps)
         test3 = 1 / (a_cond + eps)
         grown = _over(a_norm * x_norm, b_norm)
         rtol = btol + atol * a_norm * _over(x_norm, b_norm)
-        stop = _reason(((iteration >= iter_lim, 7), (1 + test3 <= 1, 6), (1 + test2 <= 1, 5), (1 + test1 / (1 + grown) <= 1, 4),
+        stop = _reason((iteration >= iter_lim, 7), a_norm, ((1 + test3 <= 1, 6), (1 + test2 <= 1, 5), (1 + test1 / (1 + grown) <= 1, 4),
                         (test3 <= ctol, 3), (test2 <= atol, 2), (test1 <= rtol, 1)))
         if show and (n <= 40 or iteration <= 10 or iteration >= iter_lim - 10 or test3 <= 2 * ctol or test2 <= 10 * atol
                      or test1 <= 10 * rtol or stop):
@@ -1340,7 +1346,7 @@ def lsmr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, maxiter=None, show=Fa
         tautildeold = _over(zetaold - thetatildeold * tautildeold, rhotildeold)
         taud = _over(zeta - thetatilde * tautildeold, rhodold)
         d += betacheck * betacheck
-        r_norm = _math.sqrt(d + _nl._squared(betad - taud) + betadd * betadd)
+        r_norm = _math.sqrt(d + _square(betad - taud) + betadd * betadd)
         square += beta * beta
         a_norm = _math.sqrt(square)
         square += alpha * alpha
@@ -1355,7 +1361,7 @@ def lsmr(A, b, damp=0.0, atol=1e-6, btol=1e-6, conlim=1e8, maxiter=None, show=Fa
         test2 = ar_norm / (a_norm * r_norm) if a_norm * r_norm != 0 else _math.inf
         test3 = _over(1, a_cond)
         rtol = btol + atol * a_norm * x_norm / b_norm
-        stop = _reason(((iteration >= maxiter, 7), (1 + test3 <= 1, 6), (1 + test2 <= 1, 5),
+        stop = _reason((iteration >= maxiter, 7), a_norm, ((1 + test3 <= 1, 6), (1 + test2 <= 1, 5),
                         (1 + test1 / (1 + a_norm * x_norm / b_norm) <= 1, 4), (test3 <= ctol, 3), (test2 <= atol, 2), (test1 <= rtol, 1)))
         if show and (n <= 40 or iteration <= 10 or iteration >= maxiter - 10 or iteration % 10 == 0 or test3 <= 1.1 * ctol
                      or test2 <= 1.1 * atol or test1 <= 1.1 * rtol or stop):

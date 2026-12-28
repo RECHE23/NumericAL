@@ -241,7 +241,8 @@ docs-site: docs-venv python doc-no-coverage doc-xml
 	@echo "docs-site: $(BUILD)/site/html/index.html"
 
 # The site's gate: every Sphinx warning fatal (and all of them reported), every public Python name in the reference
-# once, then every shown Python example run as a doctest. Needs no coverage build: the Doxygen XML is enough.
+# once, then every shown Python example run as a doctest, the home page's C++ one built and run, and every link of the
+# built site to itself followed. Needs no coverage build: the Doxygen XML is enough.
 docs-site-gate: docs-venv python doc-no-coverage doc-xml
 	rm -rf $(BUILD)/site-gate
 	PYTHONPATH=python $(SPHINXBUILD) -q -W --keep-going -b html -d $(BUILD)/site-gate/doctrees docs/site $(BUILD)/site-gate/html
@@ -249,6 +250,11 @@ docs-site-gate: docs-venv python doc-no-coverage doc-xml
 	@PYTHONPATH=python $(PYTHON) tools/check_site_reference.py
 	@$(PYTHON) tools/check_site_examples.py --self-test
 	@PYTHONPATH=python $(PYTHON) tools/check_site_examples.py
+	@$(CXX) -std=c++20 -O1 -ffp-contract=off -pthread -Iinclude docs/site/snippets/first.cpp -o $(BUILD)/site-gate/first
+	@$(BUILD)/site-gate/first | diff docs/site/snippets/first.out - || { echo "docs-site-gate: first.cpp no longer prints first.out"; exit 1; }
+	@cp -R $(BUILD)/doc/html $(BUILD)/site-gate/html/api
+	@$(PYTHON) tools/check_site_links.py --self-test
+	@$(PYTHON) tools/check_site_links.py $(BUILD)/site-gate/html
 
 format:
 	uncrustify -c $(SCIFORGE_LINT)/uncrustify.cfg --replace --no-backup $(FORMAT_FILES)

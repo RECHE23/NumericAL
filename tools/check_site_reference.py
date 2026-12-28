@@ -3,7 +3,7 @@
 
 Every name of ``numerical.__all__``, every public name of ``numerical.fft``, every name of ``numerical.linalg``
 that is not the root's function of that name, and every name of ``numerical.interpolate.__all__`` and ``numerical.integrate.__all__``, ``numerical.sparse.__all__``, ``numerical.sparse.linalg.__all__`` and
-``numerical.differentiate.__all__`` must appear once as an ``auto*`` directive of docs/site/reference/python.rst, so that a function added to the package cannot go unlisted.
+``numerical.differentiate.__all__`` must appear once as an ``auto*`` directive of the pages under docs/site/reference/python, so that a function added to the package cannot go unlisted.
 
 Usage:
   PYTHONPATH=python python3 tools/check_site_reference.py
@@ -52,7 +52,8 @@ def public_names() -> list[str]:
 
 
 def check() -> int:
-    page = (ROOT / "docs" / "site" / "reference" / "python.rst").read_text(encoding="utf-8")
+    pages = sorted((ROOT / "docs" / "site" / "reference" / "python").glob("*.rst"))
+    page = "\n".join(path.read_text(encoding="utf-8") for path in pages)
     names = public_names()
     found = problems(page, names)
     for line in found:

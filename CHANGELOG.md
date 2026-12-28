@@ -213,6 +213,13 @@ numerical` takes the time it did.
 - **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
   complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
   element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
+- **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
+  not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
+  a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.
+- **`solve_ivp`'s LSODA fails where the times are too coarse for its steps**: from 1e14 to 1e14 + 2 it took one step for the whole and
+  reported a success, wrong by a factor of 7.
+- **`minres`, `tfqmr` and `lsqr` raise no OverflowError for a matrix with elements near 1e200**; `minres` reports a matrix with an infinity
+  as not converged, and `lsqr` and `lsmr` no longer call a solution what they cannot judge.
 - **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
 - **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
@@ -223,6 +230,8 @@ numerical` takes the time it did.
 
 ### Changed
 
+- **The site has a home page of its own**, a guide for those who come from NumPy, a page of timings and one on how the library works; the
+  Python reference is split by subject.
 - **An element read and the arithmetic of rank-0 Tensors take a third to a half of the time**, their answers the same to the bit: `t[0]` 110 ns for
   223, `a + 1.0` 119 for 186, `a ** 2` 131 for 386, `float(t[0])` 141 for 305, `a.item()` 18 for 1079, on one M1 Pro. What reads a Tensor
   element by element in Python gains by it: an integrand, an objective.
