@@ -158,7 +158,8 @@ namespace numerical {
     /*!
      * \brief NumPy's complex reciprocal `1 / x` (its `reciprocal`, the loop `x ** -1` takes): the ratio of the smaller
      *        part to the larger, `d` the larger plus the smaller times it (one fused multiply-add where \p fused), then
-     *        `1 / d` and `−ratio / d` — not \ref numpy_divide's quotient of 1.
+     *        `1 / d` and `−ratio / d` — not \ref numpy_divide's quotient of 1. Of a zero, an infinity and a NaN, as NumPy 2.6's
+     *        (two NaNs before it).
      */
     template <split_complex C>
     [[nodiscard]] C numpy_reciprocal(const C& x,
@@ -166,6 +167,9 @@ namespace numerical {
     {
       using R = typename C::value_type;
       if (std::abs(x.imag()) <= std::abs(x.real())) {
+        if (x.real() == R {0}) {
+          return C {std::numeric_limits<R>::infinity(), std::numeric_limits<R>::quiet_NaN()};
+        }
         const R ratio {x.imag() / x.real()};
         const R d     {numpy_muladd(x.imag(), ratio, x.real(), fused)};
         return C {R {1} / d, -ratio / d};
@@ -5378,14 +5382,14 @@ namespace numerical {
   /*!
    * \brief \p count values evenly spaced from \p start to \p stop, both included, as NumPy's `linspace`:
    *        element `i` is `start + i·step` with `step = (stop − start) / (count − 1)`, and the last is
-   *        \p stop exactly.
+   *        \p stop exactly. Equal ends, infinite ones too, are every element.
    */
   [[nodiscard]] inline tensor<double> linspace(double      start,
                                                double      stop,
                                                std::size_t count)
   {
     buffer<double>      out(count);
-    const double        step              {count > 1 ? (stop - start) / static_cast<double>(count - 1) : 0.0};
+    const double        step              {count > 1 && start != stop ? (stop - start) / static_cast<double>(count - 1) : 0.0};
     for (std::size_t i {0}; i < count; ++i) {
       // The product rounded before the sum, as NumPy's linspace computes it in two operations. A compiler
       // may fuse `i * step` into the addition after it (GCC does, across statements, wherever there is a

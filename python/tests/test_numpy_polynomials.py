@@ -13,6 +13,7 @@ try:
     import numpy as np
 except ImportError:
     np = None
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 
 class WithoutNumPy(unittest.TestCase):
@@ -170,7 +171,7 @@ class AgainstNumPy(unittest.TestCase):
                     continue
                 self.assertSame(lambda: numerical.kaiser(M, beta), lambda: np.kaiser(M, beta), f"kaiser {M} {beta}",
                                 ulps=8)
-        x = np.array([0.0, -0.5, 1.0, 7.9, 8.0, 8.1, 30.0, 700.0, np.nan, np.inf])
+        x = np.array([0.0, -0.5, 1.0, 7.9, 8.0, 8.1, 30.0, 700.0, np.nan, *((713.0, np.inf, -np.inf) if _NUMPY_2_6 else ())])
         for values in (x, x.astype(np.float32), np.array([1, 2, 3]), 2.5):
             self.assertSame(lambda: numerical.i0(_tensor(values)), lambda: np.i0(values), f"i0 {values}", ulps=8)
 

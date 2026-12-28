@@ -17,6 +17,7 @@ try:
     import numpy as np
 except ImportError:  # NumPy is optional; the interop round-trips are then skipped
     np = None
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 
 _GLIBC_INVERSE = {"arcsin": "casin", "arccos": "cacos", "arctan": "catan", "arcsinh": "casinh", "arccosh": "cacosh",
@@ -225,8 +226,9 @@ class HighRanks(unittest.TestCase):
                 t = numerical.asarray(a)
                 for exponent in (2, -1, 2.0, -1.0, 3, -2, 5, -7, 0, 1):
                     want, got = a**exponent, np.asarray(t**exponent)
+                    zero = (a == 0) & (exponent == -1) & (not _NUMPY_2_6)  # two NaNs before NumPy 2.6
                     for x, y in ((want.real, got.real), (want.imag, got.imag)):
-                        same = (np.isnan(x) & np.isnan(y)) | ((x == y) & (np.signbit(x) == np.signbit(y)))
+                        same = zero | (np.isnan(x) & np.isnan(y)) | ((x == y) & (np.signbit(x) == np.signbit(y)))
                         self.assertTrue(np.all(same), (np.dtype(dtype).name, exponent, int(np.sum(~same))))
 
     def test_complex_square_roots_are_glibcs(self):

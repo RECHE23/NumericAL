@@ -18,6 +18,7 @@ except ImportError:
 
 _NUMPY_2_3 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 3)
 _NUMPY_2_4 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 4)
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 
 def _geomspace_ulps(start, stop):
@@ -249,6 +250,8 @@ class AgainstNumPy(unittest.TestCase):
         x = np.array([-1.0, 0.0, 0.5, 1.0, 2.0, 3.0, 4.0, np.nan])
         for bins in ([0.0, 1.0, 2.0, 3.0], [3.0, 2.0, 1.0, 0.0], [1.0, 1.0, 1.0], [0.0, 2.0, 1.0], [np.nan, 1.0],
                      [1.0, np.nan], [0.0], [3.0, 2.0, 2.0, 1.0]):
+            if np.isnan(bins).any() and not _NUMPY_2_6:
+                continue  # refused from NumPy 2.6 on
             for right in (False, True):
                 self.assertSame(lambda: numerical.digitize(numerical.asarray(x), numerical.asarray(bins), right),
                                 lambda: np.digitize(x, bins, right), f"digitize {bins} {right}")

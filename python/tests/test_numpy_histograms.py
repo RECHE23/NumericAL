@@ -26,11 +26,29 @@ except ImportError:
 
 class WithoutNumPy(unittest.TestCase):
     def test_values(self):
+        inf, nan = math.inf, math.nan  # as NumPy 2.6
+        self.assertEqual(numerical.linspace(inf, inf, 3).tolist(), [inf] * 3)
+        self.assertEqual(numerical.linspace([inf, 1.0], [inf, 3.0], 3).tolist(), [[inf, 1.0], [inf, 2.0], [inf, 3.0]])
+        self.assertEqual(numerical.i0([inf, -inf]).tolist(), [inf, inf])
+        self.assertTrue(6.7e307 < numerical.i0(713.0) < 6.8e307)
+        self.assertEqual([numerical.base_repr(0, 2, k) for k in (0, 2)], ["0", "000"])
+        for bins in ([nan, 1.0], [1.0, nan], [1.0, 2.0, 1.0]):
+            with self.assertRaises(ValueError):
+                numerical.digitize([0.5], bins)
+        with self.assertRaises(TypeError):
+            numerical.digitize([0.5], [1j, 2.0])
+        for outside in ([-4, 0], [0, 4]):
+            with self.assertRaises(IndexError):
+                numerical.insert([1, 2, 3], outside, 9)
+        self.assertEqual(math.copysign(1, numerical.quantile([-0.0, 0.0], 0.0, method="weibull")), 1.0)
         self.assertEqual(numerical.trapezoid([1.0, 2.0, 3.0]), 4.0)
         self.assertEqual(numerical.trapezoid([1.0, 2.0], x=[0.0, 2.0]), 3.0)
         self.assertEqual(numerical.gradient([1.0, 2.0, 4.0, 7.0]).tolist(), [1.0, 1.5, 2.5, 3.0])
         self.assertEqual(numerical.gradient([1.0, 4.0, 9.0], edge_order=2).tolist(), [2.0, 4.0, 6.0])
         self.assertEqual(len(numerical.gradient([[1.0, 2.0], [3.0, 5.0]])), 2)
+        self.assertEqual(numerical.gradient([0.0, 3.0], numerical.asarray([-2**62, 2**62 + 2**61], "int64")).tolist(),
+                         [3.0 / (2.0**63 + 2.0**61)] * 2)  # a step past int64's range
+        self.assertEqual(numerical.gradient([0.0, 1.0], numerical.asarray([2**60, 2**60 + 1], "int64")).tolist(), [1.0, 1.0])
         self.assertEqual(numerical.diagflat(numerical.asarray([1, 2], "int64"), -1).tolist(),
                          [[0, 0, 0], [1, 0, 0], [0, 2, 0]])
         self.assertEqual(numerical.diag(numerical.asarray([3], "int64")).dtype, "int64")
