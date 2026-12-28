@@ -193,8 +193,8 @@ def derivative(f, x, *, args=(), kwargs=None, tolerances=None, maxiter=10, order
     else:  # beside points of x's shape and one axis more
         args = [argument[..., None] for argument in args]
     step = flat(step)
-    step = _nl.where(step > 0.0, step, _nl.nan)
     direction = flat(_nl.sign(direction))
+    step = _nl.where((step > 0.0) & (direction == direction), step, _nl.nan)  # a NaN of either fails, SciPy's status -3
     central, left = direction == 0.0, direction < 0.0
     has_central, has_sided = bool(_nl.any(central)), not bool(_nl.all(central))
     n = (order + 1) // 2

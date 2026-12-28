@@ -667,6 +667,92 @@ def singular_values(rng):
     return which
 
 
+@family(3)
+def shift_at_an_eigenvalue(rng):
+    """`sigma` at an eigenvalue, to rounding or beside it: one transformed eigenvalue is 1e15 times the others."""
+    n = int(rng.integers(6, 80))
+    k = int(rng.integers(1, min(n - 1, 7)))
+    kind = rng.random()
+    if kind < 0.3:  # each eigenvalue several times
+        q = np.linalg.qr(rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if rng.random() < 0.3 else 0))[0]
+        a = (q * rng.integers(-3, 4, n)) @ q.conj().T
+        a = (a + a.conj().T) / 2
+    elif kind < 0.6:  # a graph's Laplacian, singular
+        w = np.triu(rng.random((n, n)) * (rng.random((n, n)) < 0.1), 1) + np.diag(rng.random(n - 1) + 0.05, 1)
+        a = np.diag((w + w.T).sum(0)) - w - w.T
+    else:
+        a = hermitian_of(rng, n, rng.random() < 0.3)
+    whole = np.linalg.eigvalsh(a)
+    top = max(np.abs(whole).max(), 1e-300)
+    sigma = float(whole[rng.integers(n)]) + float(rng.choice([0, 1e-15, -1e-12, 1e-9])) * top
+    label = f"eigsh n={n} k={k} sigma at an eigenvalue, {sigma!r}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
+    if ended is not None:
+        check("singular" in str(ended) or isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        return "refused"
+    values, vectors = map(arr, found)
+    want = np.sort(np.abs(whole - sigma))[:k]
+    close(np.sort(np.abs(values - sigma)), want, 1e-7, 1e-7 * top, label)
+    # The vectors of copies beside the shift keep a part of the others now and then, SciPy's oftener.
+    check(np.abs(a @ vectors - vectors * values).max() <= 1e-3 * top, f"{label}: residual")
+    return "beside"
+
+
+@family(3)
+def every_scale(rng):
+    """A matrix times a number near either end of its dtype's range: the same eigenvalues and singular values, times it."""
+    n, single = int(rng.integers(12, 50)), rng.random() < 0.5
+    k, dtype = int(rng.integers(1, 4)), np.float32 if single else np.float64
+    a = rng.standard_normal((n, n))
+    call = str(rng.choice(["eigsh", "eigs", "svds", "norm"]))
+    a = a + a.T if call[0] == "e" else a
+    scale = 10.0 ** float(rng.uniform(-30, 30) if single else rng.uniform(-280, 280))
+    held, label = ns.csr_array((a * scale).astype(dtype)), f"{call} n={n} k={k} {dtype.__name__} times {scale:.1e}"
+    if call == "norm":
+        close(float(nsl.norm(held, 2)) / scale, np.linalg.norm(a, 2), 1e-4, 0, label)
+        return call
+    options = {"return_singular_vectors": False} if call == "svds" else {"return_eigenvectors": False}
+    found = np.abs(arr(getattr(nsl, call)(held, k, **options)).astype(complex) / scale)
+    whole = np.sort(np.linalg.svd(a, compute_uv=False) if call == "svds" else np.abs(np.linalg.eigvalsh(a)))
+    close(np.sort(found), whole[-k:], 1e-4, 1e-4 * whole[-1], label)
+    return call
+
+
+@family(2)
+def least_singular_values(rng):
+    """The least singular values of an ill-conditioned matrix: right to the square root of the rounding, or refused."""
+    cols = int(rng.integers(5, 30))
+    rows, k = cols + int(rng.integers(0, 40)), int(rng.integers(1, 4))
+    dtype, condition = (np.float32, 10.0 ** rng.uniform(0, 6)) if rng.random() < 0.5 else (np.float64, 10.0 ** rng.uniform(0, 12))
+    u, v = np.linalg.qr(rng.standard_normal((rows, cols)))[0], np.linalg.qr(rng.standard_normal((cols, cols)))[0]
+    a = ((u * np.geomspace(1 / condition, 1, cols)) @ v.T).astype(dtype)
+    label, eps = f"svds {rows}×{cols} k={k} {dtype.__name__} condition {condition:.0e}", np.finfo(dtype).eps
+    found, ended = outcome(lambda: nsl.svds(ns.csr_array(a), k, which="SM"))
+    if ended is not None:
+        check(isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        return "no convergence"
+    left, s, right = map(arr, found)
+    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 10 * np.sqrt(eps), label)
+    for q in (left.T @ left, right @ right.T):
+        check(np.abs(q - np.eye(k)).max() <= 300 * eps, f"{label}: vectors not orthonormal by {np.abs(q - np.eye(k)).max():.1e}")
+    return dtype.__name__
+
+
+@family(3)
+def beside_scipys_arrays(rng):
+    """One of SciPy's arrays on either side of an operator."""
+    m, n = (int(v) for v in rng.integers(1, 9, 2))
+    a, b = ((rng.integers(-3, 4, (m, n)) * (rng.random((m, n)) < 0.6)).astype(float) for _ in range(2))
+    f, g = (str(rng.choice(["csr", "csc", "coo", "bsr", "dia"])) for _ in range(2))
+    name = str(rng.choice(["add", "sub", "mul", "eq", "ne", "lt", "gt", "le", "ge", "matmul"]))
+    b = b.T if name == "matmul" else b
+    x, y, call = getattr(ss, f + "_array")(a), getattr(ns, g + "_array")(b), getattr(operator, name)
+    for left, right, want in ((x, y, call(a, b)), (y, x, call(b, a))):
+        got = call(left, right)
+        check(np.array_equal(arr(got.toarray()), want), f"{name} of SciPy's {f} and {g}, {m}×{n}")
+    return name
+
+
 @family(2)
 def exponential_action(rng):
     n, cplx = int(rng.integers(1, 30)), rng.random() < 0.3
@@ -875,13 +961,23 @@ def interpolants(rng):
     for order in range(4):
         pair = both(lambda: ours(points, order), lambda: theirs(points, order), f"{label} derivative {order}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
+            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
     lo, hi = (float(v) for v in rng.uniform(x[0] - 1, x[-1] + 1, 2))
     for what, call in (("integrate", lambda p: p.integrate(lo, hi)), ("derivative", lambda p: p.derivative()(points)), ("antiderivative", lambda p: p.antiderivative()(points))):
         pair = both(lambda: call(ours), lambda: call(theirs), f"{label} {what}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
+            kept = kept_finite(pair, options["extrapolate"], points, label) if what == "derivative" else pair  # an antiderivative ends
+            close(*kept, 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
     return name
+
+
+def kept_finite(pair, extrapolate, points, label):
+    """Both answers, without the points SciPy makes NaN of a periodic interpolant by a rounding of its bounds: ours never are."""
+    ours, theirs = map(arr, pair)
+    if extrapolate != "periodic" or not np.isfinite(points).all():
+        return ours, theirs
+    check(np.isfinite(ours).all(), f"{label}: a finite point of a periodic interpolant is NaN")
+    return np.where(np.isnan(theirs), 0, ours), np.where(np.isnan(theirs), 0, theirs)
 
 
 @family(4)
@@ -904,9 +1000,17 @@ def splines(rng):
         return "refused"
     ours, theirs = pair
     x = np.concatenate([rng.uniform(t[0] - 1, t[-1] + 1, 9), t, [np.nan]])
+    first, last = t[k], t[n]
+    if k > 0 and t[n - 1] == last:  # SciPy's take the polynomial of an empty interval from the last base knot on, 0: the last that is not empty is right
+        wide = np.flatnonzero(t < last)[-1]
+        width, whole = last - t[wide], np_i.BSpline(t, c, k, True)
+        nodes = np.cos(np.pi * (np.arange(k + 1) + 0.5) / (k + 1)) / 2 + 0.5  # in the last interval, its polynomial through them
+        lagrange = np.array([np.prod([(1 - b) / (a - b) for b in nodes if b != a]) for a in nodes])
+        inner = arr(whole(t[wide] + width * nodes))
+        close(whole(last), np.tensordot(lagrange, inner, 1), 1e-7, 1e-7 * (np.abs(inner).max() + 1e-300), f"{label} at its repeated end")
+        x = np.concatenate([rng.uniform(first, last, 9), t[(t >= first) & (t < last)], [np.nan]])
     for nu in range(k + 1):
         close(ours(x, nu), theirs(x, nu), 0, 0, f"{label} derivative {nu}")
-    first, last = t[k], t[n]
     inside = np.sort(rng.uniform(first, last, 8))
     values = arr(np_i.BSpline(t, given, k, True, axis)(inside))
     scale = np.abs(c).max() + 1e-300

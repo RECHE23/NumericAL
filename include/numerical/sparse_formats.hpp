@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
 #include <span>
 #include <utility>
 #include <vector>
@@ -32,16 +31,24 @@ namespace numerical {
       std::size_t                   width   {0};       //!< The columns stored of each diagonal.
       const T*                      values  {nullptr}; //!< The diagonals, one after the other.
 
+      //! \brief Whether no element of diagonal \p d is in the matrix: its offset is then used in no sum, which it could overflow.
+      [[nodiscard]] bool outside(std::size_t d) const
+      {
+        return offsets[d] <= -static_cast<std::int64_t>(rows) || offsets[d] >= static_cast<std::int64_t>(cols);
+      }
+
       //! \brief The first column of diagonal \p d in the matrix.
       [[nodiscard]] std::int64_t first(std::size_t d) const
       {
         return std::max<std::int64_t>(offsets[d], 0);
       }
 
-      //! \brief One past the last column stored of diagonal \p d in the matrix; no more than \ref first where it has none.
+      //! \brief One past the last column stored of diagonal \p d, not \ref outside, in the matrix; no more than \ref first where it has none.
       [[nodiscard]] std::int64_t last(std::size_t d) const
       {
-        return std::min(static_cast<std::int64_t>(std::min(width, cols)), static_cast<std::int64_t>(rows) + offsets[d]);
+        const auto stored {static_cast<std::int64_t>(std::min(width, cols))};
+        const auto height {static_cast<std::int64_t>(rows)};
+        return offsets[d] >= stored - height ? stored : height + offsets[d];
       }
     };
 
@@ -67,6 +74,9 @@ namespace numerical {
                      const std::size_t bottom {std::min(a.rows, top + height)};
                      std::fill(y + (top * width), y + (bottom * width), T {});
                      for (std::size_t d {0}; d < a.offsets.size(); ++d) {
+                       if (a.outside(d)) {
+                         continue;
+                       }
                        const std::int64_t offset {a.offsets[d]};
                        const std::int64_t begin  {std::max(a.first(d) - offset, static_cast<std::int64_t>(top))};
                        const std::int64_t end    {std::min(a.last(d) - offset, static_cast<std::int64_t>(bottom))};
@@ -91,11 +101,15 @@ namespace numerical {
     template <typename T>
     [[nodiscard]] csr_arrays<T> csr_from_dia(const dia_view<T>& a)
     {
-      std::vector<std::size_t> order(a.offsets.size());
-      std::iota(order.begin(), order.end(), std::size_t {0});
+      std::vector<std::size_t> order;
+      for (std::size_t d {0}; d < a.offsets.size(); ++d) {
+        if (!a.outside(d)) {
+          order.push_back(d);
+        }
+      }
       std::sort(order.begin(), order.end(), [&](std::size_t p, std::size_t q) { return a.offsets[p] < a.offsets[q]; });
       std::size_t most {0};
-      for (std::size_t d {0}; d < a.offsets.size(); ++d) {
+      for (const std::size_t d : order) {
         most += static_cast<std::size_t>(std::max<std::int64_t>(a.last(d) - a.first(d), 0));
       }
       csr_arrays<T> out {buffer<std::int64_t>(1, 0), buffer<std::int64_t>(most), buffer<T>(most)};
@@ -158,6 +172,9 @@ namespace numerical {
       const auto                each {[&](auto&& f) {
                                         for (std::size_t p {0}; p < a.offsets.size(); ++p) {
                                           for (std::size_t q {0}; q < b.offsets.size(); ++q) {
+                                            if (a.outside(p) || b.outside(q)) {
+                                              continue;
+                                            }
                                             // The columns of b whose element meets one of a's.
                                             const std::int64_t begin {std::max(b.first(q), a.first(p) + b.offsets[q])};
                                             const std::int64_t end   {std::min(b.last(q), a.last(p) + b.offsets[q])};

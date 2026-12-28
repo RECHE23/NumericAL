@@ -277,6 +277,9 @@ TEST(sparse_matrices_refuse_what_does_not_fit)
   EXPECT(refuses<std::complex<double>>());
   EXPECT(refuses<std::complex<float>>());
   EXPECT(refuses<std::int64_t>());
+  const std::vector<std::int64_t> none;
+  const std::vector<double>       no_values;
+  EXPECT_THROWS(static_cast<void>(numerical::detail::csr_from_triplets<double>(std::numeric_limits<std::size_t>::max(), 1, none, none, no_values)), numerical::dimension_error);
 }
 
 TEST(sparse_extremes_keep_a_nan_and_integers_wrap)

@@ -85,8 +85,14 @@ namespace numerical {
           return near + 1;
         }
       }
-      const auto inner {t.begin() + static_cast<std::ptrdiff_t>(k) + 1};
-      return std::distance(t.begin(), std::upper_bound(inner, t.begin() + static_cast<std::ptrdiff_t>(n), x)) - 1;
+      const auto     inner {t.begin() + static_cast<std::ptrdiff_t>(k) + 1};
+      std::ptrdiff_t l     {std::distance(t.begin(), std::upper_bound(inner, t.begin() + static_cast<std::ptrdiff_t>(n), x)) - 1};
+      // The base interval's end repeated in it: the last interval that is not empty, where SciPy's stays on an empty one. A
+      // spline of degree 0 may hold its last value there.
+      while (k > 0 && std::cmp_greater(l, k) && t[static_cast<std::size_t>(l)] == t[static_cast<std::size_t>(l) + 1]) {
+        --l;
+      }
+      return l;
     }
 
     /*!
@@ -455,11 +461,11 @@ namespace numerical {
       if (l < 0) {
         throw std::invalid_argument("Cannot insert a knot at " + std::to_string(x) + ".");
       }
-      const bool periodic {extrapolate_ == extrapolation::periodic};
-      auto       at       {static_cast<std::size_t>(l)};
-      if (t_[at] == t_[at + k_ + 1]) { // a knot of multiplicity past k + 1
-        --at;
+      if (t_[k_] == t_[count()]) {
+        throw std::invalid_argument("Cannot insert a knot in an empty base interval.");
       }
+      const bool periodic {extrapolate_ == extrapolation::periodic};
+      const auto at       {static_cast<std::size_t>(l)};
       if (periodic && at + 1 <= 2 * k_ && at + 1 + (2 * k_) >= t_.size()) {
         throw std::invalid_argument("Not enough internal knots.");
       }

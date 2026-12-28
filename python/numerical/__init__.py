@@ -11160,14 +11160,15 @@ def _array_ufunc(self, ufunc, method, *inputs, **kwargs):
     plain = _ufunc_operands(np, inputs, kwargs.get("out", ()))
     if plain is None:
         return NotImplemented
+    own = getattr(np, ufunc.__name__, None) is ufunc  # NumPy's, not one of its name: SciPy's, Numba's, an extension's
     if method == "__call__":
-        function = globals().get(ufunc.__name__)
+        function = globals().get(ufunc.__name__) if own else None
         if plain and function is not None and (not kwargs or _ufunc_defaults(kwargs)):
             try:
                 return function(*inputs)
             except TypeError:  # a dtype NumericAL does not compute on (a bool's arithmetic, a complex rint): NumPy's
                 pass
-    elif plain and method in ("reduce", "accumulate") and len(inputs) == 1:
+    elif own and plain and method in ("reduce", "accumulate") and len(inputs) == 1:
         function = (_UFUNC_REDUCE if method == "reduce" else _UFUNC_ACCUMULATE).get(ufunc.__name__)
         taken = ("axis", "dtype", "keepdims") if method == "reduce" else ("axis", "dtype")
         dtype = kwargs.get("dtype")

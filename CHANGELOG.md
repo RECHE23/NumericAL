@@ -24,6 +24,22 @@ numerical` takes the time it did.
   `ndarray` alone has (`flags`, `flat`, `view`): take `np.array` of the answer. A reduction (`np.mean(t)`) answers a Tensor of
   rank 0, not NumPy's scalar: pass `float(x)` to `json`, `statistics`, or to a list pandas makes a column of. `str` of an answer is a Tensor's, and pandas takes a
   mask, a key of `groupby` and `unique`'s operand as NumPy arrays only: `df[np.asarray(t > 0)]`.
+- **`np.linalg.inv`, `det`, `solve` and the other functions of a matrix raise `LinAlgError` for a `Tensor` that holds a NaN or an infinity**,
+  as `numerical`'s own of those names do, where NumPy's answered NaN; one such matrix refuses its whole stack. `np.asarray(t)` keeps
+  NumPy's answer.
+- **`numerical.fft.fftshift` and `ifftshift` keep an int64 or bool Tensor's dtype**, as NumPy's: they answered float64, which holds no
+  integer past 2^53 exactly.
+- **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
+  by Smith's method (`float` in `double`), scaled near the ends of the range, with C's Annex G for the infinities and
+  zeros, and the power as glibc's `cpow`, `exp(b log a)` by the library's own complex exponential and logarithm; both
+  were `std::complex`'s, each library's own. An infinite quotient, and one of parts near the ends of the range, may
+  change beyond its last bits: from a NaN or an infinity into the right value, in the changes seen.
+  The quotients' bits are now the same under Clang and GCC, on arm64 and
+  x86-64; the powers still follow the C library's real functions. On x86-64 Linux both keep their bits, but for `double`
+  quotients whose parts are past 2^960, under 2^−900 or infinite; on macOS four quotients in five of random numbers in
+  [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
+  under GCC, 4.0 → 9.
+  Python's operators, which are NumPy's loops, are not concerned.
 
 ### Added
 
@@ -175,6 +191,8 @@ numerical` takes the time it did.
   1.18.1: a 300 × 300 grid 252 ms (it was 510; SciPy 268), a 25 × 25 × 25 grid 459 (1845; 1179), a random matrix of order 2000 44 (452;
   134), a complex 20 × 20 × 20 grid 251 (SciPy 806). A band of 11 diagonals or a 100 × 100 grid still takes 1.1 to 1.4 times SciPy's
   time. One right-hand side is solved in half the time it took, and `eigsh` with `sigma` on a 100 × 100 grid in 63 ms for 97.
+- **`splu` and `spsolve` put a column nearly full last**, as SciPy's: a diagonal and one full column of order 20 000 take 2.4 ms for 690 on
+  one M1 Pro, and `quad`'s time follows its `limit` no more.
 - **`eigsh`, `eigs` and `svds` take about half the time**: the vectors kept lie in one array, orthogonalised against and turned in place, where
   each step gathered them anew. One M1 Pro, against SciPy 1.18.1, six eigenvalues of a 100 × 100 grid: `eigsh` 211 ms (it was 498; SciPy
   393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
@@ -185,6 +203,11 @@ numerical` takes the time it did.
 - **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
   complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
   element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
+- **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
+- **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
+- **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
+  integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0, and
+  `make_smoothing_spline` an infinite `lam`.
 
 ## 2026.12.16 — 2026-12-26
 

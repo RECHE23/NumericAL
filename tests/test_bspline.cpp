@@ -224,7 +224,7 @@ TEST(the_extrapolations_of_a_spline)
   EXPECT(near(numerical::b_spline_basis(t, 1, {3.0}, true), reals {-1.0, 2.0}));
   EXPECT(near(numerical::b_spline_basis(t, 1, {3.0}, true, true), reals {-1.0, 2.0}));
   // the last knot of the base interval past the multiplicity k + 1: no interval ends there, and the B-splines are zero
-  EXPECT(near(b_spline<double> {{0.0, 1.0, 2.0, 2.0, 2.0}, row({1.0, 1.0, 1.0}), 1}(row({1.5, 2.0})), reals {1.0, 0.0}));
+  EXPECT(near(b_spline<double> {{0.0, 1.0, 2.0, 2.0, 2.0}, row({1.0, 1.0, 1.0}), 1}(row({1.5, 2.0})), reals {1.0, 1.0}));
   EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {3.0})), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {quiet}, true)), std::invalid_argument);
 }
@@ -262,8 +262,7 @@ TEST(a_knot_inserted_leaves_the_spline)
     const b_spline<double> more   {s.insert_knot(x)};
     EXPECT(more.knots().size() == 10 && std::ranges::is_sorted(more.knots()));
     const tensor<double> got      {more(row(sites()))};
-    const std::size_t    compared {x == 4.0 ? held.size() - 2 : held.size()}; // the base interval's last knot past multiplicity 3
-    for (std::size_t i {0}; i < compared; ++i) {
+    for (std::size_t i {0}; i < held.size(); ++i) { // at the last knot too, past multiplicity 3
       EXPECT(near(got.origin()[i], held[i]));
     }
   }
@@ -272,6 +271,14 @@ TEST(a_knot_inserted_leaves_the_spline)
   EXPECT(std::ranges::all_of(items(twice.coefficients()), [](double v) { return std::isfinite(v); }));
   EXPECT_THROWS(static_cast<void>(s.insert_knot(4.5)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(s.insert_knot(quiet)), std::invalid_argument);
+  const b_spline<double> point {{1.0, 1.0}, tensor<double> {{1}, {5.0}}, 0};
+  EXPECT_THROWS(static_cast<void>(point.insert_knot(1.0)), std::invalid_argument);
+  for (std::size_t k {1}; k <= 7; ++k) { // no interval at all
+    for (const bool fused : {false, true}) {
+      const b_spline<double> none {reals((2 * k) + 2, 1.0), tensor<double> {{k + 1}, reals(k + 1, 5.0)}, k, extrapolation::extend, fused};
+      EXPECT(near(none(row({1.0})), reals {0.0}));
+    }
+  }
 
   reals x;
   reals y;

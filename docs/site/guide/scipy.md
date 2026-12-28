@@ -129,6 +129,9 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **Splines**: `make_lsq_spline` and `make_interp_spline` raise `LinAlgError` where the points leave a coefficient undetermined (Schoenberg
   and Whitney's condition), where SciPy 1.18 may answer with numbers rounding made. A periodic spline of complex values keeps their imaginary
   parts, which SciPy's loses, and `BSpline.integrate` takes complex coefficients.
+- **`BSpline` whose last base knot is repeated** takes at that knot, and past it, the last interval that is not empty: its integral and its
+  value there are the spline's, where SciPy 1.18's are 0.
+- **`quad`** takes no `scipy.LowLevelCallable`: give it a function.
 - **`solve_ivp` by `LSODA`** keeps to `min_step`, which SciPy 1.18 reads and leaves out; takes a step again, shorter, where the right-hand
   side gives NaN, where SciPy's takes the step; and fails once 500 steps in a row do not move the time, where SciPy's goes on from a state
   that may have grown past any use. Its message tells the cause of a failure, which SciPy's leaves to a warning.
@@ -138,11 +141,13 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`lil_array`, `dok_array`** hold Python's numbers, always of the array's dtype, and never share them with the array they are made from;
   `+=` and `*=` change a `dok_array` in place too, in the dtype it has. SciPy 1.18's `dok_array` raises `KeyError` where a position is
   given twice and assigned zero.
-- **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
+- **NumPy's ufuncs do not take a sparse array**: `np.sqrt(a)`, `np.abs(a)` raise `TypeError`, where SciPy's arrays answer. Use the array's own
+  methods, `a.sqrt()` and `abs(a)`.
+- **Indices are int64**; an array, a `kron` or a `reshape` whose positions pass them raises `OverflowError`; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
 ## What is not there
 
-- **`scipy.sparse`**: the older matrices (`csr_matrix` and its kin, whose `*` is a matrix product) and the functions that make them (`diags`,
+- **`scipy.sparse`**: the arrays' `resize`, `prune` and `check_format`; the older matrices (`csr_matrix` and its kin, whose `*` is a matrix product) and the functions that make them (`diags`,
   `eye`, `rand`): use the arrays and `diags_array`, `eye_array`, `random_array`.
 - **`scipy.sparse.linalg`**: `lobpcg`, `funm_multiply_krylov`, `LaplacianNd`.
 - **`scipy.integrate`**: the older `odeint` and `ode`; `solve_bvp`; `quad_vec`, `cubature`, `tanhsinh`, `nsum`, `fixed_quad`,

@@ -98,7 +98,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual((a.toarray().tolist(), a.blocksize, a.nnz, a.size, a.count_nonzero()), (dense, (2, 2), 12, 12, 11))
         self.assertEqual(repr(a), "<Block Sparse Row sparse array of dtype 'float64'\n\twith 12 stored elements (blocksize=2x2) and shape (4, 6)>")
         self.assertEqual(ns.bsr_array((BLOCKS, [0, 2, 1], [0, 2, 3])).shape, (4, 6))
-        self.assertTrue(a.has_canonical_format and a.has_sorted_indices and a.sorted_indices() is a)
+        self.assertTrue(a.has_canonical_format and a.has_sorted_indices and a.sorted_indices() is not a)
         scrambled = ns.bsr_array((BLOCKS, [2, 0, 1], [0, 2, 3]), shape=(4, 6))  # put in order
         self.assertEqual((scrambled.indices.tolist(), scrambled.data[0].tolist()), ([0, 2, 1], BLOCKS[1]))
         twice = ns.bsr_array((BLOCKS, [2, 2, 1], [0, 2, 3]), shape=(4, 6))  # and summed

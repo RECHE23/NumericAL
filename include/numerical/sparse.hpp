@@ -13,6 +13,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <span>
 #include <type_traits>
@@ -225,6 +226,9 @@ namespace numerical {
     {
       if (row.size() != values.size() || column.size() != values.size()) {
         throw dimension_error("sparse: the row, column and data arrays differ in length");
+      }
+      if (std::cmp_greater_equal(std::max(rows, cols), std::numeric_limits<std::int64_t>::max())) {
+        throw dimension_error("sparse: an extent is past the range of the indices");
       }
       check_sparse_indices(row, rows, "sparse: a row index is outside the shape");
       check_sparse_indices(column, cols, "sparse: a column index is outside the shape");

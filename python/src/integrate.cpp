@@ -63,8 +63,17 @@ namespace {
         PyObject* args_;
     };
 
+    // The lists of the subintervals made alone: `limit` elements of each are held, zero past those, for an infodict few ask for.
+    template <typename... Lists>
+    void cut(int intervals, Lists&... lists)
+    {
+        const auto made {static_cast<std::size_t>(std::max(intervals, 0))};
+        (lists.resize(std::min(lists.size(), made)), ...);
+    }
+
     quadrature_tuple as_tuple(numerical::quadrature_result&& r)
     {
+        cut(r.intervals, r.starts, r.ends, r.values, r.errors, r.order, r.levels);
         return {r.value,
                 r.error,
                 r.evaluations,
@@ -153,6 +162,7 @@ oscillatory_tuple quadrature_qawoe(PyObject* f, double a, double b, double omega
     const integrand               function {f, args};
     numerical::oscillatory_result r {numerical::quadrature_oscillatory(function, a, b, omega, integr, icall, maxp1,
                                                                        options_of(epsabs, epsrel, limit, fused), given ? &previous : nullptr)};
+    cut(r.intervals, r.starts, r.ends, r.values, r.errors, r.order, r.moment_levels);
     return {r.value,
             r.error,
             r.evaluations,
