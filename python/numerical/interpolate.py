@@ -66,7 +66,23 @@ def _order(nu):
     return _operator.index(nu)
 
 
-class PPoly:
+class _Curve:
+    """What a piecewise polynomial and a spline share: their C++ form, checked and copied once, at the first call."""
+
+    _prepared = None
+
+    def _held(self, make, first, second, *rest):
+        """``make(first, second, *rest)``, that of the last call where the two Tensors are the same objects and the rest is equal."""
+        held = self._prepared
+        if held is None or held[0] is not first or held[1] is not second or held[2] != rest:
+            self._prepared = held = first, second, rest, make(first, second, *rest)
+        return held[3]
+
+    def __getstate__(self):
+        return {name: value for name, value in self.__dict__.items() if name != "_prepared"}  # not for a copy or a pickle
+
+
+class PPoly(_Curve):
     """A piecewise polynomial in the local power basis, as ``scipy.interpolate.PPoly``: between ``x[i]`` and
     ``x[i + 1]``, ``sum(c[m, i] * (xp - x[i]) ** (k - m) for m in range(k + 1))``, `k` its degree.
 
@@ -154,7 +170,7 @@ class PPoly:
             raise ValueError("Order of derivative cannot be negative")
         extrapolate = self.extrapolate if extrapolate is None else _extrapolation(extrapolate)
         points = asarray(x if isinstance(x, Tensor) else asarray(x), "float64")
-        out = _numerical._ppoly_call(self.c, self.x, points, nu, _EXTRAPOLATE[extrapolate], _fuses())
+        out = _numerical._curve_call(self._held(_numerical._ppoly, self.c, self.x, _fuses()), points, nu, _EXTRAPOLATE[extrapolate])
         if self.axis != 0:
             ndim = points.ndim
             order = list(range(out.ndim))
@@ -186,7 +202,7 @@ class PPoly:
         a, b = float(a), float(b)
         if a != a or b != b:
             raise ValueError("Integral bounds not in order")
-        return _numerical._ppoly_integrate(self.c, self.x, a, b, _EXTRAPOLATE[extrapolate], _fuses())
+        return _numerical._curve_integrate(self._held(_numerical._ppoly, self.c, self.x, _fuses()), a, b, _EXTRAPOLATE[extrapolate])
 
 
 def _prepare_input(x, y, axis, dydx=None):
@@ -419,7 +435,7 @@ def _doubles(x, check_finite=False):
     return x
 
 
-class BSpline:
+class BSpline(_Curve):
     """A spline in the B-spline basis, as ``scipy.interpolate.BSpline``: ``sum(c[j] * B[j](x) for j in range(n))``, the
     ``B[j]`` the B-splines of degree `k` over the knots `t`, ``n = len(t) - k - 1``, on the base interval
     ``t[k] .. t[n]``.
@@ -551,7 +567,7 @@ class BSpline:
             raise NotImplementedError(f"Cannot do derivative order nu= {nu}")
         extrapolate = self.extrapolate if extrapolate is None else _extrapolation(extrapolate)
         points = asarray(x if isinstance(x, Tensor) else asarray(x), "float64")
-        out = _numerical._bspline_call(self.t, self.c, self.k, points, nu, _EXTRAPOLATE[extrapolate], _fuses())
+        out = _numerical._curve_call(self._held(_numerical._bspline, self.t, self.c, self.k, _fuses()), points, nu, _EXTRAPOLATE[extrapolate])
         if self.axis != 0:
             ndim = points.ndim
             order = list(range(out.ndim))
@@ -583,7 +599,7 @@ class BSpline:
         interpolation axis; the spline zero past the base interval without extrapolation; a periodic spline's taken over
         whole periods and the rest."""
         extrapolate = self.extrapolate if extrapolate is None else _extrapolation(extrapolate)
-        return _numerical._bspline_integrate(self.t, self.c, self.k, float(a), float(b), _EXTRAPOLATE[extrapolate], _fuses())
+        return _numerical._curve_integrate(self._held(_numerical._bspline, self.t, self.c, self.k, _fuses()), float(a), float(b), _EXTRAPOLATE[extrapolate])
 
     @classmethod
     def from_power_basis(cls, pp, bc_type="not-a-knot"):

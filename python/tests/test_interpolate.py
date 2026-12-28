@@ -4,7 +4,9 @@ multiply-adds fused where its build fuses them); CubicSpline to the bit where Sc
 (the tridiagonal solve LAPACK's gtsv) but for three points not-a-knot at both ends (SciPy's dense solve), within
 rounding elsewhere; SciPy's refusals, their types and messages."""
 
+import copy
 import math
+import pickle
 import platform
 import unittest
 
@@ -200,6 +202,46 @@ class PeriodicEnds(unittest.TestCase):
         for a, b in ((0, 2), (0.5, 1.5), (-3.25, 7.5), (1.5, 0.5)):
             self.assertAlmostEqual(abs(falling.integrate(a, b).item()), abs(rising.integrate(a, b).item()), places=12)
         self.assertEqual(falling([0.5, 1.5, 2.5, -0.5]).tolist(), rising([0.5, 1.5, 2.5, -0.5]).tolist())
+
+
+class OneCheckForManyCalls(unittest.TestCase):
+    """A curve is checked and copied at its first call alone, and again where its parts are others."""
+
+    def curves(self):
+        x = numerical.linspace(0.0, 1.0, 9)
+        return (numerical.interpolate.CubicSpline(x, numerical.sin(x)), numerical.interpolate.make_interp_spline(x, numerical.sin(x)),
+                numerical.interpolate.PPoly(numerical.ones((2, 8)) * (1 + 2j), x))
+
+    def test_other_parts_are_seen(self):
+        for curve in self.curves():
+            before, whole = curve(0.3).item(), curve.integrate(0.0, 1.0).item()
+            curve.c = curve.c * 2.0
+            self.assertEqual(curve(0.3).item(), 2.0 * before)
+            self.assertEqual(curve.integrate(0.0, 1.0).item(), 2.0 * whole)
+
+    def test_a_copy_and_a_pickle(self):
+        for curve in self.curves():
+            here = curve([0.1, 0.9]).tolist()
+            for other in (copy.copy(curve), copy.deepcopy(curve), pickle.loads(pickle.dumps(curve))):
+                self.assertEqual(other([0.1, 0.9]).tolist(), here)
+
+    def test_the_parts_are_not_read_again(self):
+        x = numerical.arange(400001.0)
+        curve = numerical.interpolate.PPoly(numerical.ones((4, 400000)), x)
+        curve(0.5)
+        made = curve._prepared[3]
+        curve(1.5, 1)
+        curve.integrate(0.0, 2.0)
+        self.assertIs(curve._prepared[3], made)
+
+    def test_what_the_extension_refuses(self):
+        curve = numerical._numerical._ppoly(numerical.ones((2, 1)), numerical.asarray([0.0, 1.0]), False)
+        point = numerical.asarray([0.5])
+        call, integrate = numerical._numerical._curve_call, numerical._numerical._curve_integrate
+        self.assertRaises(ValueError, call, curve, point, -1, 1)
+        self.assertRaises(ValueError, call, curve, point, 0, 3)
+        self.assertRaises(ValueError, integrate, curve, 0.0, 1.0, -1)
+        self.assertRaises(ValueError, call, object(), point, 0, 1)
 
 
 if __name__ == "__main__":

@@ -132,16 +132,12 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&rsf2csf>("rsf2csf", "rsf2csf(T, Z) -> (T, Z)\nA real Schur form made complex, as scipy.linalg.rsf2csf.");
     m.def<&solve_toeplitz>("solve_toeplitz", "solve_toeplitz(c, r, b) -> Tensor\nThe solution of a Toeplitz system by Levinson's recursion, as scipy.linalg.solve_toeplitz.");
     m.def<&solve_circulant>("solve_circulant", "solve_circulant(c, b, least_squares, tol) -> Tensor\nThe solution of a circulant system by the FFT, as scipy.linalg.solve_circulant.");
-    m.def<&ppoly_call>("_ppoly_call", "_ppoly_call(c, x, points, nu, extrapolate, fused) -> Tensor\nThe nu-th derivative of a piecewise polynomial at the points, as scipy.interpolate.PPoly.__call__.");
     m.def<&ppoly_derivative>("_ppoly_derivative", "_ppoly_derivative(c, x, nu, fused) -> Tensor\nThe coefficients of a piecewise polynomial's nu-th derivative (its antiderivative for a negative nu), as scipy.interpolate.PPoly's.");
-    m.def<&ppoly_integrate>("_ppoly_integrate", "_ppoly_integrate(c, x, a, b, extrapolate, fused) -> Tensor\nA piecewise polynomial's integral from a to b, as scipy.interpolate.PPoly.integrate.");
     m.def<&cubic_hermite>("_cubic_hermite", "_cubic_hermite(x, y, dydx) -> Tensor\nThe coefficients of scipy.interpolate.CubicHermiteSpline.");
     m.def<&cubic_spline>("_cubic_spline", "_cubic_spline(x, y, start, start_value, end, end_value) -> Tensor\nThe coefficients of scipy.interpolate.CubicSpline, each end 0 not-a-knot, 1 periodic, 2 first or 3 second derivative.");
     m.def<&pchip>("_pchip", "_pchip(x, y) -> Tensor\nThe coefficients of scipy.interpolate.PchipInterpolator.");
     m.def<&akima>("_akima", "_akima(x, y, modified) -> Tensor\nThe coefficients of scipy.interpolate.Akima1DInterpolator (makima where modified).");
-    m.def<&bspline_call>("_bspline_call", "_bspline_call(t, c, k, points, nu, extrapolate, fused) -> Tensor\nThe nu-th derivative of a spline at the points, as scipy.interpolate.BSpline.");
     m.def<&bspline_derivative>("_bspline_derivative", "_bspline_derivative(t, c, k, nu) -> Tensor\nThe coefficients of a spline's nu-th derivative (its antiderivative for a negative nu).");
-    m.def<&bspline_integrate>("_bspline_integrate", "_bspline_integrate(t, c, k, a, b, extrapolate, fused) -> Tensor\nA spline's integral from a to b.");
     m.def<&bspline_insert>("_bspline_insert", "_bspline_insert(t, c, k, x, periodic, knots) -> Tensor\nThe knots, or the coefficients, of a spline with the knot x once more.");
     m.def<&bspline_piecewise>("_bspline_piecewise", "_bspline_piecewise(t, c, k, fused) -> Tensor\nThe coefficients of a spline as a piecewise polynomial over its knots.");
     m.def<&bspline_of>("_bspline_of", "_bspline_of(c, x, t) -> Tensor\nThe coefficients over the knots t of a piecewise polynomial.");
@@ -228,6 +224,11 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_krylov_combine(basis, by) -> Tensor\nThe combinations of the first vectors by the rows of `by`.");
     m.raw("_krylov_turn", module_krylov_turn, METH_VARARGS,
           "_krylov_turn(basis, by) -> None\nThose in the place of the basis, the vector after the first ones kept last.");
+    m.raw("_ppoly", module_ppoly, METH_VARARGS, "_ppoly(c, x, fused) -> capsule\nA piecewise polynomial checked once, for _curve_call and _curve_integrate.");
+    m.raw("_bspline", module_bspline, METH_VARARGS, "_bspline(t, c, k, fused) -> capsule\nA spline checked once, for _curve_call and _curve_integrate.");
+    m.raw("_curve_call", module_curve_call, METH_VARARGS,
+          "_curve_call(curve, points, nu, extrapolate) -> Tensor\nThe nu-th derivative at the points, extrapolate 0 (none), 1 (extend) or 2 (periodic).");
+    m.raw("_curve_integrate", module_curve_integrate, METH_VARARGS, "_curve_integrate(curve, a, b, extrapolate) -> Tensor\nThe integral from a to b.");
     m.raw("_lsoda", module_lsoda, METH_VARARGS,
           "_lsoda(t0, y0, end, rtol, atol, first_step, min_step, max_step, lower, upper) -> capsule\nODEPACK's lsoda from t0, where the state is y0, to end; lower -1 for a full Jacobian.");
     m.raw("_lsoda_step", module_lsoda_step, METH_VARARGS,

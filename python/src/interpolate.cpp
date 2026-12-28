@@ -34,30 +34,11 @@ namespace {
     }
 } // namespace
 
-// _ppoly_call(c, x, points, nu, extrapolate, fused) -> Tensor: the nu-th derivative at the float64 points, extrapolate
-// 0 (none), 1 (extend) or 2 (periodic), of shape points.shape + c.shape[2:]; fused where SciPy's build contracts each
-// real term into one multiply-add.
-any_tensor ppoly_call(const any_tensor& c, const any_tensor& x, const any_tensor& points, int nu, int extrapolate, bool fused)
-{
-    if (points.index() != 0) {
-        throw std::runtime_error("_ppoly_call expects float64 points");
-    }
-    const auto&                  at {std::get<real_tensor>(points)};
-    const sb::scoped_gil_release unlocked {releases_gil(at.size() * count_of(c) / std::max<std::size_t>(1, shape_of(c)[1]))};
-    return on_piecewise(c, x, extrapolate, fused, [&](const auto& p) { return p(at, nu); });
-}
-
 // _ppoly_derivative(c, x, nu, fused) -> Tensor: the coefficients of the nu-th derivative (the antiderivative for a negative
 // nu), over the same breakpoints.
 any_tensor ppoly_derivative(const any_tensor& c, const any_tensor& x, int nu, bool fused)
 {
     return on_piecewise(c, x, 1, fused, [&](const auto& p) { return p.derivative(nu).coefficients(); });
-}
-
-// _ppoly_integrate(c, x, a, b, extrapolate, fused) -> Tensor: the integral from a to b, of shape c.shape[2:].
-any_tensor ppoly_integrate(const any_tensor& c, const any_tensor& x, double a, double b, int extrapolate, bool fused)
-{
-    return on_piecewise(c, x, extrapolate, fused, [&](const auto& p) { return p.integrate(a, b); });
 }
 
 namespace {
@@ -177,18 +158,6 @@ namespace {
     }
 } // namespace
 
-// _bspline_call(t, c, k, points, nu, extrapolate, fused) -> Tensor: the nu-th derivative at the float64 points, of shape
-// points.shape + c.shape[1:].
-any_tensor bspline_call(const any_tensor& t, const any_tensor& c, int k, const any_tensor& points, int nu, int extrapolate, bool fused)
-{
-    if (points.index() != 0 || nu < 0) {
-        throw std::runtime_error("_bspline_call expects float64 points and an order of 0 or more");
-    }
-    const auto&                  at {std::get<real_tensor>(points)};
-    const sb::scoped_gil_release unlocked {releases_gil(at.size() * count_of(c) / std::max<std::size_t>(1, shape_of(c)[0]))};
-    return on_spline(t, c, k, extrapolate, fused, [&](const auto& s) { return s(at, static_cast<std::size_t>(nu)); });
-}
-
 // _bspline_derivative(t, c, k, nu) -> Tensor: the coefficients of the nu-th derivative (the antiderivative for a negative
 // nu); its knots are t less nu at each end (or -nu more of them).
 any_tensor bspline_derivative(const any_tensor& t, const any_tensor& c, int k, int nu)
@@ -198,10 +167,155 @@ any_tensor bspline_derivative(const any_tensor& t, const any_tensor& c, int k, i
     });
 }
 
-// _bspline_integrate(t, c, k, a, b, extrapolate, fused) -> Tensor: the integral from a to b, of shape c.shape[1:].
-any_tensor bspline_integrate(const any_tensor& t, const any_tensor& c, int k, double a, double b, int extrapolate, bool fused)
+namespace {
+
+    // A piecewise polynomial or a spline checked once, for its calls to evaluate: what _ppoly and _bspline hold in a capsule.
+    using held_curve = std::variant<numerical::piecewise_polynomial<double>, numerical::piecewise_polynomial<std::complex<double>>,
+                                    numerical::b_spline<double>, numerical::b_spline<std::complex<double>>>;
+
+    constexpr const char* curve_name {"numerical._curve"};
+
+    void destroy_curve(PyObject* capsule)
+    {
+        delete static_cast<held_curve*>(PyCapsule_GetPointer(capsule, curve_name));
+    }
+
+    template <typename Make>
+    PyObject* curve_capsule(const Make& make)
+    {
+        try {
+            auto            held {std::make_unique<held_curve>(make())};
+            PyObject* const capsule {PyCapsule_New(held.get(), curve_name, destroy_curve)};
+            if (capsule != nullptr) {
+                static_cast<void>(held.release());
+            }
+            return capsule;
+        }
+        catch (...) {
+            return set_cpp_error();
+        }
+    }
+
+    // What the capsule holds, and the extrapolation asked, or a null pointer with a Python error set.
+    const held_curve* curve_of(PyObject* capsule, int extrapolate)
+    {
+        const auto* const held {static_cast<const held_curve*>(PyCapsule_GetPointer(capsule, curve_name))};
+        if (held != nullptr && (extrapolate < 0 || extrapolate > 2)) {
+            PyErr_SetString(PyExc_ValueError, "extrapolate is 0, 1 or 2");
+            return nullptr;
+        }
+        return held;
+    }
+} // namespace
+
+// _ppoly(c, x, fused) -> capsule: the piecewise polynomial of the coefficients (k, m, ...) over the breakpoints, checked; fused
+// where SciPy's build contracts each real term into one multiply-add.
+PyObject* module_ppoly(PyObject* /*self*/, PyObject* args)
 {
-    return on_spline(t, c, k, extrapolate, fused, [&](const auto& s) { return s.integrate(a, b); });
+    PyObject* c {nullptr};
+    PyObject* x {nullptr};
+    int       fused {0};
+    if (PyArg_ParseTuple(args, "OOp", &c, &x, &fused) == 0) {
+        return nullptr;
+    }
+    const any_tensor* const coefficients {as_tensor(c)};
+    const any_tensor* const breaks {coefficients == nullptr ? nullptr : as_tensor(x)};
+    if (breaks == nullptr) {
+        return nullptr;
+    }
+    return curve_capsule([&]() -> held_curve {
+        require_piecewise(*coefficients, *breaks, 1);
+        if (is_complex(*coefficients)) {
+            return piecewise<std::complex<double>>(*coefficients, *breaks, 1, fused != 0);
+        }
+        return piecewise<double>(*coefficients, *breaks, 1, fused != 0);
+    });
+}
+
+// _bspline(t, c, k, fused) -> capsule: the spline of the knots, the coefficients (n or more, ...) and the degree, checked.
+PyObject* module_bspline(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* t {nullptr};
+    PyObject* c {nullptr};
+    int       k {0};
+    int       fused {0};
+    if (PyArg_ParseTuple(args, "OOip", &t, &c, &k, &fused) == 0) {
+        return nullptr;
+    }
+    const any_tensor* const knots {as_tensor(t)};
+    const any_tensor* const coefficients {knots == nullptr ? nullptr : as_tensor(c)};
+    if (coefficients == nullptr) {
+        return nullptr;
+    }
+    return curve_capsule([&]() -> held_curve {
+        std::optional<held_curve> held;
+        static_cast<void>(on_spline(*knots, *coefficients, k, 1, fused != 0, [&held](const auto& s) {
+            held.emplace(s);
+            return real_tensor {{0}, numerical::buffer<double> {}};
+        }));
+        return std::move(*held);
+    });
+}
+
+// _curve_call(curve, points, nu, extrapolate) -> Tensor: the nu-th derivative at the float64 points, extrapolate 0 (none), 1
+// (extend) or 2 (periodic), of shape points.shape and the coefficients' trailing axes.
+PyObject* module_curve_call(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* capsule {nullptr};
+    PyObject* where {nullptr};
+    int       nu {0};
+    int       extrapolate {0};
+    if (PyArg_ParseTuple(args, "OOii", &capsule, &where, &nu, &extrapolate) == 0) {
+        return nullptr;
+    }
+    const held_curve* const held {curve_of(capsule, extrapolate)};
+    const any_tensor* const points {held == nullptr ? nullptr : as_tensor(where)};
+    if (points == nullptr) {
+        return nullptr;
+    }
+    if (points->index() != 0 || nu < 0) {
+        PyErr_SetString(PyExc_ValueError, "_curve_call expects float64 points and an order of 0 or more");
+        return nullptr;
+    }
+    try {
+        const auto&               at {std::get<real_tensor>(*points)};
+        std::optional<any_tensor> out;
+        std::visit([&](const auto& curve) {
+            const sb::scoped_gil_release unlocked {releases_gil(at.size() * curve.columns())};
+            if constexpr (requires { curve.degrees(); }) {
+                out.emplace(curve(at, nu, static_cast<numerical::extrapolation>(extrapolate)));
+            }
+            else {
+                out.emplace(curve(at, static_cast<std::size_t>(nu), static_cast<numerical::extrapolation>(extrapolate)));
+            }
+        }, *held);
+        return wrap(std::move(*out));
+    }
+    catch (...) {
+        return set_cpp_error();
+    }
+}
+
+// _curve_integrate(curve, a, b, extrapolate) -> Tensor: the integral from a to b, of the shape of the coefficients' trailing axes.
+PyObject* module_curve_integrate(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* capsule {nullptr};
+    double    a {0.0};
+    double    b {0.0};
+    int       extrapolate {0};
+    if (PyArg_ParseTuple(args, "Oddi", &capsule, &a, &b, &extrapolate) == 0) {
+        return nullptr;
+    }
+    const held_curve* const held {curve_of(capsule, extrapolate)};
+    if (held == nullptr) {
+        return nullptr;
+    }
+    try {
+        return wrap(std::visit([&](const auto& curve) { return any_tensor {curve.integrate(a, b, static_cast<numerical::extrapolation>(extrapolate))}; }, *held));
+    }
+    catch (...) {
+        return set_cpp_error();
+    }
 }
 
 // _bspline_insert(t, c, k, x, periodic, knots) -> Tensor: the knots (where knots) or the coefficients with x inserted.
