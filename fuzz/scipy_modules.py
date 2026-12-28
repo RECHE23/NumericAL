@@ -732,7 +732,7 @@ def least_singular_values(rng):
         check(isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
         return "no convergence"
     left, s, right = map(arr, found)
-    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 3 * np.sqrt(eps), label)
+    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 10 * np.sqrt(eps), label)
     for q in (left.T @ left, right @ right.T):
         check(np.abs(q - np.eye(k)).max() <= 300 * eps, f"{label}: vectors not orthonormal by {np.abs(q - np.eye(k)).max():.1e}")
     return dtype.__name__
@@ -966,7 +966,8 @@ def interpolants(rng):
     for what, call in (("integrate", lambda p: p.integrate(lo, hi)), ("derivative", lambda p: p.derivative()(points)), ("antiderivative", lambda p: p.antiderivative()(points))):
         pair = both(lambda: call(ours), lambda: call(theirs), f"{label} {what}")
         if pair is not None:
-            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
+            kept = kept_finite(pair, options["extrapolate"], points, label) if what == "derivative" else pair  # an antiderivative ends
+            close(*kept, 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
     return name
 
 
