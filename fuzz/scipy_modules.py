@@ -956,13 +956,22 @@ def interpolants(rng):
     for order in range(4):
         pair = both(lambda: ours(points, order), lambda: theirs(points, order), f"{label} derivative {order}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
+            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
     lo, hi = (float(v) for v in rng.uniform(x[0] - 1, x[-1] + 1, 2))
     for what, call in (("integrate", lambda p: p.integrate(lo, hi)), ("derivative", lambda p: p.derivative()(points)), ("antiderivative", lambda p: p.antiderivative()(points))):
         pair = both(lambda: call(ours), lambda: call(theirs), f"{label} {what}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
+            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
     return name
+
+
+def kept_finite(pair, extrapolate, points, label):
+    """Both answers, without the points SciPy makes NaN of a periodic interpolant by a rounding of its bounds: ours never are."""
+    ours, theirs = map(arr, pair)
+    if extrapolate != "periodic" or not np.isfinite(points).all():
+        return ours, theirs
+    check(np.isfinite(ours).all(), f"{label}: a finite point of a periodic interpolant is NaN")
+    return np.where(np.isnan(theirs), 0, ours), np.where(np.isnan(theirs), 0, theirs)
 
 
 @family(4)
@@ -985,9 +994,17 @@ def splines(rng):
         return "refused"
     ours, theirs = pair
     x = np.concatenate([rng.uniform(t[0] - 1, t[-1] + 1, 9), t, [np.nan]])
+    first, last = t[k], t[n]
+    if k > 0 and t[n - 1] == last:  # SciPy's take the polynomial of an empty interval from the last base knot on, 0: the last that is not empty is right
+        wide = np.flatnonzero(t < last)[-1]
+        width, whole = last - t[wide], np_i.BSpline(t, c, k, True)
+        nodes = np.cos(np.pi * (np.arange(k + 1) + 0.5) / (k + 1)) / 2 + 0.5  # in the last interval, its polynomial through them
+        lagrange = np.array([np.prod([(1 - b) / (a - b) for b in nodes if b != a]) for a in nodes])
+        inner = arr(whole(t[wide] + width * nodes))
+        close(whole(last), np.tensordot(lagrange, inner, 1), 1e-7, 1e-7 * (np.abs(inner).max() + 1e-300), f"{label} at its repeated end")
+        x = np.concatenate([rng.uniform(first, last, 9), t[(t >= first) & (t < last)], [np.nan]])
     for nu in range(k + 1):
         close(ours(x, nu), theirs(x, nu), 0, 0, f"{label} derivative {nu}")
-    first, last = t[k], t[n]
     inside = np.sort(rng.uniform(first, last, 8))
     values = arr(np_i.BSpline(t, given, k, True, axis)(inside))
     scale = np.abs(c).max() + 1e-300
