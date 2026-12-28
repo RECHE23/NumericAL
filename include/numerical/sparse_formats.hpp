@@ -43,12 +43,12 @@ namespace numerical {
         return std::max<std::int64_t>(offsets[d], 0);
       }
 
-      //! \brief One past the last column stored of diagonal \p d in the matrix; no more than \ref first where it has none.
+      //! \brief One past the last column stored of diagonal \p d, not \ref outside, in the matrix; no more than \ref first where it has none.
       [[nodiscard]] std::int64_t last(std::size_t d) const
       {
         const auto stored {static_cast<std::int64_t>(std::min(width, cols))};
         const auto height {static_cast<std::int64_t>(rows)};
-        return outside(d) ? first(d) : offsets[d] >= stored - height ? stored : height + offsets[d];
+        return offsets[d] >= stored - height ? stored : height + offsets[d];
       }
     };
 
