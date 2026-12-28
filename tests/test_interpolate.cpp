@@ -370,6 +370,11 @@ TEST(integrals_are_exact_signed_and_periodic_as_scipys)
   EXPECT(holds(periodic.integrate(3.0, 13.0), {142.0}));
   EXPECT(holds(periodic.integrate(1.0, 2.0), {1.75}));
   EXPECT(holds(periodic.integrate(14.0, 1.0), {-157.75}));
+  const piecewise_polynomial<double> round {tensor<double> {{1, 2}, {1.0, 3.0}}, {2.0, 1.0, 0.0}, extrapolation::periodic};
+  EXPECT(holds(round.integrate(0.0, 2.0), {4.0}) && holds(round.integrate(0.5, 5.0), {9.5}));
+  const double                       under {std::nextafter(0.1, 0.0)};
+  const piecewise_polynomial<double> ends  {tensor<double> {{1, 2}, {1.0, 3.0}}, {0.1, 0.4, 1.7}, extrapolation::periodic};
+  EXPECT(std::isfinite(ends(tensor<double> {{1}, {under}}).data()[0]) && std::isfinite(ends.integrate(under, 1.0).data()[0]));
   EXPECT_THROWS(static_cast<void>(p.integrate(quiet, 1.0)), std::invalid_argument);
   EXPECT_THROWS(static_cast<void>(p.integrate(0.0, quiet)), std::invalid_argument);
   const piecewise_polynomial<C> complex_p {tensor<C> {{1, 1}, {C {1.0, -2.0}}}, {0.0, 1.0}};

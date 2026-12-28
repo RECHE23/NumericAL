@@ -175,10 +175,20 @@ numerical` takes the time it did.
   1.18.1: a 300 × 300 grid 252 ms (it was 510; SciPy 268), a 25 × 25 × 25 grid 459 (1845; 1179), a random matrix of order 2000 44 (452;
   134), a complex 20 × 20 × 20 grid 251 (SciPy 806). A band of 11 diagonals or a 100 × 100 grid still takes 1.1 to 1.4 times SciPy's
   time. One right-hand side is solved in half the time it took, and `eigsh` with `sigma` on a 100 × 100 grid in 63 ms for 97.
+- **`splu` and `spsolve` put a column nearly full last**, as SciPy's: a diagonal and one full column of order 20 000 take 2.4 ms for 690 on
+  one M1 Pro, and `quad`'s time follows its `limit` no more.
 - **`eigsh`, `eigs` and `svds` take about half the time**: the vectors kept lie in one array, orthogonalised against and turned in place, where
   each step gathered them anew. One M1 Pro, against SciPy 1.18.1, six eigenvalues of a 100 × 100 grid: `eigsh` 211 ms (it was 498; SciPy
   393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
   times SciPy's time, most of it in the factorisation and its solutions. The last bits change, and the first vector drawn by default.
+
+### Fixed
+
+- **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
+- **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
+- **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
+  integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0, and
+  `make_smoothing_spline` an infinite `lam`.
 
 ## 2026.12.16 — 2026-12-26
 

@@ -348,7 +348,7 @@ namespace numerical {
                              const std::size_t last {std::min(count, (part + 1) * detail::elementwise_chunk)};
                              for (std::size_t i {part * detail::elementwise_chunk}; i < last; ++i) {
                                const double x {extrapolate == extrapolation::periodic
-                                                 ? x_.front() + detail::floored_remainder(at[i] - x_.front(), x_.back() - x_.front())
+                                                 ? wrapped(at[i])
                                                  : at[i]};
                                const std::ptrdiff_t interval {detail::piecewise_interval(x_.data(), x_.size(), x,
                                                                                          extrapolate == extrapolation::extend)};
@@ -462,8 +462,8 @@ namespace numerical {
       }
       std::vector<T> total;
       if (extrapolate == extrapolation::periodic) {
-        const double xs       {x_.front()};
-        const double xe       {x_.back()};
+        const double xs       {std::min(x_.front(), x_.back())}; // falling breakpoints in rising order
+        const double xe       {std::max(x_.front(), x_.back())};
         const double period   {xe - xs};
         const double interval {b - a};
         const double periods  {detail::floored_quotient(interval, period)};
@@ -477,12 +477,12 @@ namespace numerical {
         else {
           total.assign(columns(), T {});
         }
-        a = xs + detail::floored_remainder(a - xs, period);
+        a = std::min(xs + detail::floored_remainder(a - xs, period), xe); // no further, by a rounding
         b = a + left;
         const std::vector<T> rest {integral(a, std::min(b, xe), false)};
         std::ranges::transform(total, rest, total.begin(), std::plus<> {});
         if (b > xe) {
-          const std::vector<T> wrapped {integral(xs, ((xs + left) + a) - xe, false)};
+          const std::vector<T> wrapped {integral(xs, std::clamp(((xs + left) + a) - xe, xs, xe), false)};
           std::ranges::transform(total, wrapped, total.begin(), std::plus<> {});
         }
       }
@@ -494,6 +494,15 @@ namespace numerical {
     }
 
   private:
+
+    //! \brief \p x brought into the breakpoints' interval by a whole number of its lengths, and no further by a rounding.
+    [[nodiscard]] double wrapped(double x) const
+    {
+      const double first {x_.front()};
+      const double last  {x_.back()};
+      const double point {first + detail::floored_remainder(x - first, last - first)};
+      return std::isnan(point) ? point : std::clamp(point, std::min(first, last), std::max(first, last));
+    }
 
     //! \brief SciPy's `_ppoly.integrate` for `a ≤ b`: each column's sum of its intervals' antiderivatives' rises.
     [[nodiscard]] std::vector<T> integral(double a,

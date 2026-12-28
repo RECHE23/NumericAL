@@ -398,7 +398,7 @@ class CubicSpline(CubicHermiteSpline):
                                      f"{expected_deriv_shape}.")
                 if deriv_value.dtype.startswith("complex"):
                     y = asarray(y, "complex128")
-                validated.append((deriv_order + 1, deriv_value))
+                validated.append((int(deriv_order) + 1, deriv_value))
         return validated, y
 
 
@@ -533,6 +533,8 @@ class BSpline:
             raise ValueError(f"Out of bounds w/ x = {x}.")
         data = _numerical._bspline_basis(t, k, x, True, _fuses())
         offsets = _root.searchsorted(t[k + 1:n], x, side="right")
+        if k > 0:  # the last interval of the base that is not empty
+            offsets = _root.minimum(offsets, _root.searchsorted(t[k:n], last, side="left").item() - 1)
         indices = (offsets[:, None] + _root.arange(k + 1)).reshape(-1)
         return csr_array._canonical(_root.arange(x.size + 1) * (k + 1), indices, data.reshape(-1), (x.size, n))
 
@@ -835,7 +837,7 @@ def make_smoothing_spline(x, y, w=None, lam=None, *, axis=0):
         raise ValueError("Invalid vector of weights")
     if x.size <= 4:
         raise ValueError("``x`` and ``y`` length must be at least 5")
-    if lam is not None and not lam >= 0:
+    if lam is not None and not 0 <= lam < float("inf"):
         raise ValueError("Regularization parameter should be non-negative")
     y = _root.moveaxis(y, axis, 0)
     c = _solved(_numerical._spline_smoothing, x, y, w, float("nan") if lam is None else float(lam))

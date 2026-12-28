@@ -182,5 +182,25 @@ class TestWithoutSciPy(unittest.TestCase):
         self.assertEqual(p.extrapolate, False)
 
 
+
+class PeriodicEnds(unittest.TestCase):
+    def test_no_finite_point_is_nan(self):
+        for scale in (1e-3, 0.7, 13.0):
+            for shift in range(40):
+                x = [scale * (v + 0.1 * shift) for v in (0.0, 0.3, 1.1, 1.7)]
+                p = ni.PPoly([[1.0, 2.0, 3.0]], x, "periodic")
+                below = math.nextafter(x[0], -math.inf)
+                for point in (below, x[0] - 1e-17, x[-1], math.nextafter(x[-1], math.inf)):
+                    self.assertFalse(math.isnan(p(point).item()), (scale, shift, point))
+                    self.assertFalse(math.isnan(p.integrate(point, point + scale).item()), (scale, shift, point))
+
+    def test_falling_breakpoints(self):
+        rising = ni.PPoly([[3.0, 1.0]], [0.0, 1.0, 2.0], "periodic")
+        falling = ni.PPoly([[1.0, 3.0]], [2.0, 1.0, 0.0], "periodic")
+        for a, b in ((0, 2), (0.5, 1.5), (-3.25, 7.5), (1.5, 0.5)):
+            self.assertAlmostEqual(abs(falling.integrate(a, b).item()), abs(rising.integrate(a, b).item()), places=12)
+        self.assertEqual(falling([0.5, 1.5, 2.5, -0.5]).tolist(), rising([0.5, 1.5, 2.5, -0.5]).tolist())
+
+
 if __name__ == "__main__":
     unittest.main()

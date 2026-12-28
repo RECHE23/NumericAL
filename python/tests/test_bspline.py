@@ -209,6 +209,27 @@ class TestAgainstSciPy(unittest.TestCase):
         self.assertEqual((got.shape, got.dtype), (want.shape, want.dtype), label)
         self.assertTrue(np.array_equal(got, want, equal_nan=True), label)
 
+    def _continues(self, spline, t, k, n):
+        """A repeated end: the values and the integral there are the last interval's that is not empty."""
+        before = t[t < t[n]][-1]
+        inside = np.linspace(before, t[n], k + 2)[:-1]
+        c = np.asarray(spline(inside)).reshape(k + 1, -1)
+        want = np.stack([np.polyval(np.polyfit(inside - before, column, k), t[n] - before) for column in c.T])
+        if spline.extrapolate != "periodic":
+            _near(self, np.asarray(spline(t[n])).reshape(-1), want, 1e-6)
+
+    def test_a_repeated_end(self):
+        element = ni.BSpline.basis_element([0.0, 1.0, 2.0, 2.0])
+        self.assertAlmostEqual(element.integrate(0, 2).item(), 2 / 3, places=14)
+        one = ni.BSpline([0, 0, 0, 1, 2, 2, 2, 2], [1.0] * 5, 2)
+        self.assertEqual(one([1.999, 2.0]).tolist(), [1.0, 1.0])
+        self.assertEqual(np.asarray(ni.BSpline.design_matrix([1.0, 2.0], one.t, 2).toarray()).sum(axis=1).tolist(), [1.0, 1.0])
+        s = ni.BSpline([0, 0, 0, 1, 2, 2, 2], [1.0, 2.0, 3.0, 4.0], 2)
+        for more in (1, 2):
+            self.assertAlmostEqual(s.insert_knot(2.0, more).integrate(0, 2).item(), s.integrate(0, 2).item(), places=13)
+        with self.assertRaises(ValueError):
+            ni.make_smoothing_spline(np.arange(6.0), np.arange(6.0) ** 2, lam=np.inf)
+
     def test_to_the_bit(self):
         rng = np.random.default_rng(20261223)
         for case in range(300):
@@ -221,6 +242,9 @@ class TestAgainstSciPy(unittest.TestCase):
                 continue
             ours, theirs = ni.BSpline(t, c, k, past), si.BSpline(t, c, k, past)
             x = np.concatenate([rng.uniform(t[0] - 1, t[-1] + 1, 9), t, [np.nan]])
+            if k and t[n - 1] == t[n]:  # at the end and past it, SciPy's take the polynomial of an empty interval: zero
+                self._continues(ours, t, k, n)
+                x = np.where(x >= t[n], np.nan, x) if past != "periodic" else rng.uniform(t[k], t[n], 9)
             for nu in range(k + 1):
                 self._same(ours(x, nu), theirs(x, nu), (case, nu))
             if np.unique(t).size == t.size:
