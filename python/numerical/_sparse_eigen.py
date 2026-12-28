@@ -67,6 +67,7 @@ class _Lanczos:
 
     def __init__(self, apply, weigh, dtype, k, ncv, which, tol, scale=1.0, inverse=False):
         self._apply, self._weigh, self._dtype, self._inverse = apply, weigh, dtype, inverse
+        self.dtype, self.scale = dtype, scale
         self._k, self._ncv, self._which = k, ncv, which
         self._eps = _nl.finfo(dtype).eps
         self._tol = tol if tol > 0 else self._eps
@@ -434,11 +435,20 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     ncv = min(_kept(k, which) if ncv is None else _operator.index(ncv), n)
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
-    fresh = _Start(rng, n, dtype)
-    first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
-    process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol, scale, sigma is not None)
-    process.start(first)
-    restarts = _iterated(process, fresh, n, k, maxiter, which)
+    movable = sigma is not None and mode == "normal" and OPinv is None and which == "LM"
+    for attempt in range(5):
+        fresh = _Start(rng, n, dtype)
+        first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
+        process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol, scale, sigma is not None)
+        process.start(first)
+        restarts = _iterated(process, fresh, n, k, maxiter, which)
+        beside = _beside_shift(process, k, sigma) if movable and attempt < 4 else None
+        if beside is None:
+            break
+        try:
+            apply, weigh, back = _operators(A, M, beside, mode, Minv, OPinv, dtype, tol)
+        except (RuntimeError, _nl.LinAlgError):  # singular there too: what was found stands
+            break
     values = [back(process.values[p] / scale) for p in process.found]
     order = sorted(range(len(values)), key=values.__getitem__)
     places = [process.found[p] for p in order]
@@ -448,17 +458,29 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if return_eigenvectors or len(places) < k or sigma is not None:
         vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=dtype)
         if sigma is not None and places:
-            values, vectors = _polished(vectors, values, _products(A, dtype), apply, weigh if mode != "buckling" else _products(M, dtype) if M is not None else None)
-    values = _nl.asarray(values, dtype=real) if order else _nl.zeros(0, dtype=real)
+            values, vectors, places = _polished(vectors, values, _products(A, dtype), apply, weigh if mode != "buckling" else _products(M, dtype) if M is not None else None)
+    values = _nl.asarray(values, dtype=real) if values else _nl.zeros(0, dtype=real)
     if len(places) < k:
         raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
     return (values, vectors) if return_eigenvectors else values
 
 
+def _beside_shift(process, k, sigma):
+    """A shift to find the eigenvalues again from, or None: `sigma` is so near one of them that its transformed value, 1e11 times the
+    others, leaves theirs in its rounding. Beside it by far less than the farthest found lies, the same are the nearest."""
+    sizes = [abs(process.values[p]) for p in process.found]
+    near = _nl.finfo(process.dtype).eps ** 0.4
+    if len(sizes) < k or not min(sizes) or max(sizes) * near <= min(sizes):
+        return None
+    shift = sigma + 2 * near * process.scale / min(sizes)
+    return shift if shift != sigma and _math.isfinite(shift) else None
+
+
 def _polished(vectors, values, times, apply, weigh):
     """The eigenvalues and eigenvectors of an inverse, those whose residual in the matrix itself (`times`) is more than a rounding made
     better where they can be: the eigenvalue by its vector's Rayleigh quotient, and the vector taken by the inverse once more (Ericsson and
-    Ruhe), as it may hold of eigenvectors the inverse takes to nearly nothing, which no estimate sees."""
+    Ruhe), as it may hold of eigenvectors the inverse takes to nearly nothing, which no estimate sees. In increasing order, with the places
+    of those that are eigenvalues indeed."""
     columns, eps = [vectors[:, j] for j in range(vectors.shape[1])], _nl.finfo(vectors.dtype).eps
     duals = [x if weigh is None else weigh(x) for x in columns]
 
@@ -499,8 +521,11 @@ def _polished(vectors, values, times, apply, weigh):
             if less >= left:
                 break
             values[j], left, columns[j], duals[j] = better, less, x, dual
-    order = sorted(range(len(values)), key=values.__getitem__)
-    return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1)
+    # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid.
+    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= eps**0.25 * size), key=values.__getitem__)
+    if not order:
+        return [], vectors[:, :0], order
+    return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1), order
 
 
 _WHICH_OF_ANY = ("LM", "SM", "LR", "SR", "LI", "SI")

@@ -672,7 +672,12 @@ def shift_at_an_eigenvalue(rng):
     """`sigma` at an eigenvalue, to rounding or beside it: one transformed eigenvalue is 1e15 times the others."""
     n = int(rng.integers(6, 80))
     k = int(rng.integers(1, min(n - 1, 7)))
-    if rng.random() < 0.5:  # a graph's Laplacian, singular
+    kind = rng.random()
+    if kind < 0.3:  # each eigenvalue several times
+        q = np.linalg.qr(rng.standard_normal((n, n)) + (1j * rng.standard_normal((n, n)) if rng.random() < 0.3 else 0))[0]
+        a = (q * rng.integers(-3, 4, n)) @ q.conj().T
+        a = (a + a.conj().T) / 2
+    elif kind < 0.6:  # a graph's Laplacian, singular
         w = np.triu(rng.random((n, n)) * (rng.random((n, n)) < 0.1), 1) + np.diag(rng.random(n - 1) + 0.05, 1)
         a = np.diag((w + w.T).sum(0)) - w - w.T
     else:
@@ -683,8 +688,8 @@ def shift_at_an_eigenvalue(rng):
     label = f"eigsh n={n} k={k} sigma at an eigenvalue, {sigma!r}"
     found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
     if ended is not None:
-        check("singular" in str(ended), f"{label}: {ended!r}")
-        return "singular"
+        check("singular" in str(ended) or isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        return "refused"
     values, vectors = map(arr, found)
     want = np.sort(np.abs(whole - sigma))[:k]
     close(np.sort(np.abs(values - sigma)), want, 1e-7, 1e-7 * top, label)
