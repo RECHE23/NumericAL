@@ -4773,7 +4773,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     first = start if _weak(start) else asarray(_tensor(start) if not isinstance(start, Tensor) else start, computed)
     last = asarray(stop if not _weak(stop) else [stop], computed)
     last = last if not _weak(stop) else reshape(last, ())
-    delta = last - first
+    delta = where(last == first, asarray(0, computed), last - first)  # of equal infinities too
     y = reshape(asarray(arange(num), computed), (-1,) + (1,) * len(delta.shape))
     if div > 0:
         step = delta / div
@@ -7888,20 +7888,15 @@ def insert(arr, obj, values, axis=None):
         indices = [index] * v.shape[axis]
         sources = list(range(index)) + list(range(extent, extent + len(indices))) + list(range(index, extent))
     else:
+        outside = [i for i in (_builtins.min(flat, default=0), _builtins.max(flat, default=0)) if not -extent <= i <= extent]
+        if outside:
+            raise IndexError(f"index {outside[0]} is out of bounds for axis {axis} with size {extent}")
         # NumPy's: each index moved past the values inserted before it, in a stable order
         indices = [i + extent if i < 0 else i for i in flat]
         for shift, k in enumerate(sorted(range(len(indices)), key=indices.__getitem__)):
             indices[k] += shift
         size = extent + len(indices)
-        taken = {}
-        for j, i in enumerate(indices):
-            if not -size <= i < size:
-                raise IndexError(f"index {i} is out of bounds for axis 0 with size {size}")
-            taken[i % size] = extent + j  # equal positions: the last value
-        kept = [q for q in range(size) if q not in taken]
-        if len(kept) != extent:
-            raise ValueError(f"boolean array indexing assignment cannot assign {extent} input values to the "
-                             f"{len(kept)} output values where the mask is true")
+        taken = {i: extent + j for j, i in enumerate(indices)}
         old = iter(range(extent))
         sources = [taken[q] if q in taken else next(old) for q in range(size)]
     while len(v.shape) > rank and v.shape[0] == 1:
@@ -8289,7 +8284,7 @@ def _quantiles(a, q, axis, method, keepdims, ignore_nans, weak, name):
         below = index < 0
         previous = where(below, 0.0, where(above, -1.0, previous))  # NumPy's order: below last
         following = where(below, 0.0, where(above, -1.0, following))
-        gamma = index - previous
+        gamma = index - floor(index)
         if method == "averaged_inverted_cdf":
             gamma = where(gamma == 0, 0.5, 1.0)
         elif method == "midpoint":
@@ -9301,22 +9296,10 @@ def select(condlist, choicelist, default=0):
 
 
 def _monotonicity(values):
-    """NumPy's ``check_array_monotonic`` of the vector `values`: 1 increasing (or all equal), -1 decreasing, 0 neither;
-    the first unequal pair decides the direction (a NaN unequal to all, and below none), each later pair must not go
-    against it."""
-    count = values.shape[0]
-    if count < 2:
-        return 1
-    unequal = flatnonzero(values[1:] != values[:-1])
-    if unequal.shape[0] == 0:
-        return 1
-    i = int(unequal[0]) + 1  # the first unequal pair: (i − 1, i)
-    increasing = bool(values[i - 1] < values[i])
-    earlier, later = values[i:-1], values[i + 1:]
-    against = (earlier > later) if increasing else (earlier < later)
-    if any(against):
-        return 0
-    return 1 if increasing else -1
+    """1 where no element of the vector `values` is below the one before it, -1 where none is above, 0 where neither holds
+    (a NaN beside another element: neither)."""
+    earlier, later = values[:-1], values[1:]
+    return 1 if all(later >= earlier) else -1 if all(later <= earlier) else 0
 
 
 def digitize(x, bins, right=False):
@@ -9326,6 +9309,8 @@ def digitize(x, bins, right=False):
     x, bins = _tensor(x), _tensor(bins)
     if x.dtype.startswith("complex"):
         raise TypeError("x may not be complex")
+    if bins.dtype.startswith("complex"):
+        raise TypeError("bins may not be complex")
     if len(bins.shape) != 1:
         raise ValueError("object too deep for desired array" if len(bins.shape) > 1 else
                          "object of too small depth for desired array")
@@ -9604,6 +9589,14 @@ def _entry(t, i):
     return reshape(t[i:i + 1] if i != -1 else t[-1:], ())
 
 
+def _integer_steps(values):
+    """The differences of the int64 vector `values`, each rounded once to float64, those past int64's range too."""
+    if values.shape[0] == 0 or int(max(values)) - int(min(values)) < 2**63:
+        return asarray(diff(values), "float64")
+    whole = values.tolist()
+    return asarray([float(after - before) for before, after in zip(whole, whole[1:])], "float64")
+
+
 def gradient(f, *varargs, axis=None, edge_order=1):
     """The gradient of `f` by second-order central differences inside and first- or second-order (`edge_order`)
     one-sided ones at the ends, as ``numpy.gradient`` by its steps: one tensor per axis of `axis` (every one where
@@ -9628,9 +9621,10 @@ def gradient(f, *varargs, axis=None, edge_order=1):
                 raise ValueError("distances must be either scalars or 1d")
             if distances.shape[0] != f.shape[along]:
                 raise ValueError("when 1d, distances must match the length of the corresponding dimension")
-            if distances.dtype in ("int64", "bool"):
-                distances = asarray(distances, "float64")
-            steps = diff(distances)
+            if distances.dtype == "int64":
+                steps = _integer_steps(distances)
+            else:
+                steps = diff(asarray(distances, "float64") if distances.dtype == "bool" else distances)
             uniform = steps.shape[0] > 0 and bool(all(steps == steps[0]))
             spacings.append(_entry(steps, 0) if uniform else steps)  # NumPy's: a constant spacing as the scalar case
     else:
@@ -10315,9 +10309,9 @@ def i0(x):
     with _warnings.catch_warnings():
         _warnings.simplefilter("ignore", RuntimeWarning)  # each branch computed everywhere, kept where it applies
         small = exp(x) * _chebyshev(x / 2.0 - 2, _I0_A)
-        large = exp(x) * _chebyshev(32.0 / x - 2.0, _I0_B) / sqrt(x)
-    result = where(x <= 8.0, small, large)
-    return result
+        half = exp(0.5 * x)  # twice: exp(x) overflows before I0 does
+        large = half * (_chebyshev(32.0 / x - 2.0, _I0_B) / sqrt(x)) * half
+    return where(x <= 8.0, small, where(isinf(x), x, large))
 
 
 def kaiser(M, beta):
@@ -10990,10 +10984,12 @@ def base_repr(number, base=2, padding=0):
     while remaining:
         written.append(digits[remaining % base])
         remaining //= base
+    if not written:
+        written.append("0")
     written.append("0" * padding)
     if number < 0:
         written.append("-")
-    return "".join(reversed(written)) or "0"
+    return "".join(reversed(written))
 
 
 __all__ += ["promote_types", "common_type", "asarray_chkfinite", "iterable", "mask_indices", "ndindex", "ndenumerate",

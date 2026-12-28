@@ -9,6 +9,7 @@ try:
     import numpy as np
 except ImportError:
     np = None
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 
 class WithoutNumPy(unittest.TestCase):
@@ -50,7 +51,7 @@ class WithoutNumPy(unittest.TestCase):
         self.assertEqual(numerical.insert([1, 2], [1, 1], [7, 8]).tolist(), [1.0, 7.0, 8.0, 2.0])
         self.assertEqual(numerical.insert([1, 2], [2, 0], [7, 8]).tolist(), [8.0, 1.0, 2.0, 7.0])
         self.assertEqual(numerical.insert([1, 2], [True, True], 0).tolist(), [0.0, 1.0, 0.0, 2.0])
-        self.assertEqual(numerical.insert([1, 2], [-3, 0], [7, 8]).tolist(), [1.0, 8.0, 2.0, 7.0])
+        self.assertEqual(numerical.insert([1, 2], [-2, 2], [7, 8]).tolist(), [7, 1, 2, 8])
         self.assertEqual(numerical.insert([1, 2], [-1, 1], [7, 8]).tolist(), [1.0, 7.0, 8.0, 2.0])
         self.assertEqual(numerical.insert(numerical.asarray([1], "int64"), 0, -2.9).tolist(), [-2, 1])
         self.assertEqual(numerical.insert(numerical.asarray([True]), slice(None), 0).tolist(), [False, True])
@@ -97,7 +98,7 @@ class WithoutNumPy(unittest.TestCase):
             (ValueError, lambda: numerical.insert([1, 2], [[0, 1]], 0)),
             (ValueError, lambda: numerical.insert([1, 2], True, 0)),
             (ValueError, lambda: numerical.insert([[1, 2]], [1], [[7], [8]], axis=1)),
-            (ValueError, lambda: numerical.insert([1, 2], [-3, 2], [7, 8])),
+            (IndexError, lambda: numerical.insert([1, 2], [-3, 2], [7, 8])),
             (ValueError, lambda: numerical.insert([1, 2], [0, 1], [7, 8, 9])),
         ]
         for error, call in cases:
@@ -179,6 +180,8 @@ class AgainstNumPy(unittest.TestCase):
             t = numerical.asarray(x, "int64") if x.dtype.kind == "i" else numerical.asarray(x)
             for axis in range(-1, x.ndim):
                 for obj in indices:
+                    if isinstance(obj, list) and len(obj) > 1 and np.min(obj) < -x.shape[axis] and not _NUMPY_2_6:
+                        continue  # NumPy before 2.6 takes a negative index too far below the front
                     tensor_obj = numerical.asarray(obj, "int64" if obj.dtype.kind in "iu" else None) \
                         if isinstance(obj, np.ndarray) else obj
                     for value in values:

@@ -16,6 +16,7 @@ _NUMPY_2_4 = np is not None and tuple(int(part) for part in np.__version__.split
 # NumPy 2.5.5 answers a nanquantile whose first slice holds NaNs alone in the dtype of the others, as here; older ones
 # in the array's (their apply_along_axis took the first slice's answer's dtype)
 _NUMPY_2_5_5 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:3] if part.isdigit()) >= (2, 5, 5)
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 _METHODS = ("inverted_cdf", "averaged_inverted_cdf", "closest_observation", "interpolated_inverted_cdf", "hazen",
             "weibull", "linear", "median_unbiased", "normal_unbiased", "lower", "higher", "midpoint", "nearest")
@@ -194,7 +195,7 @@ class AgainstNumPy(unittest.TestCase):
         cases = (clean, clean.astype(np.float32), holed, holed.astype(np.float32),
                  *((first.astype(np.float32),) if _NUMPY_2_5_5 else ()),
                  rng.integers(-9, 9, (5, 7), dtype=np.int64),
-                 np.array([-1.0, -0.0]), np.array([3.0]))
+                 np.array([-1.0, -0.0 if _NUMPY_2_6 else 0.0]), np.array([3.0]))  # a zero's sign: NumPy 2.6's
         for data in cases:
             t = numerical.asarray(data, "int64") if data.dtype.kind == "i" else numerical.asarray(data)
             for method in _METHODS:

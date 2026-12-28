@@ -9,6 +9,7 @@ try:
     import numpy as np
 except ImportError:
     np = None
+_NUMPY_2_6 = np is not None and tuple(int(part) for part in np.__version__.split(".")[:2]) >= (2, 6)
 
 DTYPES = ("bool", "int64", "float32", "float64", "complex64", "complex128")
 
@@ -192,7 +193,7 @@ class AgainstNumPy(unittest.TestCase):
                                 (number, width))
         for number in (0, 5, -5, 255, 3.7, -36):
             for base in (1, 2, 8, 16, 36, 37):
-                for padding in (0, 3):
+                for padding in (0, 3) if number != 0 or _NUMPY_2_6 else (0,):  # a zero is a digit from NumPy 2.6 on
                     self.assertSame(lambda: numerical.base_repr(number, base, padding),
                                     lambda: np.base_repr(number, base, padding), (number, base, padding))
 
