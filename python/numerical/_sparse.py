@@ -82,6 +82,16 @@ def _extents(shape, ranks=(1, 2)):
     return extents
 
 
+_MOST = 2**63 - 1  # an extent, or a position in an array: the indices are int64
+
+
+def _held(shape):
+    """`shape`, or OverflowError where an extent passes the indices' range."""
+    if any(n > _MOST for n in shape):
+        raise OverflowError(f"an array of shape {tuple(shape)} is past the range of its int64 indices")
+    return tuple(shape)
+
+
 def _is_shape(value):
     return isinstance(value, tuple) and len(value) in (1, 2) and all(isinstance(n, _numbers.Integral) for n in value)
 
@@ -290,8 +300,8 @@ class sparray:
         return a._with(_of_dtype(a._data, dtype))
 
     def reshape(self, *shape, order="C", copy=False):
-        """The array in another shape, by the position of each element in row-major order (``'F'``: column-major)."""
-        del copy
+        """The array in another shape, by the position of each element in row-major order (``'F'``: column-major). In its own shape
+        it is itself, or with `copy` another."""
         shape = shape[0] if len(shape) == 1 and not isinstance(shape[0], _numbers.Integral) else shape
         extents = [_operator.index(n) for n in shape]
         count = _math.prod(self.shape)
@@ -308,7 +318,9 @@ class sparray:
         if order not in ("C", "F"):
             raise ValueError("'order' must be 'C' or 'F'")
         if extents == self.shape:
-            return self
+            return self.copy() if copy else self
+        if count > _MOST:
+            raise OverflowError(f"cannot reshape an array of shape {self.shape}: its positions pass the range of int64")
         whole = self.tocoo()
         axes = range(self.ndim) if order == "C" else reversed(range(self.ndim))
         flat = _nl.zeros(whole.nnz, dtype="int64")
@@ -326,11 +338,10 @@ class sparray:
         return whole.data
 
     def transpose(self, axes=None, copy=False):
-        """The transpose; of an array of one axis, itself."""
-        del copy
+        """The transpose; of an array of one axis, itself, or with `copy` another."""
         if axes is not None and tuple(axes) != (1, 0):
             raise ValueError("Sparse arrays do not support an 'axes' parameter because swapping dimensions is the only logical permutation.")
-        return self._turned() if self.ndim == 2 else self
+        return self._turned() if self.ndim == 2 else self.copy() if copy else self
 
     @property
     def T(self):
@@ -388,7 +399,7 @@ class sparray:
         if isinstance(other, sparray):
             if other.shape != self.shape:
                 raise ValueError("inconsistent shapes")
-            return self._combined(operation, other)
+            return other._combined(operation, self) if reflected else self._combined(operation, other)
         dense, other = self.toarray(), _nl.broadcast_to(other, self.shape)
         dtype = _nl.result_type(dense.dtype, other.dtype)
         dense, other = _arithmetic(dense), _arithmetic(other)
@@ -922,8 +933,8 @@ class _Indexed(sparray):
         """Nothing to do: no position is stored twice."""
 
     def sorted_indices(self):
-        """The array itself: its indices are in order."""
-        return self
+        """A copy: the indices are in order."""
+        return self.copy()
 
 
 class _Compressed(_Indexed):
@@ -1015,7 +1026,8 @@ class _Compressed(_Indexed):
     def _chosen(self, key, kind):
         """The elements at `key`, integers, slices, arrays of integers or bools: a Tensor of rank 0 for one, a Tensor for as many
         positions as arrays along both axes give (a coo_array of one's), a sparse array of `kind` elsewhere."""
-        entries, news = _index_entries(key, self.shape)
+        entries, layout = _index_entries(key, self.shape)
+        news = [e for e in layout if not isinstance(e, int)]
         if self.ndim == 1:
             entries = [0, *entries]
         row, col = entries
@@ -1027,6 +1039,13 @@ class _Compressed(_Indexed):
         if kinds == ["array", "array"] or (self.ndim == 2 and "slice" not in kinds):
             row, col = _nl.broadcast_arrays(_nl.asarray(row), _nl.asarray(col))
             found = _nl.reshape(self._sampled(_nl.reshape(row, (-1,)), _nl.reshape(col, (-1,))), row.shape)
+            if news:  # the arrays' axes stand where they do, or first where a new axis parts them, as NumPy's
+                places = [p for p, e in enumerate(layout) if e is not None]
+                before = places[0] if places[1] == places[0] + 1 else 0
+                found = _nl.reshape(found, (1,) * before + row.shape + (1,) * (news.count(None) - before))
+                if len(found.shape) > 2:
+                    raise IndexError(f"Indexing that leads to >2D is not supported by {self.format} format. Try converting to COO format")
+                return kind(found)
             if len(row.shape) > 1:
                 return kind(found)
             return found if kinds == ["array", "array"] and kind is not coo_array else coo_array(found)
@@ -1056,6 +1075,10 @@ def _kind(entry):
     return "integer" if isinstance(entry, int) else "slice" if isinstance(entry, slice) else "array"
 
 
+def _is_mask(entry):
+    return isinstance(entry, _nl.Tensor) and entry.dtype == "bool"
+
+
 def _index_entries(key, shape):
     """The entries of `key`, one for each axis of `shape`: an integer from 0, a slice, or an int64 Tensor of indices from 0; and
     the whole key with None for each new axis, empty where it has none."""
@@ -1078,21 +1101,29 @@ def _index_entries(key, shape):
             raise IndexError(f"invalid index: {entry!r}")
         values = _nl.asarray(entry)
         if values.dtype == "bool":
-            place = sum(e is not None and e is not Ellipsis for e in read)
-            if values.shape != shape[place:place + len(values.shape)]:
-                raise IndexError(f"bool index {place} has shape {shape[place:place + len(values.shape)]} instead of {values.shape}")
-            read += _nl.nonzero(values)
+            read.append(values)
         elif values.dtype == "int64" or not values.size:
             read.append(_nl.asarray(values, dtype="int64") if values.dtype == "int64" else _nl.zeros(values.shape, dtype="int64"))
         else:
             raise IndexError("invalid index")
-    used = sum(e is not None and e is not Ellipsis for e in read)
+    taken = [0 if e is None or e is Ellipsis else len(e.shape) if _is_mask(e) else 1 for e in read]
+    used = sum(taken)
     if used > len(shape):
         raise IndexError(f"Too many indices for array or tuple index out of range. Key {key} needs {used}D. Array is {len(shape)}D")
     if sum(e is Ellipsis for e in read) > 1:
         raise IndexError("an index can only have a single ellipsis")
     place = next((k for k, e in enumerate(read) if e is Ellipsis), len(read))
     read[place:place + 1] = [slice(None)] * (len(shape) - used)
+    taken[place:place + 1] = [1] * (len(shape) - used)
+    given, read, axis = read, [], 0
+    for entry, axes in zip(given, taken):
+        if _is_mask(entry):  # read once the axes before it are counted, an ellipsis's among them
+            if entry.shape != shape[axis:axis + axes]:
+                raise IndexError(f"bool index {axis} has shape {shape[axis:axis + axes]} instead of {entry.shape}")
+            read += _nl.nonzero(entry)
+        else:
+            read.append(entry)
+        axis += axes
     entries = []
     for entry in (e for e in read if e is not None):
         extent = shape[len(entries)]
@@ -1109,10 +1140,7 @@ def _index_entries(key, shape):
                     raise IndexError(f"index ({low}) out of range")
             entry = _nl.where(entry < 0, entry + extent, entry)
         entries.append(entry)
-    if None not in read:
-        return entries, []
-    kept = [e for e in read if not isinstance(e, int)]
-    return entries, [None if e is None else e for e in kept]
+    return entries, read if None in read else []
 
 
 _COMPRESSED = """
@@ -1383,8 +1411,9 @@ class dia_array(sparray):
     def nnz(self):
         """The number of elements stored inside the matrix, zeros included."""
         rows, cols = self._shape
-        last = _nl.minimum(self._offsets + rows, min(self._data.shape[1], cols))
-        return _nl.sum(_nl.maximum(last - _nl.maximum(self._offsets, 0), 0)).item()
+        offsets, width = self._offsets[(self._offsets > -rows) & (self._offsets < cols)], min(self._data.shape[1], cols)
+        last = _nl.minimum(offsets, width - rows) + rows  # no sum past the range
+        return _nl.sum(_nl.maximum(last - _nl.maximum(offsets, 0), 0)).item()
 
     size = nnz
 
@@ -1413,6 +1442,8 @@ class dia_array(sparray):
             raise ValueError(f"number of diagonals ({data.shape[0]}) does not match the number of offsets ({offsets.shape[0]})")
         if len(set(offsets.tolist())) != offsets.shape[0]:
             raise ValueError("offset array contains duplicate values")
+        if _nl.any((offsets < -(2**62)) | (offsets > 2**62)):
+            raise ValueError("an offset is past the range of the indices")
         self._offsets, self._data, self._shape = offsets, data, _extents(shape, self._ranks)
 
     def _take(self, other):
@@ -1703,7 +1734,7 @@ def block_array(blocks, *, format=None, dtype=None):
     tops = list(_itertools.accumulate((h or 0 for h in heights), initial=0))
     lefts = list(_itertools.accumulate((w or 0 for w in widths), initial=0))
     placed = [(b.tocoo(), tops[i], lefts[j]) for i, line in enumerate(grid) for j, b in enumerate(line) if b is not None]
-    shape = (tops[-1], lefts[-1])
+    shape = _held((tops[-1], lefts[-1]))
     if not placed:
         return coo_array(shape, dtype=dtype).asformat(format)
     dtype = _nl.result_type(*(b.dtype for b, _, _ in placed)) if dtype is None else _dtype_name(dtype)
@@ -1765,6 +1796,7 @@ def kron(A, B, format=None):
                           [0.0, 0.0, 1.0, 2.0]], dtype=float64)
     """
     a, b = _as_sparse(A).tocoo(), _as_sparse(B).tocoo()
+    _held(m * n for m, n in zip(a.shape[::-1], b.shape[::-1]))
     if format in (None, "bsr") and a.ndim == b.ndim == 2 and a.nnz and b.nnz and 2 * b.nnz >= _math.prod(b.shape):
         a, dtype = a.tocsr(), _nl.result_type(a.dtype, b.dtype)
         blocks = _nl.reshape(_arithmetic(a.data), (-1, 1, 1)) * _arithmetic(b.toarray())

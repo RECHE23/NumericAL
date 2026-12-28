@@ -5,6 +5,7 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -190,6 +191,26 @@ TEST(sparse_diagonals_are_read_inside_the_matrix_only)
   EXPECT(numerical::detail::csr_dense(view_of(numerical::detail::csr_from_dia(narrow), 3)) == (buffer<double> {8, 0, 0, 0, 0, 0, 8, 0, 0}));
   const dia_arrays<double> none {numerical::detail::dia_product(dia_view<double> {.rows = 3, .cols = 3, .offsets = std::span {offsets}.subspan(2, 1), .width = 5, .values = values.data()}, wide)};
   EXPECT(none.offsets.empty() && none.values.empty());
+}
+
+// Offsets at both ends of the range, and at the matrix's: no sum of them passes it, and none outside the matrix is read.
+TEST(sparse_diagonals_past_the_matrix_hold_nothing)
+{
+  constexpr std::int64_t          least   {std::numeric_limits<std::int64_t>::min()};
+  constexpr std::int64_t          most    {std::numeric_limits<std::int64_t>::max()};
+  const std::vector<std::int64_t> offsets {least, least + 1, -3, 3, most - 1, most, 0};
+  const buffer<double>            values  {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 1, 2, 3};
+  const dia_view<double>          a       {.rows = 3, .cols = 3, .offsets = offsets, .width = 3, .values = values.data()};
+  const buffer<double>            only    {1, 0, 0, 0, 2, 0, 0, 0, 3};
+  EXPECT(numerical::detail::csr_dense(view_of(numerical::detail::csr_from_dia(a), 3)) == only);
+  const buffer<double> x                  {1, 1, 1};
+  buffer<double>       y(3);
+  numerical::detail::dia_times(a, x.data(), 1, y.data());
+  EXPECT(y == (buffer<double> {1, 2, 3}));
+  const dia_arrays<double> square {numerical::detail::dia_product(a, a)};
+  EXPECT(square.offsets == (buffer<std::int64_t> {0}) && square.values == (buffer<double> {1, 4, 9}));
+  const dia_view<double> tall     {.rows = static_cast<std::size_t>(most), .cols = 2, .offsets = std::span {offsets}.subspan(6), .width = 3, .values = values.data() + 18};
+  EXPECT(tall.last(0) == 2 && !tall.outside(0)); // no sum of the rows and an offset either
 }
 
 // The rows are shared among the threads by blocks of them: the same bits on any number.

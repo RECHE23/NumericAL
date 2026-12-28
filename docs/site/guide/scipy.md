@@ -109,7 +109,9 @@ solvers and `solve_ivp` take SciPy's steps, and agree to the rounding a problem 
 - **`quad` of a reversed interval with `complex_func=True`** is negated, as a real one's; a limit that is NaN makes the integral NaN, where
   SciPy 1.18 answers 0 for the second one.
 - **`solve_ivp`** refuses a `t_span` that holds NaN, which SciPy 1.18's explicit solvers never leave.
-- **Indices are int64**; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
+- **NumPy's ufuncs do not take a sparse array**: `np.sqrt(a)`, `np.abs(a)` raise `TypeError`, where SciPy's arrays answer. Use the array's own
+  methods, `a.sqrt()` and `abs(a)`.
+- **Indices are int64**; an array, a `kron` or a `reshape` whose positions pass them raises `OverflowError`; complex numbers have no order, and `max` or `<` of a complex sparse array is refused.
 
 ## What is not there
 

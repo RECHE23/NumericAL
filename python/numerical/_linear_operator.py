@@ -23,6 +23,8 @@ def _dtype_name(dtype):
         kind = getattr(dtype, "kind", None)
         if kind not in ("i", "u", "f", "c"):
             raise
+        if kind == "u" and getattr(dtype, "itemsize", 0) == 8:  # past int64's range
+            return "float64"
         return {"f": "float64", "c": "complex128"}.get(kind, "int64")
 
 
