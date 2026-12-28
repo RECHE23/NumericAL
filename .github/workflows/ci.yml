@@ -192,6 +192,24 @@ jobs:
           PYTHONPATH: python
         run: python -m unittest discover -s python/tests
 
+  # The C++ suite for a processor with ARMv8.3's complex instructions, which GCC forms at -O3 of the conjugate and
+  # plain products of a loop: no wheel is built for one, a program that includes the headers may be.
+  cpp-arm-complex:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: RECHE23/sciforge
+          ref: v2026.10.7
+          path: sciforge
+      - name: The products and decompositions, built by GCC 14 for ARMv8.3
+        run: |
+          g++-14 -std=c++20 -O3 -march=armv8.3-a -ffp-contract=off -Iinclude -Isciforge/include \
+            tests/main.cpp tests/test_decomposition.cpp tests/test_reproducible.cpp -o complex_products
+          ./complex_products
+
   # The binding's suite under ASan and UBSan (make python-sanitize): the extension and the BLAS library instrumented
   # by GCC, the sanitizers' runtimes preloaded ahead of the interpreter, Python's allocations handed to ASan. The C++
   # suite runs under them already (make sanitize); the binding's own C++ (argument reading, buffers, DLPack, nested

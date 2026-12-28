@@ -593,7 +593,7 @@ namespace {
     R scaled_by_power_of_two(R x, R e)
     {
         constexpr R bound {131072};
-        return std::ldexp(x, static_cast<int>(std::fmax(std::fmin(e, bound), -bound)));
+        return numerical::detail::scaled_once(x, static_cast<int>(std::fmax(std::fmin(e, bound), -bound)));
     }
 
     //! The real binary function \p name (one of real_binary_names) of \p a and \p b element by element, broadcast;

@@ -439,7 +439,7 @@ namespace numerical {
     [[nodiscard]] R times_power_of_two(R   x,
                                        int e)
     {
-      return std::ldexp(x, e);
+      return scaled_once(x, e);
     }
 
     //! \brief The magnitude of a real \p x, \p x's exponent read from it.
@@ -461,7 +461,7 @@ namespace numerical {
     [[nodiscard]] std::complex<U> times_power_of_two(const std::complex<U>& x,
                                                      int                    e)
     {
-      return {std::ldexp(x.real(), e), std::ldexp(x.imag(), e)};
+      return {scaled_once(x.real(), e), scaled_once(x.imag(), e)};
     }
 
     /*!
@@ -6040,7 +6040,7 @@ namespace numerical {
       for (std::size_t j {0}; j < n; ++j) {
         order[j] = j;
       }
-      std::sort(order.begin(), order.end(), [&d](std::size_t x, std::size_t y) { return d[x] < d[y]; });
+      std::stable_sort(order.begin(), order.end(), [&d](std::size_t x, std::size_t y) { return d[x] < d[y]; });
       double largest_d {0.0};
       double largest_z {0.0};
       for (std::size_t j {0}; j < n; ++j) {
@@ -6196,7 +6196,7 @@ namespace numerical {
       for (std::size_t j {0}; j < n; ++j) {
         order[j] = j;
       }
-      std::sort(order.begin(), order.end(), [&values](std::size_t x, std::size_t y) { return values[x] < values[y]; });
+      std::stable_sort(order.begin(), order.end(), [&values](std::size_t x, std::size_t y) { return values[x] < values[y]; });
       for (std::size_t j {0}; j < n; ++j) {
         d[j] = values[order[j]];
       }
@@ -6300,7 +6300,7 @@ namespace numerical {
       for (std::size_t i {0}; i < n; ++i) {
         order[i] = i;
       }
-      std::sort(order.begin(), order.end(), [&diagonal](std::size_t x, std::size_t y) { return diagonal[x] < diagonal[y]; });
+      std::stable_sort(order.begin(), order.end(), [&diagonal](std::size_t x, std::size_t y) { return diagonal[x] < diagonal[y]; });
       for (std::size_t j {0}; j < n; ++j) {
         node.work_d[j] = diagonal[order[j]];
         for (std::size_t r {0}; r < n; ++r) {
@@ -6334,7 +6334,7 @@ namespace numerical {
     {
       if (node.exponent != 0) {
         for (std::size_t i {0}; i < node.n; ++i) {
-          node.d[i] = std::ldexp(node.work_d[i], node.exponent);
+          node.d[i] = scaled_once(node.work_d[i], node.exponent);
         }
       }
     }
@@ -6570,7 +6570,7 @@ namespace numerical {
       for (std::size_t i {0}; i < order.size(); ++i) {
         order[i] = i;
       }
-      std::sort(order.begin(), order.end(), [&diagonal](std::size_t x, std::size_t y) { return diagonal[x] < diagonal[y]; });
+      std::stable_sort(order.begin(), order.end(), [&diagonal](std::size_t x, std::size_t y) { return diagonal[x] < diagonal[y]; });
       return order;
     }
 
@@ -7044,10 +7044,10 @@ namespace numerical {
       for (std::size_t i {0}; i < n_; ++i) {
         order[i] = i;
       }
-      std::sort(order.begin(), order.end(),
-                [&diagonal](std::size_t x, std::size_t y) {
-                  return diagonal[x] < diagonal[y];
-                });
+      std::stable_sort(order.begin(), order.end(),
+                       [&diagonal](std::size_t x, std::size_t y) {
+                         return diagonal[x] < diagonal[y];
+                       });
       buffer<double> values(n_, double       {});
       buffer<double> vectors(n_ * n_, double {});
       for (std::size_t col {0}; col < n_; ++col) {

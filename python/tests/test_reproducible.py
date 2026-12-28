@@ -66,6 +66,8 @@ def elementwise():
         for dtype in ("float64", "float32"):
             yield f"{name}.{dtype}", lambda f=getattr(nl, name), t=dtype: f(positive.astype(t), other.astype(t))
             yield f"{name}.edges.{dtype}", lambda f=getattr(nl, name), t=dtype: f(edges[:, None].astype(t), edges.astype(t))
+    for dtype, least in (("float64", -1090), ("float32", -160)):
+        yield f"ldexp.{dtype}", lambda t=dtype, k=least: [nl.ldexp(other.astype(t), k + j) for j in range(60)]
     for name in ("multiply", "divide", "power"):
         for dtype in ("complex128", "complex64"):
             yield f"{name}.{dtype}", lambda f=getattr(nl, name), t=dtype: f(z.astype(t), z[::-1].astype(t))
@@ -120,6 +122,17 @@ def algebra():
             yield f"schur.{n}", lambda a=a, p=p: (nl.schur(a), nl.schur(a, output="complex"), nl.qz(a, p), nl.hessenberg(a), nl.polar(a))
             yield f"equations.{n}", lambda a=a, p=p, e=eye: (nl.solve_sylvester(p, p, a), nl.solve_continuous_are(a, e, p, e), nl.solve_continuous_lyapunov(a, p))
             yield f"pencil.{n}", lambda s=s, p=p, a=a: (nl.eigh(s, p), nl.eig(a, p), nl.cond(a), nl.expm_frechet(a, p))
+
+    for n in (17, 24, 40, 70):  # equal values, whose vectors stand in the order they came
+        eye, block = nl.eye(n), nl.asarray([[2.0, 1.0], [1.0, 2.0]])
+        halves = nl.concat([nl.ones(n // 2), nl.zeros(n - n // 2)]) * eye
+        for name, x in (("identity", eye), ("projection", halves), ("blocks", nl.kron(nl.eye(n // 2), block))):
+            yield f"repeated.{name}.{n}", lambda x=x: (nl.eigh(x), nl.svd(x), nl.eigh(x.astype("float32")), nl.svd(x + 0j), nl.eigh(x + 0j))
+    turns = drawn(24, 40, 3.0)
+    circle = nl.diag(nl.cos(turns) + 1j * nl.sin(turns)) + nl.triu(matrix(24, 24, 41), 1)  # eigenvalues of modulus 1, to rounding
+    for sort in ("lhp", "rhp", "iuc", "ouc"):
+        yield f"ordqz.{sort}", lambda k=sort: nl.ordqz(circle, nl.eye(24) + 0j, sort=k, output="complex")
+        yield f"ordqz.real.{sort}", lambda k=sort: nl.ordqz(matrix(24, 24, 42), matrix(24, 24, 43), sort=k)
 
 
 def transforms():
@@ -237,7 +250,7 @@ class Reproducible(unittest.TestCase):
             self.assertIs(nl.set_reproducible(True), False)
             self.assertEqual((nl.reproducible(), nl.gemm_path()), (True, "portable"))
             self.assertEqual(nl.get_config()["reproducible"], True)
-            self.assertEqual(nl.limit_gemm_path("amx"), "portable")  # the mode wins, and the limit is kept for after
+            self.assertEqual(nl.limit_gemm_path(path), "portable")  # the mode wins, and the limit is kept for after
             self.assertIs(nl.set_reproducible(False), True)
             self.assertEqual(nl.gemm_path(), path)
         finally:

@@ -1110,7 +1110,7 @@ namespace numerical {
       for (std::size_t j {1}; j < n; ++j) {
         order[j - 1] = j;
       }
-      std::sort(order.begin(), order.end(), [&d](std::size_t x, std::size_t y) { return d[x] < d[y]; });
+      std::stable_sort(order.begin(), order.end(), [&d](std::size_t x, std::size_t y) { return d[x] < d[y]; });
       double largest {std::max(detail::libm::abs(alpha), detail::libm::abs(beta))};
       for (const double value : d) {
         largest = std::max(largest, value);
@@ -1279,7 +1279,7 @@ namespace numerical {
       for (std::size_t j {0}; j < n; ++j) {
         rank[j] = j;
       }
-      std::sort(rank.begin(), rank.end(), [&values](std::size_t x, std::size_t y) { return values[x] < values[y]; });
+      std::stable_sort(rank.begin(), rank.end(), [&values](std::size_t x, std::size_t y) { return values[x] < values[y]; });
       std::vector<std::size_t> source(n); // by sorted column: a kept root (< k) or a deflated column (k + its place)
       for (std::size_t c {0}; c < n; ++c) {
         source[c] = from[rank[c]];

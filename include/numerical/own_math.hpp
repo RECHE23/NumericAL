@@ -2,7 +2,7 @@
  * \file own_math.hpp
  * \brief The real elementary functions by \ref elementary.hpp's tables and IEEE 754's operations alone, and the choice between
  *        them and the C library's: the same bits wherever `+`, `−`, `×`, `/`, `sqrt` and `fma` round as IEEE 754 says. Each
- *        within 0.6 ulp of the exact value where that is a normal number.
+ *        within an ulp of the exact value where that is a normal number.
  */
 #ifndef NUMERICAL_OWN_MATH_HPP
 #define NUMERICAL_OWN_MATH_HPP
@@ -31,6 +31,27 @@
 #include "x86.hpp"
 
 namespace numerical::detail {
+
+  /*!
+   * \brief \p x · 2^\p e rounded once, as C's `ldexp`: macOS's rounds a subnormal result twice. The powers of two of the
+   *        slow path are exact, its last product rounds.
+   */
+  template <std::floating_point T>
+  [[nodiscard]] inline T scaled_once(T   x,
+                                     int e)
+  {
+    const T scaled {std::ldexp(x, e)};
+    if (!(std::abs(scaled) <= std::numeric_limits<T>::min()) || x == T {0}) {
+      return scaled;
+    }
+    int          exponent {0};
+    const double part     {std::frexp(static_cast<double>(x), &exponent)};
+    const auto   total    {static_cast<std::int64_t>(exponent) + e};
+    if constexpr (sizeof(T) < sizeof(double)) {
+      return static_cast<T>(total < -1000 ? std::copysign(0.0, part) : std::ldexp(part, static_cast<int>(total)));
+    }
+    return static_cast<T>(total < -1100 ? std::copysign(0.0, part) : std::ldexp(part, static_cast<int>(total) + 1000) * 0x1p-1000);
+  }
 
   //! \brief An unrounded number, `high` + `low`, |low| at most half an ulp of high.
   struct number_pair

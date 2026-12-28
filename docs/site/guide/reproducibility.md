@@ -53,7 +53,8 @@ in `python/tests/reproducible.json`, and every system CI runs must give them, on
 | `arcsin`, `arcsinh` | 1.3 to 1.5 | 0.7 to 1.4 |
 | `cbrt` | 1.3 | 0.8 |
 
-**What it leaves out:** what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:
+**What it leaves out:** the order `partition` and `argpartition` leave on either side of the chosen places, which is the C++ library's
+(the chosen places' elements are the same); what your own functions compute, those given to `quad` or `solve_ivp` among them (`math.sin` is the C library's:
 use `numerical.sin`); NumPy's and SciPy's own calls; `numerical_blas`; the bits of a NaN; another version of NumericAL, whose bits may
 change with a month's first release. C++ headers must be compiled with `-ffp-contract=off`, without `-ffast-math`.
 

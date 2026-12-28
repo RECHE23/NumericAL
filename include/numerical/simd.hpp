@@ -852,7 +852,7 @@ namespace numerical::detail {
   //! \brief The rows of `y` \ref subtract_rows takes at once.
   inline constexpr std::size_t product_rows {8};
 
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(NUMERICAL_NATIVE_VECTORS) && !defined(__clang__)
 
   //! \brief The leading elements of `y[i] -= f · x[i]`, a whole number of native vectors: how many it did.
   template <native_scalar T>

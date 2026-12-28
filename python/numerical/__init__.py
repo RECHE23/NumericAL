@@ -5849,7 +5849,8 @@ def _ordqz_select(sort):
     if not isinstance(sort, str) or sort not in _ORDQZ_SORTS:
         raise ValueError("sort parameter must be None, a callable, or one of ('lhp','rhp','iuc','ouc')")
     test = _ORDQZ_SORTS[sort]
-    return lambda alpha, beta: [test(complex(x), complex(y)) for x, y in zip(alpha.tolist(), beta.tolist())]
+    from numerical._complex import number_of
+    return lambda alpha, beta: [test(number_of(complex(x)), number_of(complex(y))) for x, y in zip(alpha.tolist(), beta.tolist())]
 
 
 def ordqz(A, B, sort="lhp", output="real", overwrite_a=False, overwrite_b=False, check_finite=True):

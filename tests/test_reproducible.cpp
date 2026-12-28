@@ -534,6 +534,33 @@ namespace {
   }
 } // namespace
 
+// A subnormal result is rounded once: macOS's `ldexp` rounds the first of these twice.
+TEST(scaled_by_a_power_of_two_once)
+{
+  using numerical::detail::scaled_once;
+  EXPECT(scaled_once(0x1.69defde8a0208p-15, -1025) == 0x1.69defde8cp-1040);
+  EXPECT(scaled_once(-0x1.69defde8a0208p-15, -1025) == -0x1.69defde8cp-1040);
+  EXPECT(scaled_once(3.0, -1075) == 0x1p-1073 && scaled_once(1.0, -1075) == 0.0 && scaled_once(0x1.8p0, -1075) == 0x1p-1074); // halves to even
+  EXPECT(std::signbit(scaled_once(-1.0, -2000)) && scaled_once(-1.0, -2000) == 0.0);
+  EXPECT(scaled_once(0x1p1000, -1500) == 0x1p-500 && scaled_once(0x1p-1074, 1074) == 1.0 && scaled_once(0.0, 5) == 0.0);
+  EXPECT(scaled_once(2.0, 1024) == std::numeric_limits<double>::infinity() && std::isnan(scaled_once(std::nan(""), -3)));
+  EXPECT(scaled_once(3.0F, -150) == 0x1p-148F && scaled_once(0x1.000002p0F, -150) == 0x1p-149F && scaled_once(1.0F, -5000) == 0.0F);
+}
+
+// Equal eigenvalues and singular values keep the order they came in, whatever the library's sort.
+TEST(repeated_values_keep_their_order)
+{
+  for (const std::size_t n : {17U, 40U, 70U}) {
+    numerical::buffer<double> ones(n * n, 0.0);
+    for (std::size_t i {0}; i < n; ++i) {
+      ones[i * (n + 1)] = 1.0;
+    }
+    const numerical::matrix<double>  unit   {n, n, ones};
+    const numerical::symmetric_eigen solved {unit};
+    EXPECT(elements_of(solved.vectors()) == elements_of(unit));
+  }
+}
+
 TEST(reproducible_bits)
 {
   const reproducible_scope on;

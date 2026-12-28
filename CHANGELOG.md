@@ -174,6 +174,8 @@ numerical` takes the time it did.
 
 ### Changed
 
+- **The vectors of equal eigenvalues and of equal singular values stand in the order the algorithm found them** (`eigh`, `svd`), under
+  every C++ library: past order 16 it was that of its `std::sort`, so that `eigh(eye(17))` was one permutation or another.
 - **Dot products, norms and matrix-vector products add in one order under every compiler**: on Windows, whose compiler has no vector type, they
   ran one after the other, and a build for AVX kept vectors twice as wide. Their last bits change there, to those of the other wheels' portable kernel.
 - **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
@@ -200,6 +202,9 @@ numerical` takes the time it did.
 
 ### Fixed
 
+- **`ldexp` rounds a subnormal result once on macOS too**, whose C library rounds it twice: 1 in 4000 of them was off by its last bit.
+- **The reproducible mode reaches `ordqz(sort="iuc")` and `"ouc"`**, which took the C library's `hypot`.
+- **The headers compile under GCC with `NUMERICAL_NO_NATIVE_VECTORS`.**
 - **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
   complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
   element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
