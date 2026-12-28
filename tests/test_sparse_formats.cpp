@@ -189,6 +189,8 @@ TEST(sparse_diagonals_are_read_inside_the_matrix_only)
   const buffer<double>   first  {8, 8, 8, 8, 8};
   const dia_view<double> narrow {.rows = 3, .cols = 3, .offsets = offsets, .width = 1, .values = first.data()}; // one column of each
   EXPECT(numerical::detail::csr_dense(view_of(numerical::detail::csr_from_dia(narrow), 3)) == (buffer<double> {8, 0, 0, 0, 0, 0, 8, 0, 0}));
+  numerical::detail::dia_times(narrow, x.data(), 1, y.data());                                                  // a diagonal of the matrix, no column of it stored
+  EXPECT(y == (buffer<double> {8, 0, 8}));
   const dia_arrays<double> none {numerical::detail::dia_product(dia_view<double> {.rows = 3, .cols = 3, .offsets = std::span {offsets}.subspan(2, 1), .width = 5, .values = values.data()}, wide)};
   EXPECT(none.offsets.empty() && none.values.empty());
 }
