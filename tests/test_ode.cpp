@@ -331,6 +331,10 @@ TEST(lsoda_failures)
   lsoda         stopped {1e17, std::vector<double> {1.0, 0.0}, 2e17, options};
   const outcome nil     {run(stopped, 2e17, oscillator)};
   EXPECT(nil.status == lsoda_status::excess_work && nil.steps == 500 && stopped.time() == 1e17);
+  // an end some spacings of the times away, which the first step does not reach
+  const function fades = [](double, std::span<const double> y, std::span<double> dy) { dy[0] = -y[0]; };
+  lsoda          brief {1e14, std::vector<double> {1.0}, 1e14 + 2.0};
+  EXPECT(run(brief, 1e14 + 2.0, fades).status == lsoda_status::excess_work && brief.time() < 1e14 + 2.0);
   // a slope no step is short enough for
   const function wall = [](double t, std::span<const double>, std::span<double> dy) { std::ranges::fill(dy, t > 0.0 ? 1e40 : 0.0); };
   lsoda          steep {0.0, std::vector<double> {1.0}, 1.0};
