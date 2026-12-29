@@ -513,3 +513,16 @@ TEST(the_interpolants_refuse_what_scipy_refuses)
   EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {end_kind::first, {}}, end<double> {})), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {}, end<double> {.condition = end_kind::second, .value = {1.0, 2.0}})), numerical::dimension_error);
 }
+
+TEST(every_refusal_is_a_numerical_error)
+{
+  using numerical::argument_error;
+  const piecewise_polynomial<double> p        {tensor<double> {{1, 1}, {1.0}}, {0.0, 1.0}};
+  const tensor<double>               y        {{3}, {0.0, 1.0, 0.0}};
+  EXPECT_THROWS(static_cast<void>(piecewise_polynomial<double> {tensor<double> {{1, 2}, {1.0, 1.0}}, {0.0, 2.0, 1.0}}), argument_error);
+  EXPECT_THROWS(static_cast<void>(p(tensor<double> {{1}, {0.0}}, -1)), argument_error);
+  EXPECT_THROWS(static_cast<void>(p.integrate(quiet, 1.0)), argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, infinite}, y)), argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::akima({0.0, 1.0, 1.0}, y)), argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::cubic_spline({0.0, 1.0, 2.0}, y, end<double> {end_kind::periodic, {}}, end<double> {})), argument_error);
+}
