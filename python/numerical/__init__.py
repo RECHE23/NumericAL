@@ -7521,7 +7521,13 @@ def repeat(a, repeats, axis=None):
 def take(a, indices, axis=None, out=None, mode="raise"):
     """The elements of `a` at `indices` along `axis` (of the flattened `a` where None), as ``numpy.take``: the
     result's shape `a`'s with that axis replaced by the indices' shape. `mode` "raise" refuses an index out of the
-    axis, "wrap" takes it modulo the extent, "clip" to the nearest end; `out` None alone."""
+    axis, "wrap" takes it modulo the extent, "clip" to the nearest end; `out` None alone.
+
+    Warns:
+        DeprecationWarning: for a vector of booleans, an array, over the first axis or the flattened `a`: it selects where
+            it is true until 2027.2.0, and holds the positions 1 and 0 from then on, as NumPy's and as every other
+            `indices` of booleans here. ``a[mask]`` selects, on every version.
+    """
     _no_out(out, "take")
     a = _tensor(a)
     if (axis is None or axis == 0) and mode == "raise" and not isinstance(indices, _numbers.Integral):
@@ -7529,6 +7535,9 @@ def take(a, indices, axis=None, out=None, mode="raise"):
         if index is not None:
             picked = _numerical._gather_index(a, index, axis is None)
             if picked is not NotImplemented:
+                if index.dtype.kind == "b":
+                    _warnings.warn("numerical.take: an array of booleans selects where it is true until 2027.2.0, from which True and "
+                                   "False are the positions 1 and 0, as NumPy's; write a[mask] to select", DeprecationWarning, stacklevel=2)
                 return picked
     if axis is None:
         a, axis = reshape(a, (-1,)), 0

@@ -66,6 +66,18 @@ class WithoutNumPy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 numerical.poly(wrong)
 
+    def test_take_tells_of_booleans(self):
+        m, mask = numerical.asarray([[1.0, 2.0], [3.0, 4.0]]), numerical.asarray([False, True])
+        with self.assertWarnsRegex(DeprecationWarning, "2027.2.0"):
+            self.assertEqual(numerical.take(m, mask, axis=0).tolist(), [[3.0, 4.0]])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.assertEqual(m[mask].tolist(), [[3.0, 4.0]])
+            self.assertEqual(numerical.take(m, [False, True], axis=0).tolist(), m.tolist())
+            self.assertEqual(numerical.take(m, mask, axis=1).tolist(), m.tolist())
+            self.assertEqual(numerical.take(m, mask, axis=0, mode="clip").tolist(), m.tolist())
+            self.assertEqual(numerical.take(m, numerical.asarray([1, 0])).tolist(), [2.0, 1.0])
+
     def test_errors(self):
         t = numerical.asarray([1.0, 2.0])
         cases = [

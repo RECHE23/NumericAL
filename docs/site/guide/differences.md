@@ -121,6 +121,8 @@ and an `IndexError`), is also a `numpy.exceptions.AxisError`; where `scipy.linal
   library's (0 from glibc and macOS, −1 from MSVC); `empty` gives zeros (no element of a Tensor is ever unset).
 - **Floating-point warnings.** An invalid operation, a division by zero or an overflow answers IEEE 754's NaN or
   infinity without NumPy's `RuntimeWarning` ("invalid value encountered…"); there is no `errstate`.
+- **`take` with an array of booleans over the first axis** selects where they are true, with a `DeprecationWarning`; NumPy reads
+  them as the positions 1 and 0, and so will NumericAL from 2027.2.0. `a[mask]` selects in both.
 - **`insert` before a list of bools** inserts before each true position, as NumPy does for a bool array; NumPy 2.4
   raises AttributeError for a list (it asks the list for its rank).
 - **`nanquantile` and `nanpercentile` with weights of the axis's shape** answer as with those weights broadcast to
