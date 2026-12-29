@@ -139,8 +139,7 @@ class _Lanczos:
     def _another(self, fresh):
         """A vector orthogonal to the basis, once it spans an invariant subspace."""
         for _ in range(5):
-            x, weighed, _, _, size = self._cleared(fresh())
-            whole = _math.sqrt(x.shape[0])
+            x, weighed, _, whole, size = self._cleared(fresh())
             if size > 1e3 * self._eps * whole:
                 x, weighed, _, _, size = self._cleared(1.0 / size * x)
                 if self._inverse:  # into its range: what it takes to nothing beside the others would stay in the eigenvectors
@@ -367,7 +366,7 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
         k: The number of eigenvalues, less than the order.
         M: The matrix of a generalised problem, symmetric positive definite.
         sigma: A number near which the eigenvalues are sought, by the systems ``(A - sigma M) x = b``: `which` then speaks of
-            ``1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`.
+            ``1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`: of two as near to rounding, either.
         which: ``'LM'`` the greatest magnitudes, ``'SM'`` the least, ``'LA'`` the greatest values, ``'SA'`` the least, ``'BE'`` from both
             ends (real matrices).
         v0: The first vector; by default the same drawn one at each call.
@@ -384,7 +383,8 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     Returns:
         The eigenvalues, in increasing order, and a matrix of a unit eigenvector a column; or the eigenvalues alone. With a `sigma`
         nearly equal to an eigenvalue, above all a repeated one, the other eigenvalues are as accurate but their vectors may be less so:
-        ``A v - w v`` is held under the square root of the precision times the matrix's norm (1.5e-8 of it in double precision).
+        ``A v - w v`` (``A v - w M v``) is held under the square root of the precision times the norms of the matrix and of `v` (1.5e-8 of
+        them in double precision).
 
     Raises:
         ArpackNoConvergence: where `maxiter` restarts do not find them all, or a `sigma` at an eigenvalue hides one past that bound; it
@@ -440,29 +440,40 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
     movable = sigma is not None and mode == "normal" and OPinv is None and which == "LM"
-    for attempt in range(5):
+    asked, shift = k, sigma
+    for attempt in range(8):
         fresh = _Start(rng, n, dtype)
         first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
-        process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol, scale, sigma is not None)
+        process = _Lanczos(apply, weigh, dtype, asked, min(max(ncv, 2 * asked + 1), n) if asked > k else ncv, which, tol, scale, sigma is not None)
         process.start(first)
-        restarts = _iterated(process, fresh, n, k, maxiter, which)
-        beside = _beside_shift(process, k, sigma) if movable and attempt < 4 else None
+        restarts = _iterated(process, fresh, n, asked, maxiter, which)
+        beside = _beside_shift(process, asked, sigma) if movable and attempt < 4 else None
         if beside is None:
-            break
+            if shift == sigma or not _tied(process, scale, back, k, sigma, shift) or asked >= min(k + 16, n - 1):
+                break
+            asked = min(2 * asked + 1, k + 16, n - 1)  # one nearer to `sigma` may stand past the farthest found from the moved shift
+            continue
         try:
             apply, weigh, back = _operators(A, M, beside, mode, Minv, OPinv, dtype, tol)
         except (RuntimeError, _nl.LinAlgError):  # singular there too: what was found stands
             break
-    values = [back(process.values[p] / scale) for p in process.found]
-    order = sorted(range(len(values)), key=values.__getitem__)
-    places = [process.found[p] for p in order]
+        shift, asked = beside, min(k + 1, n - 1)
+    values = {p: back(process.values[p] / scale) for p in process.found}
+    places = sorted(values, key=values.__getitem__)
     real = "float32" if dtype in ("float32", "complex64") else "float64"
-    values = [values[p] for p in order]
+    values = [values[p] for p in places]
     vectors = None
     if return_eigenvectors or len(places) < k or sigma is not None:
         vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=dtype)
         if sigma is not None and places:
+            before = values
             values, vectors, places = _polished(vectors, values, _products(A, dtype), apply, weigh if mode != "buckling" else _products(M, dtype) if M is not None else None)
+            if asked > k:  # the nearest to `sigma`; one that is no answer, but nearer than some, leaves its place empty
+                refused = [abs(before[p] - sigma) for p in range(len(before)) if p not in places]
+                nearest = sorted(range(len(values)), key=lambda j: abs(values[j] - sigma))[:k]
+                nearest = sorted(j for at, j in enumerate(nearest) if at + sum(d < abs(values[j] - sigma) for d in refused) < k)
+                values, places = [values[j] for j in nearest], [places[j] for j in nearest]
+                vectors = vectors[:, _nl.asarray(nearest, dtype="int64")]
     values = _nl.asarray(values, dtype=real) if values else _nl.zeros(0, dtype=real)
     if len(places) < k:
         raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
@@ -478,6 +489,15 @@ def _beside_shift(process, k, sigma):
         return None
     shift = sigma + 2 * near * process.scale / min(sizes)
     return shift if shift != sigma and _math.isfinite(shift) else None
+
+
+def _tied(process, scale, back, k, sigma, shift):
+    """Whether an eigenvalue not found may be nearer to `sigma` than the `k`-th nearest found: all those nearer to `shift` than the farthest
+    found are, and the two shifts lie apart."""
+    values = [back(process.values[p] / scale) for p in process.found]
+    if len(values) < k:
+        return False
+    return sorted(abs(v - sigma) for v in values)[k - 1] > max(abs(v - shift) for v in values) - abs(shift - sigma)
 
 
 def _polished(vectors, values, times, apply, weigh):
@@ -526,8 +546,10 @@ def _polished(vectors, values, times, apply, weigh):
                 break
             values[j], left, columns[j], duals[j] = better, less, x, dual
     # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid. Within the rounding's
-    # square root of one, the eigenvalue is right to the rounding: its error is the residual's square.
-    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= _math.sqrt(eps) * size), key=values.__getitem__)
+    # square root of one, the eigenvalue is right to the rounding: its error is the residual's square. A vector is of unit length by the
+    # mass matrix, of any by itself, and its residual grows with that.
+    held = [_math.sqrt(eps) * size * _nl.linalg.norm(x).item() for x in columns]
+    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= held[j]), key=values.__getitem__)
     if not order:
         return [], vectors[:, :0], order
     return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1), order
@@ -898,8 +920,8 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
     """`k` singular values and vectors of a matrix, as ``scipy.sparse.linalg.svds``.
 
     They are those of the eigenvectors :func:`eigsh` finds of ``Aᴴ A`` (or ``A Aᴴ``, the smaller of the two), so that a singular value
-    under the square root of the precision times the greatest (1.5e-8 of it in double precision, 3.5e-4 in single) is not told from zero, nor
-    from another such: ``which='SM'`` of a matrix that has some is right to that much. :func:`numerical.svd` tells them apart.
+    under a few times the square root of the precision times the greatest (1.5e-8 of it in double precision, 3.5e-4 in single) is not told
+    from zero, nor from another such: ``which='SM'`` of a matrix that has some is right to that much. :func:`numerical.svd` tells them apart.
 
     Args:
         A: The matrix: a sparse array, scipy.sparse's too, a dense one, or a :class:`LinearOperator` with `rmatvec`.

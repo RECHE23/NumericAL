@@ -292,6 +292,31 @@ class ARepeatedEigenvalue(unittest.TestCase):
                     self.assertLessEqual(max(nl.linalg.norm(left[:, j]).item() for j in range(4)), 1.01 * 3 * bound)
                     self.assertLess(max(min(abs(x - s) for s in spectrum.tolist()) for x in w.tolist()), 1e-12 if dtype == "float64" else 1e-4)
 
+    def test_the_nearest_are_the_caller_s(self):
+        """A shift moved off an eigenvalue: those kept are the nearest to the one given, copies of one past it too."""
+        for dtype, away, off in (("float32", 3e-3, 1e-6), ("float64", 1e-6, 1e-14)):
+            for above in ([3 + away], [3 + away] * 4, [3 + away] * 9):
+                for flip in (1.0, -1.0):
+                    spectrum = [flip * v for v in [1.0, 2.0, *above, *(10.0 * (i + 1) for i in range(8))]]
+                    a = csr_array(nl.diag(spectrum).astype(dtype))
+                    w, v = eigsh(a, 2, sigma=flip * (2.0 + off))
+                    self.assertEqual([round(abs(x), 4) for x in sorted(w.tolist(), key=abs)], [1.0, 2.0])
+                    self.assertTrue(close(v.T @ v, nl.eye(2), 1e-5))
+
+    def test_a_mass_matrix_of_any_scale(self):
+        n = 60
+        beside = nl.eye(n, k=1) + nl.eye(n, k=-1)
+        stiffness, mass = 2 * nl.eye(n) - beside, (4 * nl.eye(n) + beside) / 6
+        # The matrices share their vectors, sines: the eigenvalues are quotients of theirs.
+        cosines = [math.cos(math.pi * j / (n + 1)) for j in range(1, 5)]
+        want = [6 * (1 - c) / (2 + c) for c in cosines]
+        for dtype, near, scales in (("float64", 1e-10, (1.0, 1e-12, 1e-16, 1e-20, 1e16)), ("float32", 1e-4, (1.0, 1e-7, 1e-10, 1e6))):
+            for scale in scales:
+                w, v = eigsh(csr_array(stiffness.astype(dtype)), 4, M=csr_array((mass * scale).astype(dtype)), sigma=0.0)
+                for got, exact in zip(w.tolist(), want):
+                    self.assertLess(abs(got * scale / exact - 1), near, (dtype, scale))
+                self.assertTrue(close(v.T @ ((mass * scale).astype(dtype) @ v), nl.eye(4), 1e-3))
+
     def test_a_complex_shift_in_single_precision(self):
         for seed in range(60):
             n = 5 + seed % 4

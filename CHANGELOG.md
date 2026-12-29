@@ -208,6 +208,10 @@ numerical` takes the time it did.
 - **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
   complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
   element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
+- **`fft.rfftn` with no axis to transform**, as of an array of rank 0, gives its argument back, and `irfftn` says that it needs one, as in
+  NumPy 2.6: both ended in a bare `IndexError`.
+- **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the
+  farther of two at nearly one distance on either side.
 - **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
   not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
   a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.
