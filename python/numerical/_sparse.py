@@ -2454,7 +2454,7 @@ def kron(A, B, format=None):
                           [0.0, 0.0, 1.0, 2.0]], dtype=float64)
     """
     a, b = _as_sparse(A).tocoo(), _as_sparse(B).tocoo()
-    _held(m * n for m, n in zip(a.shape[::-1], b.shape[::-1]))
+    _held(tuple(m * n for m, n in zip(a.shape[::-1], b.shape[::-1]))[::-1])
     if format in (None, "bsr") and a.ndim == b.ndim == 2 and a.nnz and b.nnz and 2 * b.nnz >= _math.prod(b.shape):
         a, dtype = a.tocsr(), _nl.result_type(a.dtype, b.dtype)
         blocks = _nl.reshape(_arithmetic(a.data), (-1, 1, 1)) * _arithmetic(b.toarray())

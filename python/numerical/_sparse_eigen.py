@@ -382,10 +382,13 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
         rng: The seed, or the generator with a method `uniform`, of the vectors drawn.
 
     Returns:
-        The eigenvalues, in increasing order, and a matrix of a unit eigenvector a column; or the eigenvalues alone.
+        The eigenvalues, in increasing order, and a matrix of a unit eigenvector a column; or the eigenvalues alone. With a `sigma`
+        nearly equal to an eigenvalue, above all a repeated one, the other eigenvalues are as accurate but their vectors may be less so:
+        ``A v - w v`` is held under the square root of the precision times the matrix's norm (1.5e-8 of it in double precision).
 
     Raises:
-        ArpackNoConvergence: where `maxiter` restarts do not find them all; it holds those found.
+        ArpackNoConvergence: where `maxiter` restarts do not find them all, or a `sigma` at an eigenvalue hides one past that bound; it
+            holds those found.
         ValueError: for shapes or arguments that do not fit.
 
     Examples:
@@ -522,8 +525,9 @@ def _polished(vectors, values, times, apply, weigh):
             if less >= left:
                 break
             values[j], left, columns[j], duals[j] = better, less, x, dual
-    # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid.
-    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= eps**0.25 * size), key=values.__getitem__)
+    # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid. Within the rounding's
+    # square root of one, the eigenvalue is right to the rounding: its error is the residual's square.
+    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= _math.sqrt(eps) * size), key=values.__getitem__)
     if not order:
         return [], vectors[:, :0], order
     return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1), order
@@ -893,7 +897,9 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
          options=None):
     """`k` singular values and vectors of a matrix, as ``scipy.sparse.linalg.svds``.
 
-    They are those of the eigenvectors :func:`eigsh` finds of ``Aᴴ A`` (or ``A Aᴴ``, the smaller of the two).
+    They are those of the eigenvectors :func:`eigsh` finds of ``Aᴴ A`` (or ``A Aᴴ``, the smaller of the two), so that a singular value
+    under the square root of the precision times the greatest (1.5e-8 of it in double precision, 3.5e-4 in single) is not told from zero, nor
+    from another such: ``which='SM'`` of a matrix that has some is right to that much. :func:`numerical.svd` tells them apart.
 
     Args:
         A: The matrix: a sparse array, scipy.sparse's too, a dense one, or a :class:`LinearOperator` with `rmatvec`.

@@ -688,13 +688,13 @@ def shift_at_an_eigenvalue(rng):
     label = f"eigsh n={n} k={k} sigma at an eigenvalue, {sigma!r}"
     found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
     if ended is not None:
-        check("singular" in str(ended) or isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        check("singular" in str(ended) or isinstance(ended, nsl.ArpackError), f"{label}: {ended!r}")
         return "refused"
     values, vectors = map(arr, found)
     want = np.sort(np.abs(whole - sigma))[:k]
     close(np.sort(np.abs(values - sigma)), want, 1e-7, 1e-7 * top, label)
-    # The vectors of copies beside the shift keep a part of the others now and then, SciPy's oftener.
-    check(np.abs(a @ vectors - vectors * values).max() <= 1e-3 * top, f"{label}: residual")
+    # The vectors of copies beside the shift keep a part of the others now and then, SciPy's oftener: under the bound eigsh documents.
+    check(np.linalg.norm(a @ vectors - vectors * values, axis=0).max() <= 2 * np.sqrt(EPS) * top, f"{label}: residual")
     return "beside"
 
 

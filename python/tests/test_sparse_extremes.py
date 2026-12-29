@@ -83,7 +83,8 @@ class Ranges(unittest.TestCase):
         a = coo_array(([1.0], ([k - 1], [k - 1])), shape=(k, k))
         self.assertRaises(OverflowError, a.reshape, (k // 2, 2 * k))
         self.assertRaises(OverflowError, kron, a, a)
-        self.assertRaises(OverflowError, kron, coo_array((2**62, 1)), [[1.0], [1.0]])
+        with self.assertRaisesRegex(OverflowError, rf"shape \({2**63}, 1\)"):
+            kron(coo_array((2**62, 1)), [[1.0], [1.0]])
         self.assertEqual(kron(coo_array((2**62, 1)), [[1.0]]).shape, (2**62, 1))
 
     @unittest.skipIf(scipy_sparse is None, "SciPy is not installed")
@@ -278,6 +279,19 @@ class LeastSingularValues(unittest.TestCase):
 
 
 class ARepeatedEigenvalue(unittest.TestCase):
+    def test_a_shift_beside_a_repeated_eigenvalue_keeps_its_bound(self):
+        for dtype, bound, away in (("float64", 2.0**-26, 6e-13), ("float32", 2.0**-11.5, 1e-7)):
+            for n in (12, 41, 50):
+                q = nl.qr(drawn(n, n, 7 * n))[0]
+                spectrum = nl.asarray([float(i // 3 % 7 - 3) for i in range(n)])
+                a = ((q * spectrum) @ q.T).astype(dtype)
+                a = (a + a.T) / 2
+                for sigma in (-3.0, 1.0):
+                    w, v = eigsh(a, 4, sigma=sigma * (1 + away))
+                    left = a.astype("float64") @ v.astype("float64") - v.astype("float64") * w.astype("float64")
+                    self.assertLessEqual(max(nl.linalg.norm(left[:, j]).item() for j in range(4)), 1.01 * 3 * bound)
+                    self.assertLess(max(min(abs(x - s) for s in spectrum.tolist()) for x in w.tolist()), 1e-12 if dtype == "float64" else 1e-4)
+
     def test_a_complex_shift_in_single_precision(self):
         for seed in range(60):
             n = 5 + seed % 4

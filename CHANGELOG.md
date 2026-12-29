@@ -14,7 +14,7 @@ numerical` takes the time it did.
 
 ### Breaking
 
-- **NumPy 2.6's answers, where it corrects older ones**: `insert` refuses every index out of bounds; `digitize` refuses a NaN among several
+- **NumPy 2.6's answers, where it corrects older ones** (without a month's notice, as `RELEASING.md` says of what NumPy corrects): `insert` refuses every index out of bounds; `digitize` refuses a NaN among several
   bins, and complex bins; `base_repr(0, 2, padding=2)` is `'000'`; `i0` is right up to 713 and infinite at the infinities (it overflowed or
   was NaN); `reciprocal` and `** -1` of a complex zero have an infinite real part, not two NaNs; `linspace` between equal infinities is that infinity;
   `quantile` gives a zero another sign under `weibull`, `median_unbiased` and `hazen`; `gradient` takes the steps between int64 points
@@ -229,6 +229,9 @@ numerical` takes the time it did.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
   integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0, and
   `make_smoothing_spline` an infinite `lam`.
+- **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
+  element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
 
 ## 2026.12.16 — 2026-12-26
 
