@@ -468,7 +468,7 @@ class ArgumentsAndWarnings(unittest.TestCase):
             self.assertEqual(info[name].shape, (60,))
             self.assertEqual(info[name].tolist()[info["last"]:], [0] * (60 - info["last"]))
 
-    @unittest.skipIf(np is None or scipy is None, "SciPy is not installed")
+    @unittest.skipIf(si is None, "SciPy is not installed")
     def test_a_filter_on_scipys_warning_takes_ours(self):
         with warnings.catch_warnings(record=True) as seen:
             warnings.simplefilter("always")
