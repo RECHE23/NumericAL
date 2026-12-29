@@ -347,7 +347,11 @@ TEST(iterative_incomplete_cholesky_of_a_full_pattern)
   const incomplete_cholesky_preconditioner<double> ic {a};
   const auto                                       s  {conjugate_gradient(a, right_side<double>(n), ic, {.rtol = 1e-13})};
   EXPECT(ic.shift() == 0.0 && s.status == iteration_status::converged && s.iterations == 1);
-  const std::vector<float>                        narrow(values.begin(), values.end());
+  std::vector<float> narrow;
+  narrow.reserve(values.size());
+  for (const double v : values) {
+    narrow.push_back(static_cast<float>(v));
+  }
   const auto                                      f   {assembled<float>(n, rows, columns, narrow)};
   const incomplete_cholesky_preconditioner<float> fic {f};
   const auto                                      fs  {conjugate_gradient(f, right_side<float>(n), fic, {.rtol = 1e-5})};
