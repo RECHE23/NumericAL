@@ -12,58 +12,88 @@
     var mode = null;
     try { mode = localStorage.getItem("mode"); } catch (refused) { /* no storage: the system's theme */ }
     var dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.mode = mode === "dark" || mode === "light" ? mode : "auto";
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   })();
 </script>
+<link rel="canonical" href="{{ site }}">
+<link rel="icon" href="{{ pathto('_static/favicon.svg', 1) }}" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ site }}">
+<meta property="og:title" content="NumericAL: one answer, down to the last bit">
+<meta property="og:description" content="Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++, with NumPy's and SciPy's APIs and no dependency.">
+<meta property="og:image" content="{{ site }}_static/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="{{ pathto('_static/fonts/spline-sans.woff2', 1) }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ pathto('_static/fonts/spline-sans-mono.woff2', 1) }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ pathto('_static/tokens.css', 1) }}">
+<link rel="stylesheet" href="{{ pathto('_static/family.css', 1) }}">
 <link rel="stylesheet" href="{{ pathto('_static/landing.css', 1) }}">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 <header class="bar">
   <div class="wrap bar-in">
-    <a class="name" href="#main">NumericAL</a>
+    <a class="name" href="{{ pathto('index') }}">Numeric<span>AL</span></a>
     <nav aria-label="Site">
       {%- for title, page in landing_nav %}
       <a href="{{ pathto(page) }}">{{ title }}</a>
       {%- endfor %}
     </nav>
     <div class="tools">
-      <a href="{{ repository }}">GitHub</a>
-      <button type="button" id="theme">Dark</button>
+      <form action="{{ pathto('search') }}" role="search"><input type="search" name="q" placeholder="Search the docs" aria-label="Search the docs"></form>
+      <a class="version" href="{{ repository }}/blob/main/CHANGELOG.md" title="What changed">{{ version }}</a>
+      <button type="button" id="theme" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g class="auto"><circle cx="12" cy="12" r="8.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/></g><g class="light" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></g><path class="dark" d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+      <a class="icon" href="{{ repository }}" aria-label="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.550-.170.550-.380 0-.190-.010-.820-.010-1.490-2.010.370-2.530-.490-2.690-.940-.090-.230-.480-.940-.820-1.130-.280-.150-.680-.520-.010-.530.630-.010 1.080.580 1.230.820.720 1.210 1.870.870 2.330.660.070-.520.280-.870.510-1.070-1.780-.2-3.640-.890-3.640-3.950 0-.870.310-1.590.820-2.150-.080-.2-.360-1.020.080-2.120 0 0 .670-.210 2.200.820a7.600 7.600 0 0 1 4 0c1.530-1.040 2.200-.820 2.200-.820.440 1.100.160 1.920.080 2.120.510.560.820 1.270.820 2.150 0 3.070-1.870 3.750-3.650 3.950.290.250.540.730.540 1.480 0 1.070-.010 1.930-.010 2.200 0 .210.150.460.550.380A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8z"/></svg></a>
     </div>
   </div>
 </header>
 
 <main id="main">
 <section class="hero wrap">
-  <h1>One answer, down to the last bit.</h1>
-  <div class="hero-side">
-    <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL answers to NumPy's and
-      SciPy's names, stands on no BLAS, and gives the same bits on one thread as on all of them.</p>
-    <div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip">Copy</button></div>
+  <div>
+    <h1>One answer, down to the last bit.</h1>
+    <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL has NumPy's and SciPy's
+      APIs and no dependency, not even a BLAS, and gives the same bits on one thread as on all of them.</p>
     <p class="links"><a class="go" href="{{ pathto('getting-started') }}">Get started</a>
-      <a href="{{ pathto('guide/differences') }}">What differs from NumPy and SciPy</a></p>
+      <a class="other" href="{{ pathto('guide/differences') }}">What differs from NumPy and SciPy</a></p>
+  </div>
+  <div class="panel">
+    <h2>Python 3.11 and later</h2>
+    <div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip" hidden>Copy</button></div>
+    <p>Then <code>import numerical</code>. The free-threaded builds have wheels of their own.</p>
+    <h2>C++20, headers alone</h2>
+    <div class="install"><code id="header">#include &lt;numerical/numerical.hpp&gt;</code><button type="button" data-copy="header" hidden>Copy</button></div>
+    <p>Nothing to build or to link but the threads library. <a href="{{ pathto('getting-started') }}#c">With CMake, or without</a></p>
   </div>
 </section>
 
 <section class="listing" aria-labelledby="bits-title">
   <div class="sheet">
     <div class="sheet-head">
-      <h2 id="bits-title">The sum of <span id="count">20,000</span> numbers, shared among threads</h2>
-      <button type="button" id="again">Draw other numbers</button>
+      <h2 id="bits-title">The sum of {{ listing.count }} numbers, shared among threads</h2>
+      <button type="button" id="again" hidden>Draw other numbers</button>
     </div>
     <div class="halves">
       <figure>
         <figcaption><strong>One piece for each thread.</strong> The pieces change with the threads, and the rounding with them.</figcaption>
-        <table class="bits" id="by-thread"><thead><tr><th scope="col">Threads</th><th scope="col">The 64 bits of the answer</th></tr></thead><tbody></tbody></table>
+        <table class="bits" id="by-thread">
+          <thead><tr><th scope="col">Threads</th><th scope="col" class="fields"><span class="sign" title="sign">±</span><span class="exponent">exponent</span><span class="lead-bits"></span><span class="fraction">significand</span></th><th scope="col"><abbr title="units in the last place, from the first row">ulp</abbr></th></tr></thead>
+          <tbody>{{ listing.by_thread }}</tbody>
+        </table>
       </figure>
       <figure>
         <figcaption><strong>The same pieces for all.</strong> Threads share out the work, not the order of the sum.</figcaption>
-        <table class="bits" id="by-block"><thead><tr><th scope="col">Threads</th><th scope="col">The 64 bits of the answer</th></tr></thead><tbody></tbody></table>
+        <table class="bits" id="by-block">
+          <thead><tr><th scope="col">Threads</th><th scope="col" class="fields"><span class="sign" title="sign">±</span><span class="exponent">exponent</span><span class="lead-bits"></span><span class="fraction">significand</span></th><th scope="col"><abbr title="units in the last place, from the first row">ulp</abbr></th></tr></thead>
+          <tbody>{{ listing.by_block }}</tbody>
+        </table>
       </figure>
     </div>
-    <p class="note" id="verdict" aria-live="polite"></p>
-    <p class="note">Computed in your browser as you read, to show the principle. The library holds its products, decompositions and
+    <p class="note" id="verdict" aria-live="polite">{{ listing.verdict }}</p>
+    <p class="note">These sums are computed on this page, to show the principle. The library holds its products, decompositions and
       solvers to it: <a href="{{ pathto('guide/reproducibility') }}">what is guaranteed, and where it stops</a>.</p>
   </div>
 </section>
@@ -80,9 +110,10 @@
       {%- for snippet in snippets %}
       <button type="button" role="tab" id="tab-{{ loop.index }}" aria-controls="panel-{{ loop.index }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ snippet.title }}</button>
       {%- endfor %}
+      <button type="button" class="copy" id="copy" hidden>Copy</button>
     </div>
     {%- for snippet in snippets %}
-    <div role="tabpanel" id="panel-{{ loop.index }}" aria-labelledby="tab-{{ loop.index }}" tabindex="0"{% if not loop.first %} hidden{% endif %}>{{ snippet.html }}{% if snippet.output %}<pre class="output" aria-label="What it prints">{{ snippet.output|e }}</pre>{% endif %}</div>
+    <div role="tabpanel" id="panel-{{ loop.index }}" aria-labelledby="tab-{{ loop.index }}" data-code="{{ snippet.code|e }}" tabindex="0"{% if not loop.first %} hidden{% endif %}>{{ snippet.html }}{% if snippet.output %}<pre class="output" aria-label="What it prints">{{ snippet.output|e }}</pre>{% endif %}</div>
     {%- endfor %}
   </div>
 </section>
@@ -92,7 +123,7 @@
   <p class="intro">{{ public_names }} public functions and classes, each in the <a href="{{ pathto('reference/python') }}">Python reference</a>, in
     float32, float64 and their complex types.</p>
   <div class="scroll"><table class="covers">
-    <thead><tr><th scope="col">Where you use</th><th scope="col">Take</th><th scope="col">For</th></tr></thead>
+    <thead><tr><th scope="col">Instead of</th><th scope="col">Use</th><th scope="col">What is there</th></tr></thead>
     <tbody>
       {%- for row in covers %}
       <tr><td><code>{{ row.from }}</code></td><td><a href="{{ pathto(row.page) }}"><code>{{ row.take }}</code></a></td><td>{{ row.what }}</td></tr>
@@ -103,16 +134,15 @@
 
 <section class="wrap">
   <h2>Against the BLAS that NumPy ships</h2>
-  <p class="intro">Time of each operation at order 1024, as a share of NumPy's. A bar that stops short of the line is faster than NumPy; one
-    that crosses it is slower. Every answer is checked before it is timed.</p>
+  <p class="intro">Time of each operation over NumPy's: 0.5× is half the time. Every answer is checked before it is timed.</p>
   <div class="charts">
     {%- for machine in machines %}
     <figure class="chart">
-      <figcaption><strong>{{ machine.name }}</strong><br>{{ machine.detail }}</figcaption>
+      <figcaption><strong>{{ machine.name }}</strong><br>{{ machine.detail }}<br>float64, n = 1024</figcaption>
       <ul>
-        <li class="axis" aria-hidden="true"><span></span><span class="track"></span><span></span></li>
+        <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="less">faster</span></span><span></span></li>
         {%- for row in machine.rows %}
-        <li><span class="op">{{ row.name }}</span><span class="track"><span class="fill{% if row.ratio > 1 %} over{% endif %}" style="width:{{ '%.1f' % (row.ratio / 1.5 * 100) }}%"></span></span><span class="value">{{ '%.2f' % row.ratio }}</span></li>
+        <li><span class="op">{{ row.name }}</span><span class="track"><span class="fill{% if row.ratio > 1 %} over{% endif %}" style="width:{{ '%.1f' % (row.ratio / 1.5 * 100) }}%"></span></span><span class="value">{{ '%.2f' % row.ratio }}×</span></li>
         {%- endfor %}
       </ul>
     </figure>
@@ -136,18 +166,25 @@
 </section>
 
 <section class="wrap stops">
-  <h2>Where it stops</h2>
-  <p>NumericAL does not run on the GPU, does not differentiate your functions for you, and leaves optimization, statistics and signal
-    processing to other libraries. Its tensors cannot be changed in place, and small dtypes such as float16 and int8 are not there. If you
-    need one of those, stay with NumPy, SciPy or a GPU library: a <code>Tensor</code> passes to them at no cost.</p>
+  <div>
+    <h2>Where it stops</h2>
+    <p>No GPU, no automatic differentiation; optimization, statistics and signal processing are left to other libraries. Tensors cannot be
+      changed in place, and small dtypes such as float16 and int8 are not there.</p>
+  </div>
+  <div>
+    <h2>What it passes on</h2>
+    <p>If you need one of those for a step, take the answer there: a <code>Tensor</code> is read where it lies, through the array interface
+      or DLPack, without a copy.</p>
+    <ol class="path"><li>list, ndarray</li><li>numerical.Tensor</li><li>NumPy, PyTorch, JAX</li></ol>
+  </div>
 </section>
 </main>
 
-<footer class="wrap foot">
-  <p>NumericAL {{ version }}, MIT license, by René Chenard. A library of the SciForge family, with
-    <a href="https://reche23.github.io/real-regex/">REAL</a> for regular expressions.</p>
-  <p><a href="{{ repository }}/blob/main/CHANGELOG.md">Changes</a> <a href="{{ repository }}/issues">Report a wrong answer</a>
-    <a href="{{ pathto('api/index', 1) }}.html">Headers, by Doxygen</a></p>
+<footer class="foot">
+  <div class="wrap">
+    {% include "footer-family.html" %}
+    <p class="foot-end"><span>© 2026 René Chenard</span><span>one answer, down to the last bit, {{ version }}</span></p>
+  </div>
 </footer>
 <script src="{{ pathto('_static/landing.js', 1) }}"></script>
 </body>

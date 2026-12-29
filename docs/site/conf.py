@@ -6,7 +6,9 @@ docs/requirements.txt and installed into build/.venv-docs by `make docs-venv`, n
 """
 
 import re
+import struct
 import sys
+from itertools import groupby
 from pathlib import Path
 
 from docutils import nodes
@@ -64,32 +66,35 @@ html_title = f"NumericAL {version}"
 html_copy_source = False
 html_sidebars = {"getting-started": [], "performance": []}  # pages without any under them
 html_static_path = ["_static"]
+html_baseurl = "https://reche23.github.io/NumericAL/"
+html_favicon = "_static/favicon.svg"
 html_css_files = ["numerical.css"]
 html_show_sourcelink = False
 html_theme_options = {
     "github_url": _REPOSITORY,
-    "logo": {"text": "NumericAL"},
+    "logo": {"text": "Numeric<span>AL</span>", "alt_text": "NumericAL"},
     "navbar_align": "left",
     "show_toc_level": 2,
     "navigation_with_keys": False,
-    "footer_start": ["copyright"],
-    "footer_end": ["sphinx-version"],
+    "footer_start": ["footer-family"],
+    "footer_end": [],
 }
 
 
 # -- The home page's figures, examples and menu: read, never written by hand ----------------------------------------------------
 
 _COVERS = (
-    ("numpy", "numerical", "guide/tensors", "Tensors, broadcasting, elementary functions, reductions, sorts, <code>einsum</code>"),
-    ("numpy.linalg", "numerical.linalg", "guide/linalg", "Systems, least squares, eigenvalues, singular values, norms, on stacks too"),
-    ("scipy.linalg", "numerical", "guide/linalg", "LU, Schur and QZ forms, banded solvers, <code>expm</code>, <code>logm</code>, matrix equations"),
-    ("numpy.fft, scipy.fft", "numerical.fft", "reference/python/fft", "Transforms of any length, the cosine and sine ones among them"),
-    ("scipy.sparse", "numerical.sparse", "guide/scipy", "Arrays by rows, columns, blocks and diagonals, and <code>.npz</code> files"),
+    ("numpy", "numerical", "guide/tensors", "Tensors, broadcasting, elementary functions, reductions, sorting, <code>einsum</code>"),
+    ("numpy.linalg", "numerical.linalg", "guide/linalg", "Linear systems, least squares, eigenvalues, SVD, norms, on stacks of matrices too"),
+    ("scipy.linalg", "numerical", "guide/linalg",
+     "LU, LDL, Schur and QZ decompositions, banded and Toeplitz solvers, <code>expm</code>, <code>logm</code>, Sylvester and Riccati equations"),
+    ("numpy.fft, scipy.fft", "numerical.fft", "reference/python/fft", "FFTs of any length, real and complex, DCT and DST"),
+    ("scipy.sparse", "numerical.sparse", "guide/scipy", "CSR, CSC, COO, BSR, DIA, LIL and DOK arrays, <code>.npz</code> files"),
     ("scipy.sparse.linalg", "numerical.sparse.linalg", "guide/scipy",
-     "Iterative solvers, sparse LU, <code>eigsh</code>, <code>eigs</code>, <code>svds</code>, <code>expm_multiply</code>"),
-    ("scipy.integrate", "numerical.integrate", "guide/scipy", "<code>quad</code>, <code>solve_ivp</code>, the rules over samples"),
-    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "Piecewise polynomials, B-splines, cubic and smoothing splines, PCHIP, Akima"),
-    ("scipy.differentiate", "numerical.differentiate", "guide/scipy", "Derivatives, Jacobians and Hessians of a function, by differences"),
+     "CG, GMRES, MINRES and nine more iterative solvers, sparse LU, <code>eigsh</code>, <code>eigs</code>, <code>svds</code>"),
+    ("scipy.integrate", "numerical.integrate", "guide/scipy", "Adaptive quadrature (<code>quad</code>), ODE solvers (<code>solve_ivp</code>), Simpson and Romberg rules"),
+    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "B-splines, cubic and smoothing splines, piecewise polynomials, PCHIP, Akima"),
+    ("scipy.differentiate", "numerical.differentiate", "guide/scipy", "Finite-difference derivatives, Jacobians and Hessians"),
 )
 
 
@@ -111,20 +116,67 @@ def _machine(machine, name):
     cores, date = re.search(r"(\d+) cores", caption), re.search(r"\d{4}-\d\d-\d\d", caption)
     if header[-1] != "n = 1024" or None in (library, cores, date):
         raise RuntimeError(f"docs/site/conf.py: the table under **{machine}** no longer reads as expected")
-    shown = ("matmul", "solve", "inverse", "cholesky", "qr", "eigh", "svd", "lstsq")
+    shown = ("matmul", "solve", "lstsq", "inverse", "cholesky", "qr", "eigh", "svd")
     ratios = {row[0]: float(re.search(r"([\d.]+)×", row[-1])[1]) for row in rows}
     bars = [{"name": operation, "ratio": ratios[operation]} for operation in shown]
     return {"name": name, "detail": f"{cores[1]} cores, against NumPy {library[1]} on {library[2]}, {date[0]}",
-            "rows": sorted(bars, key=lambda bar: bar["ratio"])}
+            "rows": bars}
 
 
 def _snippets():
     """The home page's examples, highlighted: the files of snippets/, which tools/check_site_examples.py runs."""
     def shown(name, lexer):
         return highlight((_HERE / "snippets" / name).read_text(encoding="utf-8"), lexer, HtmlFormatter(cssclass="highlight"))
-    return [{"title": "Python", "html": shown("python.pycon", PythonConsoleLexer())},
-            {"title": "As SciPy", "html": shown("scipy.pycon", PythonConsoleLexer())},
-            {"title": "C++", "html": shown("first.cpp", CppLexer()), "output": (_HERE / "snippets" / "first.out").read_text(encoding="utf-8")}]
+    def typed(name):
+        """The lines a reader types: a session without its prompts and its answers."""
+        text = (_HERE / "snippets" / name).read_text(encoding="utf-8")
+        return "".join(line[4:] + "\n" for line in text.splitlines() if line.startswith((">>> ", "... ")))
+    return [{"title": "Python", "html": shown("python.pycon", PythonConsoleLexer()), "code": typed("python.pycon")},
+            {"title": "As SciPy", "html": shown("scipy.pycon", PythonConsoleLexer()), "code": typed("scipy.pycon")},
+            {"title": "C++", "html": shown("first.cpp", CppLexer()), "code": (_HERE / "snippets" / "first.cpp").read_text(encoding="utf-8"),
+             "output": (_HERE / "snippets" / "first.out").read_text(encoding="utf-8")}]
+
+
+def _listing(count=20000, block=256, threads=(1, 2, 4, 8, 16), shown=24):
+    """The home page's two tables as landing.js draws them first, for a reader without scripts: the same numbers, the same sums."""
+    state, numbers = 1, []
+
+    def following():
+        nonlocal state
+        state = (state * 1664525 + 1013904223) % 2**32
+        return state / 2**32
+    for _ in range(count):
+        part = following() - 0.35
+        numbers.append(part * 2.0 ** (int(27 * following()) - 13))
+
+    def total(values):
+        out = 0.0
+        for value in values:  # not sum(), which compensates since Python 3.12
+            out += value
+        return out
+    pieces = total([total(numbers[at:at + block]) for at in range(0, count, block)])
+    by_thread = [total([total(numbers[t * count // n:(t + 1) * count // n]) for t in range(n)]) for n in threads]
+
+    def place(answer):  # the double's place among the doubles, in order
+        bits = struct.unpack(">q", struct.pack(">d", answer))[0]
+        return bits if bits >= 0 else -2**63 - bits
+
+    def runs(bits, first):
+        parts = (("".join(bit for bit, _ in run), wrong) for wrong, run in groupby(zip(bits, first), lambda pair: pair[0] != pair[1]))
+        return "".join(f"<mark>{text}</mark>" if wrong else text for text, wrong in parts)
+
+    def rows(answers):
+        written = [f"{struct.unpack('>Q', struct.pack('>d', answer))[0]:064b}" for answer in answers]
+        first, out = written[0], ""
+        for n, answer, bits in zip(threads, answers, written):
+            off = place(answer) - place(answers[0])
+            out += (f'<tr><th scope="row">{n}</th><td><span class="sign">{bits[0]}</span><span class="exponent">{bits[1:12]}</span>'
+                    f'<span class="lead-bits">{runs(bits[12:-shown], first[12:-shown])}</span>{runs(bits[-shown:], first[-shown:])}</td>'
+                    f'<td class="ulp{" off" if off else ""}">{f"{off:+d}".replace("-", "\u2212") if off else 0}</td></tr>')
+        return out
+    return {"count": f"{count:,}", "by_thread": rows(by_thread), "by_block": rows([pieces] * len(threads)),
+            "verdict": f"Five numbers of threads: {len(set(by_thread))} different answers with one piece for each thread, one answer with the same "
+                       "pieces for all."}
 
 
 def _home_links(app, pagename, templatename, context, doctree):
@@ -134,6 +186,7 @@ def _home_links(app, pagename, templatename, context, doctree):
     def to_home(name, *args, **kwargs):
         return pathto("index" if name == root_doc else name, *args, **kwargs)
     context["pathto"] = to_home
+    context["repository"] = _REPOSITORY
     context["theme_logo_link"] = pathto("index.html", 1)
     if (context.get("prev") or {}).get("link", "").endswith(f"{root_doc}.html"):
         context["prev"] = None
@@ -145,7 +198,7 @@ def _landing_context(app, pagename, templatename, context, doctree):
     menu = re.findall(r"^(\S.*?) <(\S+)>$", (_HERE / "contents.md").read_text(encoding="utf-8"), re.M)
     reference = "".join(page.read_text(encoding="utf-8") for page in (_HERE / "reference" / "python").glob("*.rst"))
     context.update(
-        landing_nav=menu, repository=_REPOSITORY, snippets=_snippets(),
+        landing_nav=menu, site=html_baseurl, snippets=_snippets(), listing=_listing(),
         public_names=len(re.findall(r"^\.\. auto(?:function|class|exception)::", reference, re.M)),
         covers=[{"from": origin, "take": name, "page": page, "what": what} for origin, name, page, what in _COVERS],
         machines=[_machine("Apple M1 Pro", "Apple M1 Pro"), _machine("Intel i5-8500", "Intel Core i5-8500")])
