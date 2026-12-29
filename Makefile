@@ -37,7 +37,7 @@ SCIFORGE_LINT ?= ../sciforge/lint
 FORMAT_FILES := $(shell find include tests blas -name '*.hpp' -o -name '*.cpp')
 
 .PHONY: gallery-long fuzz-matfuncs fuzz-hostile fuzz-scaled headers-alone test-cxx23 always actionlint check-pins ci-arm-gcc python-oldest all build test sanitize tsan coverage coverage-build coverage-x86 coverage-html \
-        lint misra doc doc-no-coverage docs-venv doc-xml docs-site docs-site-gate format format-check full-local-gate test-gcc test-gcc-neon lint-gate stubtest-gate bench-diff-selftest \
+        lint misra doc doc-no-coverage docs-venv doc-xml docs-site docs-site-gate format format-check exceptions-check full-local-gate test-gcc test-gcc-neon lint-gate stubtest-gate bench-diff-selftest \
         python python-test python-sanitize python-stubtest fuzz-linalg fuzz-edges fuzz-views fuzz-fft fuzz-numpy fuzz-numpy-push fuzz-scipy fuzz-modules bench-diff bench-linalg bench-python bench-fuzz bench-gemm version-check install uninstall release release-bump clean help
 
 .DEFAULT_GOAL := help
@@ -259,8 +259,12 @@ docs-site-gate: docs-venv python doc-no-coverage doc-xml
 format:
 	uncrustify -c $(SCIFORGE_LINT)/uncrustify.cfg --replace --no-backup $(FORMAT_FILES)
 
-format-check:
+format-check: exceptions-check
 	uncrustify -c $(SCIFORGE_LINT)/uncrustify.cfg --check $(FORMAT_FILES)
+
+# numerical::error catches every exception of the library (vector.hpp): no header throws a bare standard one.
+exceptions-check:
+	@! grep -rnE 'throw +(::)?std::' include || { echo "exceptions-check: throw one of vector.hpp's, which numerical::error catches"; exit 1; }
 
 # The workflows' syntax, expressions and run scripts (shellcheck): a workflow that does not parse runs nothing on its
 # event, so a broken release.yml publishes nothing for a tag.

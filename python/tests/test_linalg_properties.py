@@ -102,6 +102,7 @@ class SquareProperties(unittest.TestCase):
                 self.assertLess(np.linalg.norm(lower @ lower.conj().T - spd) / np.linalg.norm(spd), 1e2 * EPS * n)
 
 
+@unittest.skipIf(np is None, "NumPy is not installed")
 class NumPyKeywords(unittest.TestCase):
     """UPLO, upper, rcond, rtol, tol and hermitian mean what they mean to numpy.linalg."""
 

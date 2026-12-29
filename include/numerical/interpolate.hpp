@@ -255,7 +255,7 @@ namespace numerical {
      *        arm64 builds evaluate them (\ref detail::local_polynomial), else each product rounded.
      * \throws dimension_error If the coefficients have fewer than 2 axes or none along the first, or the breakpoints
      *         are fewer than 2 or not one more than the intervals.
-     * \throws std::invalid_argument If the breakpoints neither rise nor fall throughout.
+     * \throws argument_error If the breakpoints neither rise nor fall throughout.
      */
     piecewise_polynomial(tensor<T>           coefficients,
                          std::vector<double> breakpoints,
@@ -273,7 +273,7 @@ namespace numerical {
       const bool rises {std::ranges::adjacent_find(x_, [](double a, double b) { return !(a <= b); }) == x_.end()};
       const bool falls {std::ranges::adjacent_find(x_, [](double a, double b) { return !(a >= b); }) == x_.end()};
       if (!rises && !falls) {
-        throw std::invalid_argument("piecewise_polynomial: the breakpoints must be increasing or decreasing");
+        throw argument_error("piecewise_polynomial: the breakpoints must be increasing or decreasing");
       }
     }
 
@@ -318,7 +318,7 @@ namespace numerical {
      *        `PPoly.__call__`: each interval's polynomial differentiated alone, a NaN point (or one past the
      *        breakpoints, without extrapolation) NaN. A periodic polynomial takes each point into its period first.
      *        The points are split among the threads, each point's answer its own.
-     * \throws std::invalid_argument If \p nu is negative.
+     * \throws argument_error If \p nu is negative.
      */
     [[nodiscard]] tensor<T> operator()(const tensor<double>& points,
                                        int                   nu = 0) const
@@ -332,7 +332,7 @@ namespace numerical {
                                        extrapolation         extrapolate) const
     {
       if (nu < 0) {
-        throw std::invalid_argument("piecewise_polynomial: the order of a derivative cannot be negative");
+        throw argument_error("piecewise_polynomial: the order of a derivative cannot be negative");
       }
       const tensor<double> flat   {points.contiguous() ? points : points.materialized()};
       const std::size_t    count  {flat.size()};
@@ -440,7 +440,7 @@ namespace numerical {
      *        antiderivative between its ends, summed from the first interval to the last, negated for `b < a` (and
      *        for falling breakpoints); NaN past the breakpoints without extrapolation. A periodic polynomial's
      *        integral is its whole periods' (one period's times their count) and the rest's, wrapped into the period.
-     * \throws std::invalid_argument If \p a or \p b is a NaN (SciPy's "Integral bounds not in order").
+     * \throws argument_error If \p a or \p b is a NaN (SciPy's "Integral bounds not in order").
      */
     [[nodiscard]] tensor<T> integrate(double a,
                                       double b) const
@@ -454,7 +454,7 @@ namespace numerical {
                                       extrapolation extrapolate) const
     {
       if (std::isnan(a) || std::isnan(b)) {
-        throw std::invalid_argument("piecewise_polynomial: integral bounds not in order");
+        throw argument_error("piecewise_polynomial: integral bounds not in order");
       }
       const bool reversed {b < a};
       if (reversed) {
@@ -579,7 +579,7 @@ namespace numerical {
      * \brief SciPy's `prepare_input`: \p y `(n, …)` for the 2 or more points \p x, finite and strictly increasing,
      *        \p y finite; its messages.
      * \throws dimension_error       If \p x has fewer than 2 points or \p y is not `(n, …)`.
-     * \throws std::invalid_argument If \p x is not finite or not strictly increasing.
+     * \throws argument_error If \p x is not finite or not strictly increasing.
      * \throws non_finite_error      If \p y is not finite.
      */
     template <piecewise_value T>
@@ -591,13 +591,13 @@ namespace numerical {
         throw dimension_error(std::string {name} + ": y must be (n, ...) for n >= 2 points x");
       }
       if (!std::ranges::all_of(x, [](double v) { return std::isfinite(v); })) {
-        throw std::invalid_argument("`x` must contain only finite values.");
+        throw argument_error("`x` must contain only finite values.");
       }
       if (!all_finite_values(y)) {
         throw non_finite_error("`y` must contain only finite values.");
       }
       if (std::ranges::adjacent_find(x, [](double a, double b) { return !(b - a > 0.0); }) != x.end()) {
-        throw std::invalid_argument("`x` must be strictly increasing sequence.");
+        throw argument_error("`x` must be strictly increasing sequence.");
       }
     }
   } // namespace detail
@@ -609,7 +609,7 @@ namespace numerical {
    *        `t / Δx`, `(slope − y'ᵢ) / Δx − t`, `y'ᵢ`, `yᵢ`, each rounded in NumPy's order (a complex value divided
    *        by NumPy's complex division).
    * \throws dimension_error       If \p x has fewer than 2 points or \p y and \p dydx are not `(n, …)` alike.
-   * \throws std::invalid_argument If \p x is not finite or not strictly increasing.
+   * \throws argument_error If \p x is not finite or not strictly increasing.
    * \throws non_finite_error      If \p y or \p dydx is not finite (SciPy's refusal: an interpolant whose derivatives
    *         overflow is refused here).
    */
@@ -841,7 +841,7 @@ namespace numerical {
    *        through them.
    * \throws dimension_error       If \p x has fewer than 2 points or \p y is not `(n, …)`, or a given derivative has not
    *         one value per column.
-   * \throws std::invalid_argument If \p x is not finite or not strictly increasing, or only one end is periodic.
+   * \throws argument_error If \p x is not finite or not strictly increasing, or only one end is periodic.
    * \throws non_finite_error      If \p y, or the derivatives the system gives, are not finite.
    */
   template <piecewise_value T>
@@ -855,7 +855,7 @@ namespace numerical {
     using kind = typename spline_end<T>::kind;
     detail::require_samples(x, y, "cubic_spline");
     if ((start.condition == kind::periodic) != (end.condition == kind::periodic)) {
-      throw std::invalid_argument("cubic_spline: a periodic condition holds at both ends");
+      throw argument_error("cubic_spline: a periodic condition holds at both ends");
     }
     const std::size_t n       {x.size()};
     const std::size_t columns {y.size() / n};
@@ -919,7 +919,7 @@ namespace numerical {
    *        zero where the slopes on either side differ in sign or one is zero, else their weighted harmonic mean;
    *        at an end the one-sided three-point formula (\ref detail::pchip_end); two points take their line.
    * \throws dimension_error       If \p x has fewer than 2 points or \p y is not `(n, …)`.
-   * \throws std::invalid_argument If \p x is not finite or not strictly increasing.
+   * \throws argument_error If \p x is not finite or not strictly increasing.
    * \throws non_finite_error      If \p y, or the derivatives, are not finite.
    */
   [[nodiscard]] inline piecewise_polynomial<double> pchip(const std::vector<double>& x,
@@ -971,7 +971,7 @@ namespace numerical {
    *        past `10⁻⁹` of the largest of all the columns'. Two points take their line. SciPy's default is not to
    *        extrapolate.
    * \throws dimension_error       If \p x has fewer than 2 points or \p y is not `(n, …)`.
-   * \throws std::invalid_argument If \p x is not finite or not strictly increasing.
+   * \throws argument_error If \p x is not finite or not strictly increasing.
    * \throws non_finite_error      If \p y, or the derivatives, are not finite.
    */
   [[nodiscard]] inline piecewise_polynomial<double> akima(const std::vector<double>& x,

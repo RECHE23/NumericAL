@@ -186,8 +186,8 @@ TEST(derivatives_and_the_piecewise_polynomial)
     }
   }
   EXPECT(near(s(row({1.0, 9.0}), 4), reals {0.0, 0.0}));
-  EXPECT_THROWS(static_cast<void>(s.derivative(3)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(s.derivative(4)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(s.derivative(3)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(s.derivative(4)), numerical::argument_error);
   EXPECT(near(s.antiderivative(2).derivative(2)(row(at)), items(s(row(at))), 1e-10));
 
          const b_spline<C>    z      {t, tensor<C> {{8, 1}, std::vector<C>(8, C {0.0, 2.0})}, 3};
@@ -225,8 +225,8 @@ TEST(the_extrapolations_of_a_spline)
   EXPECT(near(numerical::b_spline_basis(t, 1, {3.0}, true, true), reals {-1.0, 2.0}));
   // the last knot of the base interval past the multiplicity k + 1: no interval ends there, and the B-splines are zero
   EXPECT(near(b_spline<double> {{0.0, 1.0, 2.0, 2.0, 2.0}, row({1.0, 1.0, 1.0}), 1}(row({1.5, 2.0})), reals {1.0, 1.0}));
-  EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {3.0})), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {quiet}, true)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {3.0})), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::b_spline_basis(t, 1, {quiet}, true)), numerical::argument_error);
 }
 
 // Integrals: the line `x` on [0, 2] then past it as each extrapolation says; reversed; NaN; complex columns.
@@ -269,10 +269,10 @@ TEST(a_knot_inserted_leaves_the_spline)
   const b_spline<double> twice {s.insert_knot(4.0).insert_knot(4.0)}; // the second past the multiplicity k + 1
   EXPECT(twice.knots().size() == 11 && near(twice(row({0.5, 3.75})), items(s(row({0.5, 3.75})))));
   EXPECT(std::ranges::all_of(items(twice.coefficients()), [](double v) { return std::isfinite(v); }));
-  EXPECT_THROWS(static_cast<void>(s.insert_knot(4.5)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(s.insert_knot(quiet)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(s.insert_knot(4.5)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(s.insert_knot(quiet)), numerical::argument_error);
   const b_spline<double> point {{1.0, 1.0}, tensor<double> {{1}, {5.0}}, 0};
-  EXPECT_THROWS(static_cast<void>(point.insert_knot(1.0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(point.insert_knot(1.0)), numerical::argument_error);
   for (std::size_t k {1}; k <= 7; ++k) { // no interval at all
     for (const bool fused : {false, true}) {
       const b_spline<double> none {reals((2 * k) + 2, 1.0), tensor<double> {{k + 1}, reals(k + 1, 5.0)}, k, extrapolation::extend, fused};
@@ -299,7 +299,7 @@ TEST(a_knot_inserted_leaves_the_spline)
     }
   }
   const b_spline<double> tight {{0.0, 1.0, 2.0, 3.0, 4.0, 5.0}, row({1.0, 2.0, 1.0}), 2, extrapolation::periodic};
-  EXPECT_THROWS(static_cast<void>(tight.insert_knot(2.5)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(tight.insert_knot(2.5)), numerical::argument_error);
 }
 
 // The interpolant of every degree is the polynomial its data come from: not-a-knot, derivatives given at one end or both, real
@@ -532,10 +532,10 @@ TEST(the_bounded_minimum)
   EXPECT(least([](double v) { return std::cos(8.5 * v) + (0.39 * v); }, 4.0));
   EXPECT(least([](double v) { return std::exp(3.4 * v) - (0.36 * v * 9.0); }, 1.0));
   EXPECT(least([](double v) { return std::cos(8.0 * v) + (0.24 * v); }, 5.0));
-  EXPECT_THROWS(static_cast<void>(bounded_minimum([](double) { return quiet; }, 0.0, 1.0)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(bounded_minimum([](double v) { return v < 0.9 ? 1.0 / v : quiet; }, 0.0, 1.0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(bounded_minimum([](double) { return quiet; }, 0.0, 1.0)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(bounded_minimum([](double v) { return v < 0.9 ? 1.0 / v : quiet; }, 0.0, 1.0)), numerical::argument_error);
   int calls {0};
-  EXPECT_THROWS(static_cast<void>(bounded_minimum([&calls](double v) { ++calls; return v; }, 0.0, 1.0, -1.0)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(bounded_minimum([&calls](double v) { ++calls; return v; }, 0.0, 1.0, -1.0)), numerical::argument_error);
   EXPECT(calls == 500);
   // SciPy's minimize_scalar(method='bounded') step for step
   EXPECT(near(bounded_minimum([](double v) { return std::cos(6.3 * v) + (0.29 * v); }, 0.0, 1.0), 0.4913563195630707, 1e-10));
@@ -569,8 +569,8 @@ TEST(the_splines_refusals)
   const tensor<double> y    {row({0.0, 1.0, 2.0})};
   const reals          ones (3, 1.0);
   EXPECT_THROWS(static_cast<void>(b_spline<double> {{0.0, 1.0, 2.0}, y, 1}), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(b_spline<double> {{0.0, 1.0, 0.5, 2.0}, y, 1}), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(b_spline<double> {{0.0, 1.0, 2.0, infinite}, y, 1}), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(b_spline<double> {{0.0, 1.0, 0.5, 2.0}, y, 1}), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(b_spline<double> {{0.0, 1.0, 2.0, infinite}, y, 1}), numerical::argument_error);
   EXPECT_THROWS(static_cast<void>(b_spline<double> {t, row({1.0}), 1}), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(b_spline<double> {t, tensor<double> {shape {}, reals {1.0}}, 1}), numerical::dimension_error);
 
@@ -578,14 +578,14 @@ TEST(the_splines_refusals)
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 1.0}, y, knots, 1)), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({}, row({}), knots, 1)), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 1.0}, tensor<double> {shape {}, reals {1.0}}, knots, 1)), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, 0.2}, y, knots, 1)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, infinite}, y, knots, 1)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, 1.5}, y, knots, 1)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, 0.2}, y, knots, 1)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, infinite}, y, knots, 1)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline({0.0, 0.5, 1.5}, y, knots, 1)), numerical::argument_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, row({0.0, quiet, 1.0}), knots, 1)), numerical::non_finite_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, y, t, 1)), numerical::dimension_error);
   using end = std::vector<numerical::end_derivative<double>>;
   const reals more {0.0, 0.0, 0.3, 0.6, 1.0, 1.0};
-  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, y, more, 1, end {{2, {0.0}}})), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, y, more, 1, end {{2, {0.0}}})), numerical::argument_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, y, more, 1, end {{1, {0.0, 0.0}}})), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::interpolating_spline(x, y, more, 1, end {{1, {quiet}}})), numerical::non_finite_error);
 
@@ -598,9 +598,9 @@ TEST(the_splines_refusals)
   const reals          w      (5, 1.0);
   EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(x, y, ones)), numerical::dimension_error);
   EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, ones)), numerical::dimension_error);
-  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, {1.0, 1.0, 0.0, 1.0, 1.0})), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, w, -1.0)), std::invalid_argument);
-  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, w, quiet)), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, {1.0, 1.0, 0.0, 1.0, 1.0})), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, w, -1.0)), numerical::argument_error);
+  EXPECT_THROWS(static_cast<void>(numerical::smoothing_spline(five, values, w, quiet)), numerical::argument_error);
   const numerical::detail::smoothing_problem problem {five, w};
-  EXPECT_THROWS(static_cast<void>(problem.cross_validation(-1e6, numerical::buffer<double>(5, 1.0))), std::invalid_argument);
+  EXPECT_THROWS(static_cast<void>(problem.cross_validation(-1e6, numerical::buffer<double>(5, 1.0))), numerical::argument_error);
 }
