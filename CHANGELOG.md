@@ -14,7 +14,7 @@ numerical` takes the time it did.
 
 ### Breaking
 
-- **NumPy 2.6's answers, where it corrects older ones**: `insert` refuses every index out of bounds; `digitize` refuses a NaN among several
+- **NumPy 2.6's answers, where it corrects older ones** (without a month's notice, as `RELEASING.md` says of what NumPy corrects): `insert` refuses every index out of bounds; `digitize` refuses a NaN among several
   bins, and complex bins; `base_repr(0, 2, padding=2)` is `'000'`; `i0` is right up to 713 and infinite at the infinities (it overflowed or
   was NaN); `reciprocal` and `** -1` of a complex zero have an infinite real part, not two NaNs; `linspace` between equal infinities is that infinity;
   `quantile` gives a zero another sign under `weibull`, `median_unbiased` and `hazen`; `gradient` takes the steps between int64 points
