@@ -72,12 +72,12 @@ html_css_files = ["numerical.css"]
 html_show_sourcelink = False
 html_theme_options = {
     "github_url": _REPOSITORY,
-    "logo": {"text": "NumericAL"},
+    "logo": {"text": "Numeric<span>AL</span>", "alt_text": "NumericAL"},
     "navbar_align": "left",
     "show_toc_level": 2,
     "navigation_with_keys": False,
-    "footer_start": ["copyright"],
-    "footer_end": ["sphinx-version"],
+    "footer_start": ["footer-family"],
+    "footer_end": [],
 }
 
 
@@ -157,15 +157,19 @@ def _listing(count=20000, block=256, threads=(1, 2, 4, 8, 16), shown=24):
     pieces = total([total(numbers[at:at + block]) for at in range(0, count, block)])
     by_thread = [total([total(numbers[t * count // n:(t + 1) * count // n]) for t in range(n)]) for n in threads]
 
+    def place(answer):  # the double's place among the doubles, in order
+        bits = struct.unpack(">q", struct.pack(">d", answer))[0]
+        return bits if bits >= 0 else -2**63 - bits
+
     def runs(bits, first):
         parts = (("".join(bit for bit, _ in run), wrong) for wrong, run in groupby(zip(bits, first), lambda pair: pair[0] != pair[1]))
         return "".join(f"<mark>{text}</mark>" if wrong else text for text, wrong in parts)
 
     def rows(answers):
-        whole = [struct.unpack(">q", struct.pack(">d", answer))[0] for answer in answers]
-        first, out = f"{whole[0]:064b}", ""
-        for n, value in zip(threads, whole):
-            bits, off = f"{value:064b}", value - whole[0]
+        written = [f"{struct.unpack('>Q', struct.pack('>d', answer))[0]:064b}" for answer in answers]
+        first, out = written[0], ""
+        for n, answer, bits in zip(threads, answers, written):
+            off = place(answer) - place(answers[0])
             out += (f'<tr><th scope="row">{n}</th><td><span class="sign">{bits[0]}</span><span class="exponent">{bits[1:12]}</span>'
                     f'<span class="lead-bits">{runs(bits[12:-shown], first[12:-shown])}</span>{runs(bits[-shown:], first[-shown:])}</td>'
                     f'<td class="ulp{" off" if off else ""}">{f"{off:+d}".replace("-", "\u2212") if off else 0}</td></tr>')
@@ -182,6 +186,7 @@ def _home_links(app, pagename, templatename, context, doctree):
     def to_home(name, *args, **kwargs):
         return pathto("index" if name == root_doc else name, *args, **kwargs)
     context["pathto"] = to_home
+    context["repository"] = _REPOSITORY
     context["theme_logo_link"] = pathto("index.html", 1)
     if (context.get("prev") or {}).get("link", "").endswith(f"{root_doc}.html"):
         context["prev"] = None
@@ -193,7 +198,7 @@ def _landing_context(app, pagename, templatename, context, doctree):
     menu = re.findall(r"^(\S.*?) <(\S+)>$", (_HERE / "contents.md").read_text(encoding="utf-8"), re.M)
     reference = "".join(page.read_text(encoding="utf-8") for page in (_HERE / "reference" / "python").glob("*.rst"))
     context.update(
-        landing_nav=menu, repository=_REPOSITORY, site=html_baseurl, snippets=_snippets(), listing=_listing(),
+        landing_nav=menu, site=html_baseurl, snippets=_snippets(), listing=_listing(),
         public_names=len(re.findall(r"^\.\. auto(?:function|class|exception)::", reference, re.M)),
         covers=[{"from": origin, "take": name, "page": page, "what": what} for origin, name, page, what in _COVERS],
         machines=[_machine("Apple M1 Pro", "Apple M1 Pro"), _machine("Intel i5-8500", "Intel Core i5-8500")])

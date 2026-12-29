@@ -30,7 +30,12 @@
     return [0, 4].map(function (at) { return ("0".repeat(32) + view.getUint32(at).toString(2)).slice(-32); }).join("");
   }
   function element(name, text, kind) { var e = document.createElement(name); if (kind) { e.className = kind; } e.textContent = text; return e; }
-  function whole(value) { var view = new DataView(new ArrayBuffer(8)); view.setFloat64(0, value); return view.getBigInt64(0); }
+  function whole(value) { // the double's place among the doubles, in order: a negative one's bits grow with its size
+    var view = new DataView(new ArrayBuffer(8)), bits;
+    view.setFloat64(0, value);
+    bits = view.getBigInt64(0);
+    return bits < 0n ? -(2n ** 63n) - bits : bits;
+  }
   function runs(bits, first, from, to, into) { // the bits that are not the first row's, under the red pencil
     for (var i = from; i < to;) {
       var wrong = bits[i] !== first[i], end = i;
@@ -70,13 +75,14 @@
   function copies(button, text) {
     button.hidden = false;
     button.addEventListener("click", function () {
+      var words = text();
       function said(word) { button.textContent = word; setTimeout(function () { button.textContent = "Copy"; }, 1600); }
       if (!navigator.clipboard) { said("Select it"); return; }
-      navigator.clipboard.writeText(text).then(function () { said("Copied"); }, function () { said("Select it"); });
+      navigator.clipboard.writeText(words).then(function () { said("Copied"); }, function () { said("Select it"); });
     });
   }
-  document.querySelectorAll("[data-copy]").forEach(function (button) { copies(button, document.getElementById(button.dataset.copy).textContent); });
-  document.querySelectorAll("[data-code]").forEach(function (button) { copies(button, button.dataset.code); });
+  document.querySelectorAll("[data-copy]").forEach(function (button) { copies(button, function () { return document.getElementById(button.dataset.copy).textContent; }); });
+  copies(document.getElementById("copy"), function () { return document.querySelector("[role=tabpanel]:not([hidden])").dataset.code; });
 
   var tabs = Array.prototype.slice.call(document.querySelectorAll("[role=tab]"));
   function choose(tab) {
@@ -100,7 +106,8 @@
   function dress() {
     var mode = root.dataset.mode;
     root.dataset.theme = mode === "auto" ? (night.matches ? "dark" : "light") : mode;
-    theme.textContent = mode[0].toUpperCase() + mode.slice(1);
+    theme.title = "Theme: " + mode;
+    theme.setAttribute("aria-label", "Theme: " + mode);
   }
   theme.hidden = false;
   theme.addEventListener("click", function () {

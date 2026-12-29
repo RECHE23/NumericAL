@@ -1,7 +1,8 @@
 /* The inner pages: the home page's faces and colours over pydata-sphinx-theme's own names for them. */
 @import url("tokens.css");
+@import url("family.css");
 
-html[data-theme="light"], html[data-theme="dark"] {
+html:not([data-theme]), html[data-theme="light"], html[data-theme="dark"] {
   --pst-font-family-base: var(--face);
   --pst-font-family-heading: var(--face);
   --pst-font-family-monospace: var(--mono);
@@ -15,6 +16,42 @@ html[data-theme="light"], html[data-theme="dark"] {
   --pst-color-link: var(--go);
   --pst-color-link-hover: var(--ink);
   --pst-color-secondary: var(--go);
+  --pst-color-primary-bg: var(--band);
+  --pst-color-primary-text: var(--on-go);
+  --pst-color-primary-highlight: var(--ink);
+  --pst-color-secondary-bg: var(--band);
+  --pst-color-heading: var(--ink);
+  --pst-color-target: var(--band);
+  --pst-color-accent: var(--go);
+  --pst-color-accent-bg: var(--band);
+  --pst-color-accent-text: var(--on-go);
+  --pst-color-accent-highlight: var(--go);
+  --pst-color-accent-highlight-text: var(--on-go);
+  --pst-color-info: var(--go);
+  --pst-color-info-bg: var(--band);
+  --pst-color-info-text: var(--on-go);
+  --pst-color-info-highlight: var(--go);
+  --pst-color-info-highlight-text: var(--on-go);
+  --pst-color-success: var(--go);
+  --pst-color-success-bg: var(--band);
+  --pst-color-success-text: var(--on-go);
+  --pst-color-success-highlight: var(--go);
+  --pst-color-success-highlight-text: var(--on-go);
+  --pst-color-warning: var(--pencil);
+  --pst-color-warning-bg: var(--code);
+  --pst-color-warning-text: var(--on-go);
+  --pst-color-warning-highlight: var(--pencil);
+  --pst-color-warning-highlight-text: var(--on-go);
+  --pst-color-danger: var(--pencil);
+  --pst-color-danger-bg: var(--code);
+  --pst-color-danger-text: var(--on-go);
+  --pst-color-danger-highlight: var(--pencil);
+  --pst-color-danger-highlight-text: var(--on-go);
+  --pst-color-attention: var(--pencil);
+  --pst-color-attention-bg: var(--code);
+  --pst-color-attention-text: var(--on-go);
+  --pst-color-attention-highlight: var(--pencil);
+  --pst-color-attention-highlight-text: var(--on-go);
   --pst-color-inline-code: var(--ink);
   --pst-color-inline-code-links: var(--go);
   --pst-color-table-row-zebra-low-bg: var(--paper);
@@ -26,4 +63,65 @@ html[data-theme="light"], html[data-theme="dark"] {
 .bd-article table { font-variant-numeric: tabular-nums; }
 .bd-article p, .bd-article li { max-width: 48rem; }
 .bd-header .navbar-brand { font-weight: 650; letter-spacing: -0.02em; }
+.bd-header .navbar-brand span { color: var(--go); }
+.bd-footer { border-top: 1px solid var(--rule); }
+.bd-footer .footer-items__start, .bd-footer .footer-item { width: 100%; }
+.bd-footer .family h2 { margin-top: 0; }
 .bd-header { box-shadow: none; border-bottom: 1px solid var(--rule); }
+
+/* Code as the home page shows it: the ink, the green for the language, the soft ink for what is said beside, the pencil for errors. Every
+   class the theme's own sheet colours is named, under the same weight of selector. */
+html[data-theme="light"] .highlight, html[data-theme="dark"] .highlight { background: var(--code); color: var(--ink); }
+html[data-theme="light"] .highlight span[class], html[data-theme="dark"] .highlight span[class] { color: inherit; font-weight: inherit; font-style: normal; background: none; }
+html[data-theme="light"] .highlight span.k,
+html[data-theme="dark"] .highlight span.k,
+html[data-theme="light"] .highlight span.kc,
+html[data-theme="dark"] .highlight span.kc,
+html[data-theme="light"] .highlight span.kd,
+html[data-theme="dark"] .highlight span.kd,
+html[data-theme="light"] .highlight span.kn,
+html[data-theme="dark"] .highlight span.kn,
+html[data-theme="light"] .highlight span.kr,
+html[data-theme="dark"] .highlight span.kr,
+html[data-theme="light"] .highlight span.kt,
+html[data-theme="dark"] .highlight span.kt,
+html[data-theme="light"] .highlight span.ow,
+html[data-theme="dark"] .highlight span.ow { color: var(--go); font-weight: 550; }
+html[data-theme="light"] .highlight span.c,
+html[data-theme="dark"] .highlight span.c,
+html[data-theme="light"] .highlight span.c1,
+html[data-theme="dark"] .highlight span.c1,
+html[data-theme="light"] .highlight span.ch,
+html[data-theme="dark"] .highlight span.ch,
+html[data-theme="light"] .highlight span.cm,
+html[data-theme="dark"] .highlight span.cm,
+html[data-theme="light"] .highlight span.cp,
+html[data-theme="dark"] .highlight span.cp,
+html[data-theme="light"] .highlight span.cpf,
+html[data-theme="dark"] .highlight span.cpf,
+html[data-theme="light"] .highlight span.cs,
+html[data-theme="dark"] .highlight span.cs,
+html[data-theme="light"] .highlight span.go,
+html[data-theme="dark"] .highlight span.go,
+html[data-theme="light"] .highlight span.gp,
+html[data-theme="dark"] .highlight span.gp { color: var(--soft); }
+html[data-theme="light"] .highlight span.s,
+html[data-theme="dark"] .highlight span.s,
+html[data-theme="light"] .highlight span.s1,
+html[data-theme="dark"] .highlight span.s1,
+html[data-theme="light"] .highlight span.s2,
+html[data-theme="dark"] .highlight span.s2,
+html[data-theme="light"] .highlight span.sd,
+html[data-theme="dark"] .highlight span.sd,
+html[data-theme="light"] .highlight span.se,
+html[data-theme="dark"] .highlight span.se,
+html[data-theme="light"] .highlight span.sc,
+html[data-theme="dark"] .highlight span.sc { color: var(--go); }
+html[data-theme="light"] .highlight span.gr,
+html[data-theme="dark"] .highlight span.gr,
+html[data-theme="light"] .highlight span.gt,
+html[data-theme="dark"] .highlight span.gt,
+html[data-theme="light"] .highlight span.ne,
+html[data-theme="dark"] .highlight span.ne,
+html[data-theme="light"] .highlight span.err,
+html[data-theme="dark"] .highlight span.err { color: var(--pencil); }

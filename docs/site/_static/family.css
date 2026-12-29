@@ -1,0 +1,7 @@
+/* The foot shared by the home page and the inner ones. */
+.family { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 1.6rem 2.5rem; width: 100%; font-size: 0.95rem; color: var(--soft); }
+.family h2 { font-size: 0.95rem; font-weight: 600; letter-spacing: 0; color: var(--ink); margin: 0 0 0.45rem; }
+.family ul { list-style: none; margin: 0; padding: 0; }
+.family li { margin: 0.2rem 0; max-width: none; }
+.family a { color: var(--go); }
+@media (max-width: 52rem) { .family { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; } }
