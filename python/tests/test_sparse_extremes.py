@@ -292,6 +292,20 @@ class ARepeatedEigenvalue(unittest.TestCase):
                     self.assertLessEqual(max(nl.linalg.norm(left[:, j]).item() for j in range(4)), 1.01 * 3 * bound)
                     self.assertLess(max(min(abs(x - s) for s in spectrum.tolist()) for x in w.tolist()), 1e-12 if dtype == "float64" else 1e-4)
 
+    def test_a_mass_matrix_of_any_scale(self):
+        n = 60
+        beside = nl.eye(n, k=1) + nl.eye(n, k=-1)
+        stiffness, mass = 2 * nl.eye(n) - beside, (4 * nl.eye(n) + beside) / 6
+        # The matrices share their vectors, sines: the eigenvalues are quotients of theirs.
+        cosines = [math.cos(math.pi * j / (n + 1)) for j in range(1, 5)]
+        want = [6 * (1 - c) / (2 + c) for c in cosines]
+        for dtype, near, scales in (("float64", 1e-10, (1.0, 1e-12, 1e-16, 1e-20, 1e16)), ("float32", 1e-4, (1.0, 1e-7, 1e-10, 1e6))):
+            for scale in scales:
+                w, v = eigsh(csr_array(stiffness.astype(dtype)), 4, M=csr_array((mass * scale).astype(dtype)), sigma=0.0)
+                for got, exact in zip(w.tolist(), want):
+                    self.assertLess(abs(got * scale / exact - 1), near, (dtype, scale))
+                self.assertTrue(close(v.T @ ((mass * scale).astype(dtype) @ v), nl.eye(4), 1e-3))
+
     def test_a_complex_shift_in_single_precision(self):
         for seed in range(60):
             n = 5 + seed % 4

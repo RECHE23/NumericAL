@@ -70,7 +70,7 @@ soonest near a `sigma`, by one factorisation:
 
 Two limits to know. A `sigma` that is nearly an eigenvalue leaves the vectors beside it less accurate than the values: `A v - w v` is held
 under the square root of the precision (1.5e-8 of the matrix's norm in double precision), and past it `eigsh` raises `ArpackNoConvergence`.
-And `svds` works on `Aᴴ A`: singular values under that same share of the greatest are not told from zero. For those of a matrix that
+And `svds` works on `Aᴴ A`: singular values under a few times that same share of the greatest are not told from zero. For those of a matrix that
 fits in memory, use `numerical.svd`.
 
 ## Integrals, differential equations, interpolants, derivatives

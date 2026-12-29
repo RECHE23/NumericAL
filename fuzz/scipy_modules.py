@@ -645,6 +645,31 @@ def shift_at_an_eigenvalue(rng):
     return "beside"
 
 
+@family(2)
+def mass_of_every_scale(rng):
+    """``A x = w M x`` with `A` and `M` each times a number of its own: the eigenvalues times their quotient, the vectors as `M` measures."""
+    n, single = int(rng.integers(12, 50)), rng.random() < 0.5
+    k, dtype = int(rng.integers(1, 4)), np.float32 if single else np.float64
+    a, m = rng.standard_normal((n, n)), rng.standard_normal((n, n))
+    a, m = a + a.T, m @ m.T / n + np.eye(n)
+    most = 10 if single else 100
+    first, second = (10.0 ** float(rng.uniform(-most, most)) for _ in range(2))
+    whole = np.sort(sl.eigvalsh(a, m))
+    options, wanted = {}, np.abs(whole)
+    if rng.random() < 0.6:
+        sigma = float(rng.uniform(whole[0], whole[-1]))
+        options, wanted = {"sigma": sigma * (first / second)}, -np.abs(whole - sigma)
+    label = f"eigsh n={n} k={k} {dtype.__name__} A times {first:.1e}, M times {second:.1e}, {options}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array((a * first).astype(dtype)), k, M=ns.csc_array((m * second).astype(dtype)), **options))
+    check(ended is None, f"{label}: {ended!r}")
+    values, vectors = arr(found[0]).astype(float) / (first / second), arr(found[1]).astype(float)
+    order = np.argsort(wanted)[::-1]
+    if len(order) > k and abs(wanted[order[k - 1]] - wanted[order[k]]) > 1e-2 * np.abs(whole).max():  # else either may be asked
+        close(np.sort(values), np.sort(whole[order[:k]]), 0, (2e-3 if single else 1e-8) * np.abs(whole).max(), label)
+    close(vectors.T @ (m * second) @ vectors, np.eye(k), 0, 1e-2 if single else 1e-6, label)
+    return "sigma" if options else "greatest"
+
+
 @family(3)
 def every_scale(rng):
     """A matrix times a number near either end of its dtype's range: the same eigenvalues and singular values, times it."""
