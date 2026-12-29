@@ -193,6 +193,10 @@ numerical` takes the time it did.
 
 ### Fixed
 
+- **`fft.rfftn` with no axis to transform**, as of an array of rank 0, gives its argument back, and `irfftn` says that it needs one, as in
+  NumPy 2.6: both ended in a bare `IndexError`.
+- **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the
+  farther of two at nearly one distance on either side.
 - **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
   not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
   a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.

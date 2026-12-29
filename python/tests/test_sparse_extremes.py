@@ -292,6 +292,17 @@ class ARepeatedEigenvalue(unittest.TestCase):
                     self.assertLessEqual(max(nl.linalg.norm(left[:, j]).item() for j in range(4)), 1.01 * 3 * bound)
                     self.assertLess(max(min(abs(x - s) for s in spectrum.tolist()) for x in w.tolist()), 1e-12 if dtype == "float64" else 1e-4)
 
+    def test_the_nearest_are_the_caller_s(self):
+        """A shift moved off an eigenvalue: those kept are the nearest to the one given, copies of one past it too."""
+        for dtype, away, off in (("float32", 3e-3, 1e-6), ("float64", 1e-6, 1e-14)):
+            for above in ([3 + away], [3 + away] * 4, [3 + away] * 9):
+                for flip in (1.0, -1.0):
+                    spectrum = [flip * v for v in [1.0, 2.0, *above, *(10.0 * (i + 1) for i in range(8))]]
+                    a = csr_array(nl.diag(spectrum).astype(dtype))
+                    w, v = eigsh(a, 2, sigma=flip * (2.0 + off))
+                    self.assertEqual([round(abs(x), 4) for x in sorted(w.tolist(), key=abs)], [1.0, 2.0])
+                    self.assertTrue(close(v.T @ v, nl.eye(2), 1e-5))
+
     def test_a_mass_matrix_of_any_scale(self):
         n = 60
         beside = nl.eye(n, k=1) + nl.eye(n, k=-1)

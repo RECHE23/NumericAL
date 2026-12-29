@@ -699,6 +699,31 @@ def shift_at_an_eigenvalue(rng):
 
 
 @family(2)
+def ties_about_the_shift(rng):
+    """`sigma` at an eigenvalue, or by a rounding beside it, and others at nearly one distance on either side: the nearest to `sigma`."""
+    n, k, single = int(rng.integers(8, 45)), int(rng.integers(1, 6)), rng.random() < 0.5
+    dtype, eps = (np.float32, 1.2e-7) if single else (np.float64, 2.3e-16)
+    middle = float(rng.integers(-3, 4))
+    spectrum = [middle] * int(rng.integers(1, 3))
+    while len(spectrum) < n:
+        away, copies = float(rng.uniform(0.1, 40)), int(rng.integers(1, 4))
+        unequal = away * (1 + float(rng.choice([-1, 1])) * 10.0 ** float(rng.uniform(0.8 * np.log10(eps), -1)))
+        spectrum += [middle - away] * copies + [middle + unequal] * copies
+    q = np.linalg.qr(rng.standard_normal((n, n)))[0] if rng.random() < 0.5 else np.eye(n)
+    a = (q * np.array(spectrum[:n])) @ q.T
+    a = ((a + a.T) / 2).astype(dtype)
+    sigma = middle * (1 + float(rng.choice([0, 1, -1, 30])) * eps) + float(rng.choice([0, 1])) * eps
+    label = f"eigsh n={n} k={k} {dtype.__name__} sigma={sigma!r}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
+    if ended is not None:
+        check(isinstance(ended, (nsl.ArpackError, RuntimeError)), f"{label}: {ended!r}")
+        return "refused"
+    distances = np.sort(np.abs(np.linalg.eigvalsh(a.astype(float)) - sigma))[:k]
+    close(np.sort(np.abs(arr(found[0]).astype(float) - sigma)), distances, 0, 2e-2 if single else 1e-6, label)
+    return "found"
+
+
+@family(2)
 def mass_of_every_scale(rng):
     """``A x = w M x`` with `A` and `M` each times a number of its own: the eigenvalues times their quotient, the vectors as `M` measures."""
     n, single = int(rng.integers(12, 50)), rng.random() < 0.5

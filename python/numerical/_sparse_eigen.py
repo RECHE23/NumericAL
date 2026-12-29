@@ -365,7 +365,7 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
         k: The number of eigenvalues, less than the order.
         M: The matrix of a generalised problem, symmetric positive definite.
         sigma: A number near which the eigenvalues are sought, by the systems ``(A - sigma M) x = b``: `which` then speaks of
-            ``1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`.
+            ``1 / (w - sigma)``, ``'LM'`` asking those nearest to `sigma`: of two as near to rounding, either.
         which: ``'LM'`` the greatest magnitudes, ``'SM'`` the least, ``'LA'`` the greatest values, ``'SA'`` the least, ``'BE'`` from both
             ends (real matrices).
         v0: The first vector; by default the same drawn one at each call.
@@ -439,29 +439,40 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     if ncv <= k:
         raise ValueError(f"ncv must be k<ncv<=n, ncv={ncv}")
     movable = sigma is not None and mode == "normal" and OPinv is None and which == "LM"
-    for attempt in range(5):
+    asked, shift = k, sigma
+    for attempt in range(8):
         fresh = _Start(rng, n, dtype)
         first, apply, scale = _scaled(apply, _first(v0, n, dtype, fresh), sigma is not None, fresh)
-        process = _Lanczos(apply, weigh, dtype, k, ncv, which, tol, scale, sigma is not None)
+        process = _Lanczos(apply, weigh, dtype, asked, min(max(ncv, 2 * asked + 1), n) if asked > k else ncv, which, tol, scale, sigma is not None)
         process.start(first)
-        restarts = _iterated(process, fresh, n, k, maxiter, which)
-        beside = _beside_shift(process, k, sigma) if movable and attempt < 4 else None
+        restarts = _iterated(process, fresh, n, asked, maxiter, which)
+        beside = _beside_shift(process, asked, sigma) if movable and attempt < 4 else None
         if beside is None:
-            break
+            if shift == sigma or not _tied(process, scale, back, k, sigma, shift) or asked >= min(k + 16, n - 1):
+                break
+            asked = min(2 * asked + 1, k + 16, n - 1)  # one nearer to `sigma` may stand past the farthest found from the moved shift
+            continue
         try:
             apply, weigh, back = _operators(A, M, beside, mode, Minv, OPinv, dtype, tol)
         except (RuntimeError, _nl.LinAlgError):  # singular there too: what was found stands
             break
-    values = [back(process.values[p] / scale) for p in process.found]
-    order = sorted(range(len(values)), key=values.__getitem__)
-    places = [process.found[p] for p in order]
+        shift, asked = beside, min(k + 1, n - 1)
+    values = {p: back(process.values[p] / scale) for p in process.found}
+    places = sorted(values, key=values.__getitem__)
     real = "float32" if dtype in ("float32", "complex64") else "float64"
-    values = [values[p] for p in order]
+    values = [values[p] for p in places]
     vectors = None
     if return_eigenvectors or len(places) < k or sigma is not None:
         vectors = process.eigenvectors(places) if places else _nl.zeros((n, 0), dtype=dtype)
         if sigma is not None and places:
+            before = values
             values, vectors, places = _polished(vectors, values, _products(A, dtype), apply, weigh if mode != "buckling" else _products(M, dtype) if M is not None else None)
+            if asked > k:  # the nearest to `sigma`; one that is no answer, but nearer than some, leaves its place empty
+                refused = [abs(before[p] - sigma) for p in range(len(before)) if p not in places]
+                nearest = sorted(range(len(values)), key=lambda j: abs(values[j] - sigma))[:k]
+                nearest = sorted(j for at, j in enumerate(nearest) if at + sum(d < abs(values[j] - sigma) for d in refused) < k)
+                values, places = [values[j] for j in nearest], [places[j] for j in nearest]
+                vectors = vectors[:, _nl.asarray(nearest, dtype="int64")]
     values = _nl.asarray(values, dtype=real) if values else _nl.zeros(0, dtype=real)
     if len(places) < k:
         raise ArpackNoConvergence(f"No convergence ({restarts} iterations, {len(places)}/{k} eigenvectors converged)", values, vectors)
@@ -477,6 +488,15 @@ def _beside_shift(process, k, sigma):
         return None
     shift = sigma + 2 * near * process.scale / min(sizes)
     return shift if shift != sigma and _math.isfinite(shift) else None
+
+
+def _tied(process, scale, back, k, sigma, shift):
+    """Whether an eigenvalue not found may be nearer to `sigma` than the `k`-th nearest found: all those nearer to `shift` than the farthest
+    found are, and the two shifts lie apart."""
+    values = [back(process.values[p] / scale) for p in process.found]
+    if len(values) < k:
+        return False
+    return sorted(abs(v - sigma) for v in values)[k - 1] > max(abs(v - shift) for v in values) - abs(shift - sigma)
 
 
 def _polished(vectors, values, times, apply, weigh):
