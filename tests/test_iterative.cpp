@@ -292,7 +292,7 @@ TEST(iterative_refusals)
   // A preconditioner that is not positive definite, and one that gives an infinite r·Mr.
   EXPECT(conjugate_gradient(spd, b, negating {}).status == iteration_status::broken_down);
   const auto huge {assembled<double>(2, {0, 1}, {0, 1}, {1e-300, 1e-300})};
-  EXPECT(conjugate_gradient(huge, vector<double> {1e200, 1e200}, jacobi_preconditioner<double> {huge}).status == iteration_status::broken_down);
+  EXPECT(conjugate_gradient(huge, vector<double> {1e5, 1e5}, jacobi_preconditioner<double> {huge}).status == iteration_status::broken_down);
   // Sizes and rules.
   const auto wide {csr_matrix<double>::from_triplets(2, 3, {0}, {0}, {1.0})};
   EXPECT_THROWS(static_cast<void>(conjugate_gradient(wide, vector<double> {1.0, 1.0})), numerical::dimension_error);
@@ -379,8 +379,11 @@ namespace {
     const vector<T> fours {T {4}, T {4}};
     EXPECT(conjugate_gradient(assembled<T>(2, {0, 1}, {0, 1}, {big, T {1}}), fours).status == iteration_status::broken_down);
     EXPECT(conjugate_gradient(assembled<T>(2, {0, 1}, {0, 1}, {big, -big}), fours).status == iteration_status::broken_down);
-    // |r|² overflows from the first residual on.
+    // |b|² overflows: refused at once; |r|² overflows from a first iterate far from b.
     EXPECT(conjugate_gradient(unit, vector<T> {big, big}).status == iteration_status::broken_down);
+    const vector<T> far_first  {big, big};
+    const auto      overflowed {conjugate_gradient(unit, ones, {}, &far_first)};
+    EXPECT(overflowed.status == iteration_status::broken_down && overflowed.iterations == 0);
     EXPECT(conjugate_gradient(unit, zero, {}, &ones).status == iteration_status::converged);
     EXPECT(conjugate_gradient(unit, ones, {}, &ones).iterations == 0);
     const csr_matrix<T> a {laplacian<T>(8, 2)};
@@ -404,4 +407,107 @@ TEST(iterative_refusals_in_each_type)
 {
   refusals_in<double>();
   refusals_in<float>();
+}
+
+namespace {
+  // A b whose squares underflow is solved as b scaled to 1, with the same bits; an infinite |b| ends at once.
+  template <typename T>
+  void scaling_in()
+  {
+    const csr_matrix<T> a       {laplacian<T>(8, 2)};
+    const vector<T>     b       {right_side<T>(a.rows())};
+    const int           down    {(std::numeric_limits<T>::max_exponent / 2) + 10};
+    std::vector<T>      small_b(b.begin(), b.end());
+    for (T& e : small_b) {
+      e = std::ldexp(e, -down);
+    }
+    const vector<T> tiny      {small_b};
+    const auto      reference {conjugate_gradient(a, b, {.rtol    = 1e-4})};
+    const auto      scaled    {conjugate_gradient(a, tiny, {.rtol = 1e-4})};
+    EXPECT(scaled.status == iteration_status::converged && scaled.iterations == reference.iterations && scaled.iterations > 0);
+    bool same                 {scaled.residual == std::ldexp(reference.residual, -down)};
+    for (std::size_t i {0}; i < a.rows(); ++i) {
+      same = same && scaled.x[i] == std::ldexp(reference.x[i], -down);
+    }
+    EXPECT(same);
+    // The first iterate scaled as b is, and an absolute tolerance against the residual as it is.
+    const auto from_tiny {conjugate_gradient(a, tiny, {.rtol = 0.0, .iterations = 3}, &tiny)};
+    const auto from_b    {conjugate_gradient(a, b, {.rtol    = 0.0, .iterations = 3}, &b)};
+    EXPECT(from_tiny.status == iteration_status::limit_reached && from_tiny.x[5] == std::ldexp(from_b.x[5], -down));
+    const auto loose     {conjugate_gradient(a, tiny, {.rtol = 0.0, .atol = 1.0})};
+    EXPECT(loose.status == iteration_status::converged && loose.iterations == 0 && loose.x[0] == T {});
+    const auto close     {conjugate_gradient(a, tiny, {.rtol = 0.0, .atol = std::ldexp(reference.residual * 1.5, -down)})};
+    EXPECT(close.status == iteration_status::converged && close.residual < std::ldexp(reference.residual * 1.5, -down));
+    // Not finite: no tolerance holds.
+    const csr_matrix<T> unit {assembled<T>(2, {0, 1}, {0, 1}, {T {1}, T {1}})};
+    for (const T bad : {std::numeric_limits<T>::infinity(), std::numeric_limits<T>::quiet_NaN()}) {
+      const auto ended {conjugate_gradient(unit, vector<T> {bad, T {1}})};
+      EXPECT(ended.status == iteration_status::broken_down && ended.iterations == 0);
+    }
+  }
+
+  // A preconditioner of another order refuses the vectors.
+  template <typename T>
+  void preconditioner_sizes_in()
+  {
+    const csr_matrix<T>                         two         {assembled<T>(2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T {2}, T {1}, T {1}, T {2}})};
+    const jacobi_preconditioner<T>              j           {two};
+    const incomplete_cholesky_preconditioner<T> ic          {two};
+    std::vector<T>                              two_r (2, T {1});
+    std::vector<T>                              three (3, T {1});
+    const std::span<const T>                    r2          {two_r};
+    const std::span<const T>                    r3          {three};
+    std::vector<T>                              out2  (2);
+    std::vector<T>                              out3  (3);
+    EXPECT_THROWS(j.apply(r3, std::span<T> {out3}), numerical::dimension_error);
+    EXPECT_THROWS(j.apply(r2, std::span<T> {out3}), numerical::dimension_error);
+    EXPECT_THROWS(ic.apply(r3, std::span<T> {out3}), numerical::dimension_error);
+    EXPECT_THROWS(ic.apply(r2, std::span<T> {out3}), numerical::dimension_error);
+    j.apply(r2, std::span<T> {out2});
+    EXPECT(out2[0] == T {1} / T {2});
+    const csr_matrix<T> a {laplacian<T>(4, 2)};
+    EXPECT_THROWS(static_cast<void>(conjugate_gradient(a, right_side<T>(a.rows()), j)), numerical::dimension_error);
+    EXPECT_THROWS(static_cast<void>(conjugate_gradient(a, right_side<T>(a.rows()), ic)), numerical::dimension_error);
+  }
+
+  // Symmetric to rounding: a_ij and a_ji assembled in two orders differ by a few units of the diagonal's scale.
+  template <typename T>
+  void rounding_symmetry_in()
+  {
+    constexpr T     eps  {std::numeric_limits<T>::epsilon()};
+    const vector<T> ones {T {1}, T {1}};
+    const auto      near {assembled<T>(2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T {2}, T {1} + eps, T {1}, T {2}})};
+    EXPECT(conjugate_gradient(near, ones).status == iteration_status::converged);
+    // A cancelled sum on one side, a few roundings of the diagonal on the other; a missing element is a zero.
+    const auto cancelled {assembled<T>(2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T {1}, T {}, 4 * eps, T {1}})};
+    EXPECT(conjugate_gradient(cancelled, ones).status == iteration_status::converged);
+    const auto missing   {assembled<T>(2, {0, 1, 1}, {0, 0, 1}, {T {1}, 4 * eps, T {1}})};
+    EXPECT(conjugate_gradient(missing, ones).status == iteration_status::converged);
+    // Beyond 64 units of rounding: refused.
+    const auto far           {assembled<T>(2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T {2}, T {1} + (256 * eps), T {1}, T {2}})};
+    EXPECT(conjugate_gradient(far, ones).status == iteration_status::not_symmetric);
+    const auto far_cancelled {assembled<T>(2, {0, 0, 1, 1}, {0, 1, 0, 1}, {T {1}, T {}, 128 * eps, T {1}})};
+    EXPECT(conjugate_gradient(far_cancelled, ones).status == iteration_status::not_symmetric);
+    // No diagonal: the elements alone set the scale.
+    const auto hollow {assembled<T>(2, {0, 1, 1}, {1, 0, 1}, {T {1}, T {1} + eps, T {1}})};
+    EXPECT(conjugate_gradient(hollow, ones).status != iteration_status::not_symmetric);
+  }
+} // namespace
+
+TEST(iterative_small_right_side_and_infinite_one)
+{
+  scaling_in<double>();
+  scaling_in<float>();
+}
+
+TEST(iterative_preconditioner_of_another_order)
+{
+  preconditioner_sizes_in<double>();
+  preconditioner_sizes_in<float>();
+}
+
+TEST(iterative_symmetry_to_rounding)
+{
+  rounding_symmetry_in<double>();
+  rounding_symmetry_in<float>();
 }

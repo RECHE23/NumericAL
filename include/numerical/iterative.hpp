@@ -34,9 +34,9 @@ namespace numerical {
   {
     converged,             //!< The residual `|b − A x|`, computed anew, is within the tolerance.
     limit_reached,         //!< The iterations ran out first.
-    not_symmetric,         //!< The matrix is not symmetric: no iteration was made.
+    not_symmetric,         //!< The matrix is not symmetric to rounding: no iteration was made.
     not_positive_definite, //!< A direction `p` gave `p·Ap ≤ 0`: the matrix is not positive definite.
-    broken_down,           //!< A NaN appeared, or the preconditioner gave `r·Mr ≤ 0` (it is not positive definite).
+    broken_down,           //!< `|b|` is not finite, a NaN or an overflow appeared, or the preconditioner gave `r·Mr ≤ 0` (it is not positive definite).
   };
 
   //! \brief When \ref conjugate_gradient stops: at `|b − A x| < max(rtol · |b|, atol)` (or 0), or after `iterations`.
@@ -109,10 +109,23 @@ namespace numerical {
                                                                     : std::numeric_limits<std::size_t>::max();
     }
 
-    //! \brief Whether \p a equals its transpose, element by element (a missing element is a zero).
+    //! \brief The units of rounding by which `a_ij` and `a_ji` may differ: an assembly sums each from element contributions
+    //!        in its own order.
+    inline constexpr double symmetry_units {64.0};
+
+    /*!
+     * \brief Whether \p a is its transpose to rounding: `|a_ij − a_ji| ≤ 64 ε max(√|a_ii a_jj|, |a_ij|, |a_ji|)`, a missing
+     *        element a zero. A sum's rounding is relative to its terms, which the diagonal bounds when `a_ij` cancels.
+     */
     template <typename T>
     [[nodiscard]] bool symmetric(const csr_view<T>& a) noexcept
     {
+      constexpr std::size_t npos {std::numeric_limits<std::size_t>::max()};
+      const auto            diagonal = [&](std::size_t i) {
+                                         const std::size_t at {stored_at(a, i, i)};
+                                         return at == npos ? T {} : std::abs(a.values[at]);
+                                       };
+      const T               units {static_cast<T>(symmetry_units) * std::numeric_limits<T>::epsilon()};
       for (std::size_t i {0}; i < a.rows; ++i) {
         for (std::size_t k {a.start(i)}; k < a.start(i + 1); ++k) {
           const std::size_t j {a.column(k)};
@@ -120,8 +133,13 @@ namespace numerical {
             continue;
           }
           const std::size_t mirror {stored_at(a, j, i)};
-          const T           other  {mirror == std::numeric_limits<std::size_t>::max() ? T {} : a.values[mirror]};
-          if (!(other == a.values[k])) {
+          const T           other  {mirror == npos ? T {} : a.values[mirror]};
+          const T           own    {a.values[k]};
+          if (other == own) {
+            continue;
+          }
+          const T size {std::max({std::sqrt(diagonal(i)) * std::sqrt(diagonal(j)), std::abs(own), std::abs(other)})};
+          if (!(std::abs(own - other) <= units * size)) {
             return false;
           }
         }
@@ -188,10 +206,27 @@ namespace numerical {
     {
       const std::size_t n      {a.rows()};
       const csr_view<T> av     {view_of(a)};
+      // x is linear in b: a small b and x are solved over 2^power, b's largest finite element brought to [1, 2), so that |b|²
+      // does not underflow; scaled up only, so that x cannot overflow once scaled back. A power of two changes no bit.
+      T                 largest {};
+      for (const T e : b_in) {
+        largest = std::isfinite(e) ? std::max(largest, std::abs(e)) : largest;
+      }
+      const int         power {largest > T {} ? std::min(std::ilogb(largest), 0) : 0};
+      const auto        scaled = [power](buffer<T>& v, int by) {
+                                   if (power == 0) {
+                                     return;
+                                   }
+                                   for (T& e : v) {
+                                     e = std::ldexp(e, by);
+                                   }
+                                 };
       buffer<T>         b(b_in.begin(), b_in.end());
+      scaled(b, -power);
       buffer<T>         x(n, T {});
       if (first != nullptr) {
         std::copy(first->begin(), first->end(), x.begin());
+        scaled(x, -power);
       }
       buffer<T>         r(n);
       buffer<T>         z(n);
@@ -199,8 +234,9 @@ namespace numerical {
       buffer<T>         q(n);
       const auto        answer = [&](iteration_status status, std::size_t iterations) {
                                    residual_into(av, b, x, q);
-                                   return iterative_solution<T> {vector<T>(std::move(x)), status, iterations,
-                                                                 static_cast<double>(length_of(q))};
+                                   const double size {std::ldexp(static_cast<double>(length_of(q)), power)};
+                                   scaled(x, power);
+                                   return iterative_solution<T> {vector<T>(std::move(x)), status, iterations, size};
                                  };
       if (!symmetric(av)) {
         return answer(iteration_status::not_symmetric, 0);
@@ -210,9 +246,13 @@ namespace numerical {
         std::fill(x.begin(), x.end(), T {});
         return answer(iteration_status::converged, 0);
       }
-      const double      tolerance {std::max(rules.atol, rules.rtol * scale)};
+      if (!std::isfinite(scale)) { // an element of b infinite or NaN, or |b|² beyond the type: no tolerance holds
+        return answer(iteration_status::broken_down, 0);
+      }
+      const double      relative {rules.rtol * scale};
       const std::size_t limit {rules.iterations.value_or(detail::checked_mul(n, 10))};
-      const auto        within = [&](double size) { return size < tolerance || size == 0.0; };
+      // atol against the residual scaled back, which cannot overflow: atol scaled instead could.
+      const auto        within = [&](double size) { return size < relative || std::ldexp(size, power) < rules.atol || size == 0.0; };
       residual_into(av, b, x, r);
       std::size_t iterations {0};
       bool        fresh      {true}; // the next direction is the preconditioned residual alone
@@ -299,9 +339,13 @@ namespace numerical {
     {}
 
     //! \brief `z = D⁻¹ r`. \param[in] r The vector. \param[out] z Its image, of the same size.
+    //! \throws dimension_error If a size is not the matrix's order.
     void apply(std::span<const T> r,
                std::span<T>       z) const
     {
+      if (r.size() != diagonal_.size() || z.size() != diagonal_.size()) {
+        throw dimension_error("jacobi_preconditioner: the vectors' sizes are not the matrix's order");
+      }
       detail::for_blocks(r.size(), [&](std::size_t first, std::size_t last) {
                            for (std::size_t i {first}; i < last; ++i) {
                              z[i] = r[i] / diagonal_[i];
@@ -366,9 +410,13 @@ namespace numerical {
     }
 
     //! \brief `z = (L Lᵀ)⁻¹ r`. \param[in] r The vector. \param[out] z Its image, of the same size.
+    //! \throws dimension_error If a size is not the matrix's order.
     void apply(std::span<const T> r,
                std::span<T>       z) const
     {
+      if (r.size() != n_ || z.size() != n_) {
+        throw dimension_error("incomplete_cholesky_preconditioner: the vectors' sizes are not the matrix's order");
+      }
       // L y = r, y in z; then Lᵀ z = y, each unknown as the rows of Lᵀ give it.
       for (std::size_t i {0}; i < n_; ++i) {
         const auto last {static_cast<std::size_t>(offsets_[i + 1]) - 1}; // the diagonal, last of its row
@@ -470,7 +518,8 @@ namespace numerical {
    * if (s.status != numerical::iteration_status::converged) { ... }
    * \endcode
    *
-   * \param[in] a     The matrix: square, symmetric (else `not_symmetric`, without iterating), positive definite.
+   * \param[in] a     The matrix: square, positive definite, symmetric to rounding (else `not_symmetric`, without iterating):
+   *                  `|a_ij − a_ji| ≤ 64 ε max(√|a_ii a_jj|, |a_ij|, |a_ji|)`, as an assembly that sums in two orders gives.
    * \param[in] b     The right-hand side.
    * \param[in] m     The preconditioner, symmetric positive definite.
    * \param[in] rules The tolerances and the most iterations.

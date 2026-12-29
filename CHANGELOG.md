@@ -53,9 +53,11 @@ numerical` takes the time it did.
   lower triangle's pattern, the diagonal shifted by `α · diag(A)` where a pivot is not positive, `shift()` giving `α`), or any type
   with `apply(r, z)`. It stops at `|b − A x| < max(rtol · |b|, atol)` (`iteration_rules`), the residual computed anew, never the one the
   recurrence carries, and answers `iterative_solution`: `x`, the status (`converged`, `limit_reached`, `not_symmetric`,
-  `not_positive_definite`, `broken_down`), the iterations and that residual. Only wrong sizes and tolerances below 0 throw. The same
-  bits on any number of threads; nothing allocated during the iterations. On a Laplacian of 12³, IC(0) takes 23 iterations where none
-  takes 60.
+  `not_positive_definite`, `broken_down`), the iterations and that residual. A matrix is symmetric to 64 roundings of
+  `max(√|a_ii a_jj|, |a_ij|, |a_ji|)`, so that an assembly summing `a_ij` and `a_ji` in two orders passes. A `b` whose squares underflow
+  is solved scaled by a power of two, with the same bits; an infinite `|b|` ends `broken_down`. Only wrong sizes (a preconditioner's
+  included) and tolerances below 0 throw. The same bits on any number of threads; nothing allocated during the iterations. On a
+  Laplacian of 12³, IC(0) takes 23 iterations where none takes 60.
 - **A reproducible mode: `numerical.set_reproducible(True)`, or `NUMERICAL_REPRODUCIBLE=1`**, under which the same operands give the same bits
   on arm64 and x86-64, under Linux, macOS and Windows, whatever the compiler and the number of threads: the portable kernel, NumericAL's own
   elementary functions (`own_math.hpp`) and nothing rounded as a library beside it. Off at first, and the usual mode's bits are as before; in C++,
