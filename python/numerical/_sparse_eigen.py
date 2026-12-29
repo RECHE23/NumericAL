@@ -138,8 +138,7 @@ class _Lanczos:
     def _another(self, fresh):
         """A vector orthogonal to the basis, once it spans an invariant subspace."""
         for _ in range(5):
-            x, weighed, _, _, size = self._cleared(fresh())
-            whole = _math.sqrt(x.shape[0])
+            x, weighed, _, whole, size = self._cleared(fresh())
             if size > 1e3 * self._eps * whole:
                 x, weighed, _, _, size = self._cleared(1.0 / size * x)
                 if self._inverse:  # into its range: what it takes to nothing beside the others would stay in the eigenvectors
@@ -383,7 +382,8 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     Returns:
         The eigenvalues, in increasing order, and a matrix of a unit eigenvector a column; or the eigenvalues alone. With a `sigma`
         nearly equal to an eigenvalue, above all a repeated one, the other eigenvalues are as accurate but their vectors may be less so:
-        ``A v - w v`` is held under the square root of the precision times the matrix's norm (1.5e-8 of it in double precision).
+        ``A v - w v`` (``A v - w M v``) is held under the square root of the precision times the norms of the matrix and of `v` (1.5e-8 of
+        them in double precision).
 
     Raises:
         ArpackNoConvergence: where `maxiter` restarts do not find them all, or a `sigma` at an eigenvalue hides one past that bound; it
@@ -525,8 +525,10 @@ def _polished(vectors, values, times, apply, weigh):
                 break
             values[j], left, columns[j], duals[j] = better, less, x, dual
     # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid. Within the rounding's
-    # square root of one, the eigenvalue is right to the rounding: its error is the residual's square.
-    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= _math.sqrt(eps) * size), key=values.__getitem__)
+    # square root of one, the eigenvalue is right to the rounding: its error is the residual's square. A vector is of unit length by the
+    # mass matrix, of any by itself, and its residual grows with that.
+    held = [_math.sqrt(eps) * size * _nl.linalg.norm(x).item() for x in columns]
+    order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= held[j]), key=values.__getitem__)
     if not order:
         return [], vectors[:, :0], order
     return [values[j] for j in order], _nl.stack([columns[j] for j in order], axis=1), order
@@ -897,8 +899,8 @@ def svds(A, k=6, ncv=None, tol=0, which='LM', v0=None, maxiter=None, return_sing
     """`k` singular values and vectors of a matrix, as ``scipy.sparse.linalg.svds``.
 
     They are those of the eigenvectors :func:`eigsh` finds of ``Aᴴ A`` (or ``A Aᴴ``, the smaller of the two), so that a singular value
-    under the square root of the precision times the greatest (1.5e-8 of it in double precision, 3.5e-4 in single) is not told from zero, nor
-    from another such: ``which='SM'`` of a matrix that has some is right to that much. :func:`numerical.svd` tells them apart.
+    under a few times the square root of the precision times the greatest (1.5e-8 of it in double precision, 3.5e-4 in single) is not told
+    from zero, nor from another such: ``which='SM'`` of a matrix that has some is right to that much. :func:`numerical.svd` tells them apart.
 
     Args:
         A: The matrix: a sparse array, scipy.sparse's too, a dense one, or a :class:`LinearOperator` with `rmatvec`.
