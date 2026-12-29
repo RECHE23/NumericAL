@@ -511,14 +511,14 @@ TEST(lsoda_refusals)
                                    };
   EXPECT_THROWS(with([](lsoda_options& o) { o.relative_tolerance = {1e-3, 1e-3, 1e-3}; }), numerical::dimension_error);
   EXPECT_THROWS(with([](lsoda_options& o) { o.absolute_tolerance = {}; }), numerical::dimension_error);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.absolute_tolerance = {-1.0}; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.relative_tolerance = {1e-3, quiet}; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.first_step = -0.1; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.first_step = 1.5; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.least_step = quiet; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.largest_step = 0.0; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.band = jacobian_band {.lower = 0, .upper = 2}; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options& o) { o.band = jacobian_band {.lower = 2, .upper = 0}; }), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options&) {}, 0.0), std::invalid_argument);
-  EXPECT_THROWS(with([](lsoda_options&) {}, quiet), std::invalid_argument);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.absolute_tolerance = {-1.0}; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.relative_tolerance = {1e-3, quiet}; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.first_step = -0.1; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.first_step = 1.5; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.least_step = quiet; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.largest_step = 0.0; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.band = jacobian_band {.lower = 0, .upper = 2}; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options& o) { o.band = jacobian_band {.lower = 2, .upper = 0}; }), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options&) {}, 0.0), numerical::argument_error);
+  EXPECT_THROWS(with([](lsoda_options&) {}, quiet), numerical::argument_error);
 }

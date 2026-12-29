@@ -178,7 +178,7 @@ namespace numerical {
     /*!
      * \brief A solver at \p t0, where the state is \p y0, that goes to \p end, later or earlier.
      * \throws dimension_error If a tolerance is neither one value nor one for each component.
-     * \throws std::invalid_argument If \p end is \p t0 or one of them NaN, a tolerance or a step is negative or NaN,
+     * \throws argument_error If \p end is \p t0 or one of them NaN, a tolerance or a step is negative or NaN,
      *         `first_step` is past \p end, or the band is wider than the matrix.
      */
     lsoda(double                     t0,
@@ -201,20 +201,20 @@ namespace numerical {
           throw dimension_error("lsoda: a tolerance for all the components, or one for each");
         }
         if (std::ranges::any_of(*tolerance, negative)) {
-          throw std::invalid_argument("lsoda: the tolerances must not be negative");
+          throw argument_error("lsoda: the tolerances must not be negative");
         }
       }
       if (!(std::abs(end - t0) > 0.0)) {
-        throw std::invalid_argument("lsoda: the end must differ from the start");
+        throw argument_error("lsoda: the end must differ from the start");
       }
       if (negative(options_.first_step) || negative(options_.least_step) || !(options_.largest_step > 0.0)) {
-        throw std::invalid_argument("lsoda: the steps' sizes must be positive");
+        throw argument_error("lsoda: the steps' sizes must be positive");
       }
       if (options_.first_step > std::abs(end - t0)) {
-        throw std::invalid_argument("lsoda: the first step goes past the end");
+        throw argument_error("lsoda: the first step goes past the end");
       }
       if (options_.band.has_value() && std::max(options_.band->lower, options_.band->upper) >= std::max<std::size_t>(n_, 1)) {
-        throw std::invalid_argument("lsoda: the band is wider than the matrix");
+        throw argument_error("lsoda: the band is wider than the matrix");
       }
       std::ranges::copy(y0, history_.begin());
     }

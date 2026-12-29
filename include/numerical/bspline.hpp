@@ -154,7 +154,7 @@ namespace numerical {
     /*!
      * \brief Refuses knots \p t that are not `2 k + 2` or more, finite and sorted.
      * \throws dimension_error       If they are too few.
-     * \throws std::invalid_argument If they are not finite or not sorted.
+     * \throws argument_error If they are not finite or not sorted.
      */
     inline void require_knots(const std::vector<double>& t,
                               std::size_t                k,
@@ -164,10 +164,10 @@ namespace numerical {
         throw dimension_error(std::string {name} + ": a spline of degree k needs 2 k + 2 knots");
       }
       if (!std::ranges::all_of(t, [](double v) { return std::isfinite(v); })) {
-        throw std::invalid_argument(std::string {name} + ": the knots must be finite");
+        throw argument_error(std::string {name} + ": the knots must be finite");
       }
       if (!std::ranges::is_sorted(t)) {
-        throw std::invalid_argument(std::string {name} + ": the knots must not decrease");
+        throw argument_error(std::string {name} + ": the knots must not decrease");
       }
     }
 
@@ -185,7 +185,7 @@ namespace numerical {
       for (const double at : x) {
         l = knot_interval(t, k, t.size() - k - 1, at, l, extrapolate);
         if (l < 0) {
-          throw std::invalid_argument(std::string {name} + ": a point is out of the knots' base interval");
+          throw argument_error(std::string {name} + ": a point is out of the knots' base interval");
         }
         out.push_back(static_cast<std::size_t>(l));
       }
@@ -231,7 +231,7 @@ namespace numerical {
      * \brief From the knots, sorted, the coefficients `(n or more, …)` and the degree; \p fused where its real sums are
      *        each one multiply-add, as SciPy's arm64 builds take them, else each product rounded.
      * \throws dimension_error       If there are fewer than `2 k + 2` knots or than `n` coefficients.
-     * \throws std::invalid_argument If the knots are not finite or not sorted.
+     * \throws argument_error If the knots are not finite or not sorted.
      */
     b_spline(std::vector<double> knots,
              tensor<T>           coefficients,
@@ -319,12 +319,12 @@ namespace numerical {
      * \brief The spline of the \p nu-th derivative, of degree `k − nu`, as SciPy's `BSpline.derivative`: \p nu times,
      *        `c[j] ← (c[j + 1] − c[j]) k / (t[j + k + 1] − t[j + 1])` over the knots less the first and the last, the
      *        coefficients followed by zeros up to the knots' number.
-     * \throws std::invalid_argument If \p nu is past the degree, or a knot repeated within makes a derivative jump.
+     * \throws argument_error If \p nu is past the degree, or a knot repeated within makes a derivative jump.
      */
     [[nodiscard]] b_spline derivative(std::size_t nu = 1) const
     {
       if (nu > k_) {
-        throw std::invalid_argument("Order of derivative (n = " + std::to_string(nu) + ") must be <= order of spline (k = " + std::to_string(k_) + ")");
+        throw argument_error("Order of derivative (n = " + std::to_string(nu) + ") must be <= order of spline (k = " + std::to_string(k_) + ")");
       }
       std::vector<double> t {t_};
       buffer<T>           c {padded()};
@@ -335,7 +335,7 @@ namespace numerical {
         buffer<T>         below((t.size() - 2) * n, T {});
         for (std::size_t j {0}; j < kept; ++j) {
           if (t[j + k + 1] == t[j + 1]) {
-            throw std::invalid_argument("The spline has internal repeated knots and is not differentiable " + std::to_string(nu) + " times");
+            throw argument_error("The spline has internal repeated knots and is not differentiable " + std::to_string(nu) + " times");
           }
         }
         const T    times {static_cast<double>(k)};
@@ -451,22 +451,22 @@ namespace numerical {
     /*!
      * \brief The same spline with the knot \p x once more, as SciPy's `BSpline.insert_knot` (Boehm's algorithm, as
      *        FITPACK's `insert`); a periodic spline's knots and coefficients made periodic again at the other end.
-     * \throws std::invalid_argument If \p x is not in the base interval, or a periodic spline has too few knots within.
+     * \throws argument_error If \p x is not in the base interval, or a periodic spline has too few knots within.
      */
     [[nodiscard]] b_spline insert_knot(double x) const
     {
       const std::size_t n {count()};
       std::ptrdiff_t    l {detail::knot_interval(t_, k_, n, x, -1, false)};
       if (l < 0) {
-        throw std::invalid_argument("Cannot insert a knot at " + std::to_string(x) + ".");
+        throw argument_error("Cannot insert a knot at " + std::to_string(x) + ".");
       }
       if (t_[k_] == t_[count()]) {
-        throw std::invalid_argument("Cannot insert a knot in an empty base interval.");
+        throw argument_error("Cannot insert a knot in an empty base interval.");
       }
       const bool periodic {extrapolate_ == extrapolation::periodic};
       const auto at       {static_cast<std::size_t>(l)};
       if (periodic && at + 1 <= 2 * k_ && at + 1 + (2 * k_) >= t_.size()) {
-        throw std::invalid_argument("Not enough internal knots.");
+        throw argument_error("Not enough internal knots.");
       }
       std::vector<double> t       {t_};
       t.insert(t.begin() + static_cast<std::ptrdiff_t>(at) + 1, x);
@@ -841,7 +841,7 @@ namespace numerical {
         throw dimension_error(std::string {name} + ": y must be (n, ...) for n points x");
       }
       if (!std::ranges::all_of(x, [](double v) { return std::isfinite(v); }) || !std::ranges::is_sorted(x)) {
-        throw std::invalid_argument(std::string {name} + ": the points must be finite and not decrease");
+        throw argument_error(std::string {name} + ": the points must be finite and not decrease");
       }
       if (!all_finite_values(y)) {
         throw non_finite_error(std::string {name} + ": the values must be finite");
@@ -886,7 +886,7 @@ namespace numerical {
    *        matrix, a band, factored with partial pivoting (LAPACK's `gbsv`).
    * \throws dimension_error       If \p y is not `(n, …)`, a derivative is not a value a column, or the values and the
    *         derivatives are not as many as the coefficients.
-   * \throws std::invalid_argument If \p x or \p t is not sorted and finite, a point is out of the base interval, or a
+   * \throws argument_error If \p x or \p t is not sorted and finite, a point is out of the base interval, or a
    *         derivative's order is past the degree.
    * \throws non_finite_error      If a value or a derivative is not finite.
    * \throws singular_matrix_error If the points leave a coefficient undetermined (Schoenberg and Whitney's condition).
@@ -937,7 +937,7 @@ namespace numerical {
     const auto derivatives = [&](const std::vector<end_derivative<T>>& given, std::size_t row, double at, std::size_t l) {
                                for (const end_derivative<T>& d : given) {
                                  if (d.order > k) {
-                                   throw std::invalid_argument("interpolating_spline: a derivative's order is past the degree");
+                                   throw argument_error("interpolating_spline: a derivative's order is past the degree");
                                  }
                                  if (d.value.size() != columns) {
                                    throw dimension_error("interpolating_spline: a given derivative needs one value per column");
@@ -969,7 +969,7 @@ namespace numerical {
    *        not read. The `n − 1` coefficients of a period solve a cyclic band; its unknowns and equations taken from both
    *        ends in turn, it is a band of twice the width, factored with partial pivoting.
    * \throws dimension_error       If there are fewer than 2 points or \p y is not `(n, …)`.
-   * \throws std::invalid_argument If \p x is not finite or not increasing.
+   * \throws argument_error If \p x is not finite or not increasing.
    * \throws non_finite_error      If \p y is not finite.
    * \throws singular_matrix_error If the system is singular.
    */
@@ -1038,7 +1038,7 @@ namespace numerical {
    *        squares of `w[i] (s(x[i]) − y[i])`, as SciPy's `make_lsq_spline`.
    * \throws dimension_error             If \p y is not `(m, …)`, \p w not one a point, or there are fewer points than
    *         coefficients.
-   * \throws std::invalid_argument       If \p x or \p t is not sorted and finite or a point is out of the base interval.
+   * \throws argument_error       If \p x or \p t is not sorted and finite or a point is out of the base interval.
    * \throws non_finite_error            If a value or a weight is not finite.
    * \throws singular_matrix_error       If the points leave a coefficient undetermined, by rotations.
    * \throws not_positive_definite_error The same, by the normal equations.
@@ -1141,7 +1141,7 @@ namespace numerical {
     /*!
      * \brief The least \p f takes on `[a, b]`, about, as SciPy's `minimize_scalar(..., method='bounded')` (Brent's
      *        `fminbnd`: golden sections and parabolas, never at the ends), its place within \p tolerance.
-     * \throws std::invalid_argument If \p f is a NaN where it ends, or 500 values do not suffice.
+     * \throws argument_error If \p f is a NaN where it ends, or 500 values do not suffice.
      */
     [[nodiscard]] inline double bounded_minimum(const std::function<double(double)>& f,
                                                 double                               a,
@@ -1163,7 +1163,7 @@ namespace numerical {
       double       tol      {(root_eps * std::abs(best)) + (tolerance / 3.0)};
       for (int calls {1}; std::abs(best - middle) > (2.0 * tol) - (0.5 * (b - a)); ++calls) {
         if (calls >= 500) {
-          throw std::invalid_argument("Unable to find minimum of the GCV function: Maximum number of function calls reached.");
+          throw argument_error("Unable to find minimum of the GCV function: Maximum number of function calls reached.");
         }
         bool section {true};
         if (std::abs(previous) > tol) { // the parabola through the three best
@@ -1218,7 +1218,7 @@ namespace numerical {
         tol    = (root_eps * std::abs(best)) + (tolerance / 3.0);
       }
       if (std::isnan(at_best) || std::isnan(latest)) {
-        throw std::invalid_argument("Unable to find minimum of the GCV function: NaN result encountered.");
+        throw argument_error("Unable to find minimum of the GCV function: NaN result encountered.");
       }
       return best;
     }
@@ -1270,7 +1270,7 @@ namespace numerical {
        * \brief The generalised cross-validation of the values \p y smoothed by \p lam: the mean square of what is left of
        *        them over the square of one less the mean of the smoother's diagonal, its trace from the central bands of
        *        `(Xᵀ W X + λ Xᵀ E)⁻¹` (Hutchinson and de Hoog).
-       * \throws std::invalid_argument If that matrix is not positive definite.
+       * \throws argument_error If that matrix is not positive definite.
        */
       [[nodiscard]] double cross_validation(double                lam,
                                             const buffer<double>& y) const
@@ -1377,7 +1377,7 @@ namespace numerical {
               sum -= unit[i - q][q] * unit[i - q][q + d] * unit[i - q][0];
             }
             if (d == 0 && !(sum > 0.0)) {
-              throw std::invalid_argument("Seems like the problem is ill-posed");
+              throw argument_error("Seems like the problem is ill-posed");
             }
             unit[i][d] = d == 0 ? sum : sum / unit[i][0];
           }
@@ -1413,7 +1413,7 @@ namespace numerical {
    *        Without \p lam, each column's `λ` is the least of its generalised cross-validation on `[0, n]`, to `1e-5` as
    *        SciPy finds it.
    * \throws dimension_error       If \p y is not `(n, …)`, \p w not one a point, or there are fewer than 5 points.
-   * \throws std::invalid_argument If \p x is not finite or not increasing, a weight not positive, \p lam negative or a NaN,
+   * \throws argument_error If \p x is not finite or not increasing, a weight not positive, \p lam negative or a NaN,
    *         or no `λ` is found.
    * \throws non_finite_error      If \p y is not finite.
    */
@@ -1430,10 +1430,10 @@ namespace numerical {
       throw dimension_error("smoothing_spline: there must be 5 points or more, and a weight a point");
     }
     if (!std::ranges::all_of(w, [](double v) { return v > 0.0; })) {
-      throw std::invalid_argument("Invalid vector of weights");
+      throw argument_error("Invalid vector of weights");
     }
     if (lam && !(*lam >= 0.0)) {
-      throw std::invalid_argument("Regularization parameter should be non-negative");
+      throw argument_error("Regularization parameter should be non-negative");
     }
     const detail::smoothing_problem problem {x, w};
     buffer<double>                  c       {detail::rows_as_doubles(y)};
