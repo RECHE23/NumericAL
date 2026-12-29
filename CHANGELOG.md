@@ -183,15 +183,6 @@ numerical` takes the time it did.
   every C++ library: past order 16 it was that of its `std::sort`, so that `eigh(eye(17))` was one permutation or another.
 - **Dot products, norms and matrix-vector products add in one order under every compiler**: on Windows, whose compiler has no vector type, they
   ran one after the other, and a build for AVX kept vectors twice as wide. Their last bits change there, to those of the other wheels' portable kernel.
-- **In C++, `/` and `pow` of complex tensors take the same algorithm under every C++ standard library**: the quotient
-  by Smith's method (`float` in `double`), scaled near the ends of the range, with C's Annex G for the infinities and
-  zeros, and the power as glibc's `cpow`, `exp(b log a)` by the library's own complex exponential and logarithm; both
-  were `std::complex`'s, each library's own. The quotients' bits are now the same under Clang and GCC, on arm64 and
-  x86-64; the powers still follow the C library's real functions. On x86-64 Linux both keep their bits, but for `double`
-  quotients whose parts are past 2^960, under 2^−900 or infinite; on macOS four quotients in five of random numbers in
-  [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
-  under GCC, 4.0 → 9.
-  Python's operators, which are NumPy's loops, are not concerned.
 - **`take` with an array of booleans warns** (`DeprecationWarning`): over the first axis it selects where they are true, where a list of
   them, another axis and NumPy read them as the positions 1 and 0; from 2027.2.0 it does too. `a[mask]` selects, on every version.
 - **A value of an interpolant no longer costs its breakpoints**: a `PPoly`, a `BSpline` and the cubic interpolants are checked and copied at
@@ -229,9 +220,6 @@ numerical` takes the time it did.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
   integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0, and
   `make_smoothing_spline` an infinite `lam`.
-- **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
-  complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
-  element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
 
 ## 2026.12.16 — 2026-12-26
 
