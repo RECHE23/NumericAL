@@ -136,7 +136,8 @@ def load_npz(file):
     try:
         with zipfile.ZipFile(file) as archive:
             held = {name[:-4]: _parsed(name, archive.read(name)) for name in archive.namelist() if name.endswith(".npy")}
-    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError) as wrong:  # damaged, or packed or locked as none is
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError, OverflowError) as wrong:
+        # damaged, or packed or locked as none is; the last, an offset past what a 32-bit system addresses
         raise ValueError(f"The file {file} does not contain a sparse array or matrix.") from wrong
     form = held.get("format")
     if form is None or "data" not in held or "shape" not in held:

@@ -344,6 +344,20 @@ class DamagedFiles(unittest.TestCase):
                 refused += 1
         self.assertGreater(refused, 500)
 
+    def test_an_offset_no_system_addresses(self):
+        class Far(io.BytesIO):  # as a 32-bit system's, past the directory
+            def seek(self, offset, whence=0):
+                if offset == 0 and whence == 0 and self.armed:
+                    raise OverflowError("Python int too large to convert to C ssize_t")
+                return super().seek(offset, whence)
+
+        file = Far()
+        file.armed = False
+        save_npz(file, csr_array(nl.eye(3)))
+        file.armed = True
+        with self.assertRaisesRegex(ValueError, "does not contain a sparse array"):
+            load_npz(file)
+
 
 class AFullColumn(unittest.TestCase):
     def test_it_is_eliminated_last(self):
