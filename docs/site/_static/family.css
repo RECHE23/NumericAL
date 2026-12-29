@@ -1,8 +1,10 @@
 /* The foot shared by the home page and the inner ones. */
 .family { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 1.6rem 2.5rem; width: 100%; font-size: 0.95rem; color: var(--soft); }
-.family h2 { font: 500 0.82rem/1.6 var(--mono); letter-spacing: 0; color: var(--soft); margin: 0 0 0.45rem; }
+.family h2 { font: 600 0.8rem/1.6 var(--mono); letter-spacing: 0; color: var(--ink); margin: 0 0 0.5rem; }
 .family ul { list-style: none; margin: 0; padding: 0; }
 .family li { margin: 0.2rem 0; max-width: none; }
-.family a { color: var(--ink); text-decoration: none; }
-.family a:hover { color: var(--go); text-decoration: underline; }
+.family a { color: var(--soft); text-decoration: none; }
+.family a:hover { color: var(--ink); text-decoration: underline; }
+.foot-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.4rem 2rem; margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--rule); color: var(--soft); font-size: 0.88rem; }
+.foot-end span + span { font-family: var(--mono); font-size: 0.82rem; }
 @media (max-width: 52rem) { .family { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; } }
