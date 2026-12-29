@@ -23,6 +23,7 @@
 #include "fft.hpp"
 #include "generalized.hpp"
 #include "interpolate.hpp"
+#include "iterative.hpp"
 #include "krylov.hpp"
 #include "ldl.hpp"
 #include "matrix.hpp"

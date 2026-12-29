@@ -48,6 +48,14 @@ numerical` takes the time it did.
 
 ### Added
 
+- **`conjugate_gradient` in C++** (`numerical/iterative.hpp`), for a sparse symmetric positive definite `csr_matrix<T>` (`float` or
+  `double`): without a preconditioner, with `jacobi_preconditioner` (the diagonal) or `incomplete_cholesky_preconditioner` (IC(0) on the
+  lower triangle's pattern, the diagonal shifted by `α · diag(A)` where a pivot is not positive, `shift()` giving `α`), or any type
+  with `apply(r, z)`. It stops at `|b − A x| < max(rtol · |b|, atol)` (`iteration_rules`), the residual computed anew, never the one the
+  recurrence carries, and answers `iterative_solution`: `x`, the status (`converged`, `limit_reached`, `not_symmetric`,
+  `not_positive_definite`, `broken_down`), the iterations and that residual. Only wrong sizes and tolerances below 0 throw. The same
+  bits on any number of threads; nothing allocated during the iterations. On a Laplacian of 12³, IC(0) takes 23 iterations where none
+  takes 60.
 - **A reproducible mode: `numerical.set_reproducible(True)`, or `NUMERICAL_REPRODUCIBLE=1`**, under which the same operands give the same bits
   on arm64 and x86-64, under Linux, macOS and Windows, whatever the compiler and the number of threads: the portable kernel, NumericAL's own
   elementary functions (`own_math.hpp`) and nothing rounded as a library beside it. Off at first, and the usual mode's bits are as before; in C++,
