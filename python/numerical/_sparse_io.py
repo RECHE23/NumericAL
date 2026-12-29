@@ -135,7 +135,12 @@ def load_npz(file):
     import zlib
     try:
         with zipfile.ZipFile(file) as archive:
-            held = {name[:-4]: _parsed(name, archive.read(name)) for name in archive.namelist() if name.endswith(".npy")}
+            names = [name for name in archive.namelist() if name.endswith(".npy")]
+            try:
+                read = [archive.read(name) for name in names]
+            except OverflowError as far:  # an offset past what a 32-bit system addresses
+                raise zipfile.BadZipFile("an entry past the end of the file") from far
+        held = {name[:-4]: _parsed(name, content) for name, content in zip(names, read)}
     except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError) as wrong:  # damaged, or packed or locked as none is
         raise ValueError(f"The file {file} does not contain a sparse array or matrix.") from wrong
     form = held.get("format")
