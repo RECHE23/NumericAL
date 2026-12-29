@@ -6,6 +6,8 @@
 #ifndef NUMERICAL_SIMD_HPP
 #define NUMERICAL_SIMD_HPP
 
+#include "core/floating_point.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>

@@ -14,6 +14,10 @@ numerical` takes the time it did.
 
 ### Breaking
 
+- **The headers refuse `-ffast-math`, `-ffinite-math-only` and `/fp:fast`**: those flags compile away the checks that refuse a NaN, and
+  `symmetric_eigen` of a matrix that held one answered `nan 4`. Compile the file that includes NumericAL without them.
+- **`find_package(numerical 2027.1)` no longer takes another month's version**: the CMake package is compatible within its month
+  (`SameMinorVersion`), as a month's first release may break code. Ask for the month you build against.
 - **NumPy 2.6's answers, where it corrects older ones** (without a month's notice, as `RELEASING.md` says of what NumPy corrects): `insert` refuses every index out of bounds; `digitize` refuses a NaN among several
   bins, and complex bins; `base_repr(0, 2, padding=2)` is `'000'`; `i0` is right up to 713 and infinite at the infinities (it overflowed or
   was NaN); `reciprocal` and `** -1` of a complex zero have an infinite real part, not two NaNs; `linspace` between equal infinities is that infinity;

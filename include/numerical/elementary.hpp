@@ -8,6 +8,8 @@
 #ifndef NUMERICAL_ELEMENTARY_HPP
 #define NUMERICAL_ELEMENTARY_HPP
 
+#include "core/floating_point.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>

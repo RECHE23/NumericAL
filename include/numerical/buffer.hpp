@@ -6,6 +6,8 @@
 #ifndef NUMERICAL_BUFFER_HPP
 #define NUMERICAL_BUFFER_HPP
 
+#include "core/floating_point.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>

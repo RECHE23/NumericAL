@@ -7,6 +7,8 @@
 #ifndef NUMERICAL_OWN_MATH_HPP
 #define NUMERICAL_OWN_MATH_HPP
 
+#include "core/floating_point.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>

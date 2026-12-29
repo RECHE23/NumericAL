@@ -50,10 +50,12 @@ class build_py_with_headers(build_py):
         super().run()
         src = os.path.join(HERE, "include", "numerical")
         dst = os.path.join(self.build_lib, "numerical", "include", "numerical")
-        os.makedirs(dst, exist_ok=True)
-        for name in sorted(os.listdir(src)):
-            if name.endswith(".hpp"):
-                shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
+        for folder, _, names in os.walk(src):
+            there = os.path.join(dst, os.path.relpath(folder, src))
+            os.makedirs(there, exist_ok=True)
+            for name in sorted(names):
+                if name.endswith(".hpp"):
+                    shutil.copy2(os.path.join(folder, name), os.path.join(there, name))
 
 
 # A free-threaded CPython (3.14t, 3.15t) has no limited API: its wheel is built against its own version, the module
