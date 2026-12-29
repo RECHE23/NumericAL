@@ -544,6 +544,10 @@ TEST(scaled_by_a_power_of_two_once)
   EXPECT(std::signbit(scaled_once(-1.0, -2000)) && scaled_once(-1.0, -2000) == 0.0);
   EXPECT(scaled_once(0x1p1000, -1500) == 0x1p-500 && scaled_once(0x1p-1074, 1074) == 1.0 && scaled_once(0.0, 5) == 0.0);
   EXPECT(scaled_once(2.0, 1024) == std::numeric_limits<double>::infinity() && std::isnan(scaled_once(std::nan(""), -3)));
+  // a float: halves to even among its subnormals, the smallest, and past it
+  EXPECT(scaled_once(3.0F, -150) == 0x1p-148F && scaled_once(1.0F, -150) == 0.0F && scaled_once(0x1.8p0F, -150) == 0x1p-149F);
+  EXPECT(scaled_once(-0x1.000002p0F, -149) == -0x1p-149F && scaled_once(1.0F, -126) == 0x1p-126F && scaled_once(1.5F, 3) == 12.0F);
+  EXPECT(std::signbit(scaled_once(-1.0F, -2000)) && scaled_once(-1.0F, -2000) == 0.0F);
   EXPECT(scaled_once(3.0F, -150) == 0x1p-148F && scaled_once(0x1.000002p0F, -150) == 0x1p-149F && scaled_once(1.0F, -5000) == 0.0F);
 }
 

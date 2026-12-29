@@ -34,7 +34,7 @@ namespace numerical::detail {
 
   /*!
    * \brief \p x · 2^\p e rounded once, as C's `ldexp`: macOS's rounds a subnormal result twice. The powers of two of the
-   *        slow path are exact, its last product rounds.
+   *        slow path are exact; its last product rounds a double, the conversion a float.
    */
   template <std::floating_point T>
   [[nodiscard]] inline T scaled_once(T   x,
@@ -47,9 +47,6 @@ namespace numerical::detail {
     int          exponent {0};
     const double part     {std::frexp(static_cast<double>(x), &exponent)};
     const auto   total    {static_cast<std::int64_t>(exponent) + e};
-    if constexpr (sizeof(T) < sizeof(double)) {
-      return static_cast<T>(total < -1000 ? std::copysign(0.0, part) : std::ldexp(part, static_cast<int>(total)));
-    }
     return static_cast<T>(total < -1100 ? std::copysign(0.0, part) : std::ldexp(part, static_cast<int>(total) + 1000) * 0x1p-1000);
   }
 
