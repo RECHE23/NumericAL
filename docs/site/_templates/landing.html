@@ -1,3 +1,4 @@
+{%- set copy_icon %}<svg class="sheets" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="tick" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.500l5.500 5.500L20 7"/></svg>{% endset -%}
 <!doctype html>
 {#- The home page, rendered to index.html (conf.py): a page of its own, which does not extend the theme's layout. The examples are
     the files of snippets/, run by the gate; the timings are read from BENCHMARKS.md, the menu from contents.md. -#}
@@ -44,7 +45,7 @@
     </nav>
     <div class="tools">
       <form action="{{ pathto('search') }}" role="search"><input type="search" name="q" placeholder="Search the docs" aria-label="Search the docs"></form>
-      <a class="version" href="{{ repository }}/blob/main/CHANGELOG.md" title="What changed">{{ version }}</a>
+      <a class="version" href="{{ repository }}/blob/main/CHANGELOG.md" title="What changed">v{{ version }}</a>
       <button type="button" id="theme" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g class="auto"><circle cx="12" cy="12" r="8.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/></g><g class="light" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.200"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></g><path class="dark" d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       <a class="icon" href="{{ repository }}" aria-label="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.550-.170.550-.380 0-.190-.010-.820-.010-1.490-2.010.370-2.530-.490-2.690-.940-.090-.230-.480-.940-.820-1.130-.280-.150-.680-.520-.010-.530.630-.010 1.080.580 1.230.820.720 1.210 1.870.870 2.330.660.070-.520.280-.870.510-1.070-1.780-.2-3.640-.890-3.640-3.950 0-.870.310-1.590.820-2.150-.080-.2-.360-1.020.080-2.120 0 0 .670-.210 2.200.820a7.600 7.600 0 0 1 4 0c1.530-1.040 2.200-.820 2.200-.820.440 1.100.160 1.920.080 2.120.510.560.820 1.270.820 2.150 0 3.070-1.870 3.750-3.650 3.950.290.250.540.730.540 1.480 0 1.070-.010 1.930-.010 2.200 0 .210.150.460.550.380A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8z"/></svg></a>
     </div>
@@ -54,18 +55,19 @@
 <main id="main">
 <section class="hero wrap">
   <div>
+    <p class="kind">C++20, header-only, Python 3.11+ and free-threaded</p>
     <h1>One answer, down to the last bit.</h1>
     <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL has NumPy's and SciPy's
       APIs and no dependency, not even a BLAS, and gives the same bits on one thread as on all of them.</p>
-    <p class="links"><a class="go" href="{{ pathto('getting-started') }}">Get started</a>
+    <p class="links"><a class="go" href="{{ pathto('getting-started') }}">Get started <span aria-hidden="true">→</span></a>
       <a class="other" href="{{ pathto('guide/differences') }}">What differs from NumPy and SciPy</a></p>
   </div>
   <div class="panel">
     <h2>Python 3.11 and later</h2>
-    <div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip" hidden>Copy</button></div>
+    <div class="install"><span class="line"><span class="prompt" aria-hidden="true">$</span><code id="pip">pip install numeric-al</code></span><button type="button" class="copy" data-copy="pip" aria-label="Copy the command" title="Copy" hidden>{{ copy_icon }}</button></div>
     <p>Then <code>import numerical</code>. The free-threaded builds have wheels of their own.</p>
     <h2>C++20, headers alone</h2>
-    <div class="install"><code id="header">#include &lt;numerical/numerical.hpp&gt;</code><button type="button" data-copy="header" hidden>Copy</button></div>
+    <div class="install"><code id="header">#include &lt;numerical/numerical.hpp&gt;</code><button type="button" class="copy" data-copy="header" aria-label="Copy the include" title="Copy" hidden>{{ copy_icon }}</button></div>
     <p>Nothing to build or to link but the threads library. <a href="{{ pathto('getting-started') }}#c">With CMake, or without</a></p>
   </div>
 </section>
@@ -98,19 +100,17 @@
   </div>
 </section>
 
-<section class="wrap split">
-  <div>
-    <h2>The names you know</h2>
-    <p>A NumPy array, a nested list or a number goes in; a <code>Tensor</code> comes out, which NumPy, PyTorch, JAX and CuPy read
-      without a copy. A matrix that holds a NaN, or a system that has no solution, is refused instead of answered.</p>
-    <p><a href="{{ pathto('guide/tensors') }}">Tensors and dtypes</a></p>
-  </div>
+<section class="wrap">
+  <h2>The names you know</h2>
+  <p class="intro">A NumPy array, a nested list or a number goes in; a <a href="{{ pathto('guide/tensors') }}"><code>Tensor</code></a> comes out,
+    which NumPy, PyTorch, JAX and CuPy read without a copy. A matrix that holds a NaN, or a system that has no solution, is refused instead
+    of answered.</p>
   <div class="code">
     <div class="tabs" role="tablist" aria-label="Language">
       {%- for snippet in snippets %}
       <button type="button" role="tab" id="tab-{{ loop.index }}" aria-controls="panel-{{ loop.index }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %}>{{ snippet.title }}</button>
       {%- endfor %}
-      <button type="button" class="copy" id="copy" hidden>Copy</button>
+      <button type="button" class="copy" id="copy" aria-label="Copy the example" title="Copy" hidden>{{ copy_icon }}</button>
     </div>
     {%- for snippet in snippets %}
     <div role="tabpanel" id="panel-{{ loop.index }}" aria-labelledby="tab-{{ loop.index }}" data-code="{{ snippet.code|e }}" tabindex="0"{% if not loop.first %} hidden{% endif %}>{{ snippet.html }}{% if snippet.output %}<pre class="output" aria-label="What it prints">{{ snippet.output|e }}</pre>{% endif %}</div>
@@ -137,7 +137,7 @@
   <p class="intro">Time of each operation over NumPy's: 0.5× is half the time. Every answer is checked before it is timed.</p>
   <div class="charts">
     {%- for machine in machines %}
-    <figure class="chart">
+    <figure class="chart card">
       <figcaption><strong>{{ machine.name }}</strong><br>{{ machine.detail }}<br>float64, n = 1024</figcaption>
       <ul>
         <li class="axis" aria-hidden="true"><span></span><span class="track"><span class="less">faster</span></span><span></span></li>
@@ -154,24 +154,24 @@
 <section class="wrap">
   <h2>What you can count on</h2>
   <dl class="promises">
-    <div><dt>Bounded errors</dt><dd>Every decomposition is held to a stated backward error by a fuzzer that sets it against NumPy and SciPy on
+    <div class="card"><dt>Bounded errors</dt><dd>Every decomposition is held to a stated backward error by a fuzzer that sets it against NumPy and SciPy on
       matrices chosen to be hard. <a href="{{ pathto('guide/accuracy') }}">The bounds</a></dd></div>
-    <div><dt>Nothing underneath</dt><dd>C++20 headers and the standard library. No BLAS to choose, no Fortran runtime, no thread that spins
+    <div class="card"><dt>Nothing underneath</dt><dd>C++20 headers and the standard library. No BLAS to choose, no Fortran runtime, no thread that spins
       between two calls.</dd></div>
-    <div><dt>Python without the GIL</dt><dd>One wheel serves CPython 3.11 and later; the free-threaded 3.14t and 3.15t have their own and run
+    <div class="card"><dt>Python without the GIL</dt><dd>One wheel serves CPython 3.11 and later; the free-threaded 3.14t and 3.15t have their own and run
       without the lock.</dd></div>
-    <div><dt>Differences written down</dt><dd>Where an answer, a default or a refusal is not NumPy's or SciPy's,
+    <div class="card"><dt>Differences written down</dt><dd>Where an answer, a default or a refusal is not NumPy's or SciPy's,
       <a href="{{ pathto('guide/differences') }}">one page says so</a>.</dd></div>
   </dl>
 </section>
 
 <section class="wrap stops">
-  <div>
+  <div class="card">
     <h2>Where it stops</h2>
     <p>No GPU, no automatic differentiation; optimization, statistics and signal processing are left to other libraries. Tensors cannot be
       changed in place, and small dtypes such as float16 and int8 are not there.</p>
   </div>
-  <div>
+  <div class="card">
     <h2>What it passes on</h2>
     <p>If you need one of those for a step, take the answer there: a <code>Tensor</code> is read where it lies, through the array interface
       or DLPack, without a copy.</p>
@@ -183,7 +183,6 @@
 <footer class="foot">
   <div class="wrap">
     {% include "footer-family.html" %}
-    <p class="foot-end"><span>© 2026 René Chenard</span><span>one answer, down to the last bit, {{ version }}</span></p>
   </div>
 </footer>
 <script src="{{ pathto('_static/landing.js', 1) }}"></script>

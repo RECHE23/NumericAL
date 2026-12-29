@@ -73,12 +73,15 @@
   show();
 
   function copies(button, text) {
+    var said = button.title;
     button.hidden = false;
     button.addEventListener("click", function () {
-      var words = text();
-      function said(word) { button.textContent = word; setTimeout(function () { button.textContent = "Copy"; }, 1600); }
-      if (!navigator.clipboard) { said("Select it"); return; }
-      navigator.clipboard.writeText(words).then(function () { said("Copied"); }, function () { said("Select it"); });
+      function tell(kind, word) {
+        button.classList.add(kind); button.title = word;
+        setTimeout(function () { button.classList.remove(kind); button.title = said; }, 1600);
+      }
+      if (!navigator.clipboard) { tell("refused", "The browser refuses: select the text"); return; }
+      navigator.clipboard.writeText(text()).then(function () { tell("done", "Copied"); }, function () { tell("refused", "The browser refuses: select the text"); });
     });
   }
   document.querySelectorAll("[data-copy]").forEach(function (button) { copies(button, function () { return document.getElementById(button.dataset.copy).textContent; }); });
