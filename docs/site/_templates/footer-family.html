@@ -1,0 +1,27 @@
+{#- The foot of every page, the home page's and the inner ones' (conf.py): the site, the package, the project, and the libraries beside it. -#}
+<nav class="family" aria-label="Site, project and family">
+  <div><h2>Documentation</h2><ul>
+    <li><a href="{{ pathto('getting-started') }}">Get started</a></li>
+    <li><a href="{{ pathto('guide/index') }}">Guides</a></li>
+    <li><a href="{{ pathto('reference/python') }}">Python reference</a></li>
+    <li><a href="{{ pathto('reference/cpp') }}">C++ reference</a></li>
+  </ul></div>
+  <div><h2>Package</h2><ul>
+    <li><a href="https://pypi.org/project/numeric-al/">PyPI</a></li>
+    <li><a href="{{ repository }}/releases">Releases</a></li>
+    <li><a href="{{ repository }}/blob/main/CHANGELOG.md">Changelog</a></li>
+    <li><a href="{{ repository }}/blob/main/LICENSE">MIT license</a></li>
+  </ul></div>
+  <div><h2>Project</h2><ul>
+    <li><a href="{{ repository }}">GitHub</a></li>
+    <li><a href="{{ repository }}/issues">Report a wrong answer</a></li>
+    <li><a href="{{ pathto('developer/index') }}">Developer</a></li>
+    <li><a href="{{ pathto('performance') }}">Performance</a></li>
+  </ul></div>
+  <div><h2>SciForge libraries</h2><ul>
+    <li><a href="https://reche23.github.io/real-regex/">REAL</a>, regular expressions</li>
+    <li><a href="{{ pathto('index') }}">NumericAL</a>, numerical computing</li>
+    <li><a href="https://reche23.github.io/LogicAL/">LogicAL</a>, logic and constraints</li>
+    <li><a href="https://reche23.github.io/scilex/">SciLex</a>, lexers</li>
+  </ul></div>
+</nav>

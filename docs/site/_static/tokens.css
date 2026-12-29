@@ -1,29 +1,38 @@
-/* The site's faces and colours, of the home page and the inner ones: computer listing paper, a red pencil for what is wrong. */
+/* The site's faces and colours, of the home page and the inner ones: greys nearly without a hue, white sheets laid on them, one green for what
+   acts and a red pencil for what is wrong. The other SciForge sites have the same greys and another signal. */
 @font-face { font-family: "Spline Sans"; src: url("fonts/spline-sans.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
 @font-face { font-family: "Spline Sans Mono"; src: url("fonts/spline-sans-mono.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
 html {
   --face: "Spline Sans", system-ui, sans-serif;
   --mono: "Spline Sans Mono", ui-monospace, Menlo, Consolas, monospace;
-  --paper: #fbfdfb;
-  --band: #e2efe3;
-  --ink: #15251c;
-  --soft: #4c6155;
-  --rule: #bfd3c3;
-  --go: #0b5d45;
+  --paper: #f3f5f4;
+  --surface: #fafbfb;
+  --sheet: #ffffff;
+  --band: #e6efeb;
+  --ink: #101a17;
+  --soft: #465752;
+  --rule: #d3ddd9;
+  --go: #0e6251;
+  --go-soft: #e0efea;
   --on-go: #ffffff;
-  --pencil: #c01f2e;
-  --code: #f1f7f1;
+  --pencil: #b83a28;
+  --pencil-soft: #f8e6e2;
+  --lift: 0 1px 2px rgba(16, 26, 23, 0.04), 0 10px 26px -14px rgba(16, 26, 23, 0.16);
   color-scheme: light;
 }
 html[data-theme="dark"] {
-  --paper: #111b16;
-  --band: #1a2a21;
-  --ink: #e3ece5;
-  --soft: #a3b6a9;
-  --rule: #345040;
-  --go: #7fd0ac;
-  --on-go: #0c1913;
-  --pencil: #ff8d88;
-  --code: #17241d;
+  --paper: #0a1513;
+  --surface: #0f1f1c;
+  --sheet: #142824;
+  --band: #1b342e;
+  --ink: #e4eeeb;
+  --soft: #9db3ad;
+  --rule: #264139;
+  --go: #5ccbb0;
+  --go-soft: #11322b;
+  --on-go: #051814;
+  --pencil: #f39a84;
+  --pencil-soft: #321c17;
+  --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 30px -14px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
