@@ -35,7 +35,9 @@ breaking: each is noted under **Changed**.
 
 From 2026.12.0 on, a breaking change is also announced a month ahead: the new behaviour arrives in month M under a
 new name or flag, the old one warning (`DeprecationWarning` in Python, `[[deprecated]]` in C++), and replaces it at
-the first release of month M+1, as NumPy's NEP 23 asks of a change, in calendar terms.
+the first release of month M+1, as NumPy's NEP 23 asks of a change, in calendar terms. One case goes without the month:
+an answer NumPy or SciPy has itself corrected, which NumericAL then takes from them at its next month's first release, under
+**Breaking**.
 
 ## Release cadence
 

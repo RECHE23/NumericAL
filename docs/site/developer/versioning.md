@@ -4,7 +4,7 @@ Versions follow the calendar: `2027.1.0` is the first release of January 2027, `
 
 - **The first release of a month** may change behaviour your code relies on. Each such change is listed under *Breaking* in the
   [changelog](https://github.com/RECHE23/NumericAL/blob/main/CHANGELOG.md) and, since December 2026, announced a month ahead by a warning
-  wherever one can be given.
+  wherever one can be given. An answer that NumPy or SciPy has itself corrected is taken from them without that month.
 - **The others** add, fix and speed up.
 
 To keep a program on compatible versions, bound it by the month: `numeric-al>=2027.1,<2027.2`.
