@@ -192,6 +192,8 @@ numerical` takes the time it did.
   [−1, 1] change in their last bits. One M1 Pro core, 4096 `complex<double>` quotients: 15.4 → 6.2 ns each; one AVX2 core
   under GCC, 4.0 → 9.
   Python's operators, which are NumPy's loops, are not concerned.
+- **`take` with an array of booleans warns** (`DeprecationWarning`): over the first axis it selects where they are true, where a list of
+  them, another axis and NumPy read them as the positions 1 and 0; from 2027.2.0 it does too. `a[mask]` selects, on every version.
 - **A value of an interpolant no longer costs its breakpoints**: a `PPoly`, a `BSpline` and the cubic interpolants are checked and copied at
   their first call alone.
 - **`splu`, `spsolve` and `sparse_lu_decomposition` are up to ten times as fast**: columns are eliminated sixteen at a time, by matrix
