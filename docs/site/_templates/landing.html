@@ -53,18 +53,20 @@
 
 <main id="main">
 <section class="hero wrap">
-  <h1>One answer, down to the last bit.</h1>
-  <div class="hero-side">
+  <div>
+    <h1>One answer, down to the last bit.</h1>
     <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL has NumPy's and SciPy's
       APIs and no dependency, not even a BLAS, and gives the same bits on one thread as on all of them.</p>
-    <dl class="installs">
-      <div><dt>Python</dt><dd><div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip">Copy</button></div>
-        then <code>import numerical</code></dd></div>
-      <div><dt>C++20</dt><dd>Header-only: add <code>include/</code>, or use <a href="{{ pathto('getting-started') }}#c">CMake's
-        <code>find_package</code> or <code>FetchContent</code></a></dd></div>
-    </dl>
     <p class="links"><a class="go" href="{{ pathto('getting-started') }}">Get started</a>
       <a class="other" href="{{ pathto('guide/differences') }}">What differs from NumPy and SciPy</a></p>
+  </div>
+  <div class="panel">
+    <h2>Python 3.11 and later</h2>
+    <div class="install"><code id="pip">pip install numeric-al</code><button type="button" data-copy="pip" hidden>Copy</button></div>
+    <p>Then <code>import numerical</code>. The free-threaded builds have wheels of their own.</p>
+    <h2>C++20, headers alone</h2>
+    <div class="install"><code id="header">#include &lt;numerical/numerical.hpp&gt;</code><button type="button" data-copy="header" hidden>Copy</button></div>
+    <p>Nothing to build or to link but the threads library. <a href="{{ pathto('getting-started') }}#c">With CMake, or without</a></p>
   </div>
 </section>
 
@@ -164,16 +166,25 @@
 </section>
 
 <section class="wrap stops">
-  <h2>Where it stops</h2>
-  <p>NumericAL does not run on the GPU, does not differentiate your functions for you, and leaves optimization, statistics and signal
-    processing to other libraries. Its tensors cannot be changed in place, and small dtypes such as float16 and int8 are not there. If you
-    need one of those, stay with NumPy, SciPy or a GPU library: a <code>Tensor</code> passes to them at no cost.</p>
+  <div>
+    <h2>Where it stops</h2>
+    <p>No GPU, no automatic differentiation; optimization, statistics and signal processing are left to other libraries. Tensors cannot be
+      changed in place, and small dtypes such as float16 and int8 are not there.</p>
+  </div>
+  <div>
+    <h2>What it passes on</h2>
+    <p>If you need one of those for a step, take the answer there: a <code>Tensor</code> is read where it lies, through the array interface
+      or DLPack, without a copy.</p>
+    <ol class="path"><li>list, ndarray</li><li>numerical.Tensor</li><li>NumPy, PyTorch, JAX</li></ol>
+  </div>
 </section>
 </main>
 
-<footer class="wrap foot">
-  {% include "footer-family.html" %}
-  <p>NumericAL {{ version }}, by René Chenard.</p>
+<footer class="foot">
+  <div class="wrap">
+    {% include "footer-family.html" %}
+    <p class="foot-end"><span>© 2026 René Chenard</span><span>one answer, down to the last bit, {{ version }}</span></p>
+  </div>
 </footer>
 <script src="{{ pathto('_static/landing.js', 1) }}"></script>
 </body>
