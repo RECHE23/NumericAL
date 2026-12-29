@@ -55,7 +55,7 @@
 <main id="main">
 <section class="hero wrap">
   <div>
-    <p class="kind">C++20, header-only, Python 3.11 and later</p>
+    <p class="kind">C++20, header-only, Python 3.11+ and free-threaded</p>
     <h1>One answer, down to the last bit.</h1>
     <p class="lead">Linear algebra, tensors, sparse solvers, the FFT and calculus for Python and C++. NumericAL has NumPy's and SciPy's
       APIs and no dependency, not even a BLAS, and gives the same bits on one thread as on all of them.</p>
@@ -100,13 +100,11 @@
   </div>
 </section>
 
-<section class="wrap split">
-  <div>
-    <h2>The names you know</h2>
-    <p>A NumPy array, a nested list or a number goes in; a <code>Tensor</code> comes out, which NumPy, PyTorch, JAX and CuPy read
-      without a copy. A matrix that holds a NaN, or a system that has no solution, is refused instead of answered.</p>
-    <p><a href="{{ pathto('guide/tensors') }}">Tensors and dtypes</a></p>
-  </div>
+<section class="wrap">
+  <h2>The names you know</h2>
+  <p class="intro">A NumPy array, a nested list or a number goes in; a <a href="{{ pathto('guide/tensors') }}"><code>Tensor</code></a> comes out,
+    which NumPy, PyTorch, JAX and CuPy read without a copy. A matrix that holds a NaN, or a system that has no solution, is refused instead
+    of answered.</p>
   <div class="code">
     <div class="tabs" role="tablist" aria-label="Language">
       {%- for snippet in snippets %}

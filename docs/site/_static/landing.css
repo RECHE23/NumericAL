@@ -91,9 +91,7 @@ section.hero { padding-block: clamp(3rem, 7.5vw, 6rem) clamp(2.4rem, 5vw, 4rem);
 .note { color: var(--soft); max-width: 52rem; margin: 1rem 0 0; font-size: 0.97rem; }
 #verdict { color: var(--ink); font-size: 1.0625rem; min-height: 1.7rem; }
 
-.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 2rem 4rem; }
-.split h2 { margin-bottom: 0.9rem; }
-.code { min-width: 0; align-self: start; background: var(--sheet); border: 1px solid var(--rule); border-radius: 9px; padding: 0.5rem 1.3rem 1.2rem; box-shadow: var(--lift); }
+.code { min-width: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 9px; padding: 0.5rem 1.3rem 1.2rem; box-shadow: var(--lift); }
 .copy { display: inline-flex; margin-left: auto; padding: 0.35rem; background: none; border: 0; border-radius: 6px; color: var(--soft); }
 .copy:hover { color: var(--ink); }
 .copy .tick, .copy.done .sheets { display: none; }
@@ -104,6 +102,7 @@ section.hero { padding-block: clamp(3rem, 7.5vw, 6rem) clamp(2.4rem, 5vw, 4rem);
 .line { min-width: 0; display: flex; gap: 0.6rem; align-items: baseline; }
 .prompt { font-family: var(--mono); font-size: 0.84em; color: var(--go); user-select: none; }
 .kind { font-family: var(--mono); font-size: 0.86rem; color: var(--soft); margin: 0 0 1.1rem; }
+.kind::before { content: "// "; color: var(--go); }
 .card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 9px; box-shadow: var(--lift); padding: 1.4rem 1.6rem; }
 .code .gp, .code .go, .code .gt, .code .gr { user-select: none; }
 .tabs { display: flex; align-items: center; gap: 1.5rem; border-bottom: 1px solid var(--rule); }
@@ -152,7 +151,7 @@ section.hero { padding-block: clamp(3rem, 7.5vw, 6rem) clamp(2.4rem, 5vw, 4rem);
 .foot { background: var(--surface); border-top: 1px solid var(--rule); padding-block: 2.6rem 1.6rem; }
 
 @media (max-width: 62rem) {
-  .hero, .halves, .split, .stops { grid-template-columns: minmax(0, 1fr); }
+  .hero, .halves, .stops { grid-template-columns: minmax(0, 1fr); }
   .halves figcaption { min-height: 0; }
 }
 @media (max-width: 44rem) {
