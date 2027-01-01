@@ -919,7 +919,7 @@ namespace numerical {
       }
     }
 
-    //! \brief Which of `A x = b`, `Aᵀ x = b` and `Aᴴ x = b` \ref solve_factored solves.
+    //! \brief Which of `A x = b`, `Aᵀ x = b` and `Aᴴ x = b` solve_factored() solves.
     enum class sparse_system
     {
       plain,      //!< `A x = b`.

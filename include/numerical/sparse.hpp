@@ -28,7 +28,7 @@
 
 namespace numerical {
 
-  //! \brief The element-by-element operations of two sparse matrices (\ref csr_matrix::combined).
+  //! \brief The element-by-element operations of two sparse matrices (csr_matrix::combined()).
   enum class sparse_operation
   {
     plus,     //!< `a + b`.
