@@ -6,6 +6,7 @@
 // by any test. Under glibc, the same decompositions of the same finite inputs run once more with FE_INVALID trapping:
 // none may produce a NaN on the way, the trap stopping at the operation that does.
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -15,10 +16,6 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#if defined(__GLIBC__)
-#  include <fenv.h>
-#endif
 
 #include <sciforge/test/framework.hpp>
 #include "numerical/numerical.hpp"

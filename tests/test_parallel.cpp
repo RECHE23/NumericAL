@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <sciforge/test/framework.hpp>
@@ -398,7 +399,7 @@ namespace {
     for (const int cpu : cpus) {
       count += CPU_ISSET(cpu, &set) != 0 ? 1 : 0; // NOLINT(hicpp-signed-bitwise): the system's macro
     }
-    return count == static_cast<int>(cpus.size()) && CPU_COUNT(&set) == count; // NOLINT(hicpp-signed-bitwise)
+    return std::cmp_equal(count, cpus.size()) && CPU_COUNT(&set) == count; // NOLINT(hicpp-signed-bitwise)
   }
 } // namespace
 
@@ -458,7 +459,7 @@ TEST(the_pool_pins_each_worker_to_a_core_of_its_own)
                          return set;
                        }};
   const auto one_of_the_cores {[&cores](const cpu_set_t& set) {
-                                 return std::any_of(cores.begin(), cores.end(), [&set](const cpu_set_t& core) { return CPU_EQUAL(&set, &core) != 0; }); // NOLINT(hicpp-signed-bitwise): the system's macro
+                                 return std::ranges::any_of(cores, [&set](const cpu_set_t& core) { return CPU_EQUAL(&set, &core) != 0; }); // NOLINT(hicpp-signed-bitwise): the system's macro
                                }};
   const cpu_set_t before {affinity()};
   bool            left   {false};
@@ -477,12 +478,12 @@ TEST(the_pool_pins_each_worker_to_a_core_of_its_own)
   std::vector<cpu_set_t> workers;
   numerical::detail::parallel_for(4096, std::size_t {1} << 20, [&](std::size_t) {
                                     if (std::this_thread::get_id() != caller) {
-                                      const cpu_set_t                   set {affinity()};
-                                      const std::lock_guard<std::mutex> held {guard};
+                                      const cpu_set_t        set  {affinity()};
+                                      const std::scoped_lock held {guard};
                                       workers.push_back(set);
                                     }
                                   });
-  EXPECT(cores.empty() || std::all_of(workers.begin(), workers.end(), one_of_the_cores));
+  EXPECT(cores.empty() || std::ranges::all_of(workers, one_of_the_cores));
 }
 #endif
 
