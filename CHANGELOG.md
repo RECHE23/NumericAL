@@ -8,6 +8,8 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+## 2027.1.0 — 2027-01-01
+
 SciPy's sparse arrays and solvers, quadrature, initial value problems, cubic interpolants and finite differences, under SciPy's names:
 the guide's page on [SciPy's modules](https://reche23.github.io/NumericAL/guide/scipy.html). They are loaded once one is asked: `import
 numerical` takes the time it did.
