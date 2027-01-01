@@ -694,7 +694,8 @@ namespace numerical {
       held_h_    = h_;
       nil_steps_ = t_ == from ? nil_steps_ + 1 : 0;
       if (status == lsoda_status::success && std::abs(t_ - end_) <= 100.0 * epsilon_ * (std::abs(t_) + std::abs(h_))) {
-        if (std::abs(t_ - end_) > (0.01 * std::abs(t_ - from)) + (4.0 * epsilon_ * std::abs(t_))) { // the times too coarse for the steps
+        // The step itself, not the times' difference: a step under their spacing is rounded to the end it did not reach.
+        if (std::abs((end_ - from) - last_h_) > 0.01 * std::abs(last_h_)) {
           return lsoda_status::excess_work;
         }
         t_ = end_;

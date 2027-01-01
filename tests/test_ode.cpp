@@ -335,6 +335,16 @@ TEST(lsoda_failures)
   const function fades = [](double, std::span<const double> y, std::span<double> dy) { dy[0] = -y[0]; };
   lsoda          brief {1e14, std::vector<double> {1.0}, 1e14 + 2.0};
   EXPECT(run(brief, 1e14 + 2.0, fades).status == lsoda_status::excess_work && brief.time() < 1e14 + 2.0);
+  // the same at every span of a few spacings: the answer, or none
+  for (const double end : {1e16, -1e16}) {
+    for (int spacings {1}; spacings <= 100; ++spacings) {
+      const double   until {end + (2.0 * spacings)};
+      const function decay = [&](double, std::span<const double> y, std::span<double> dy) { dy[0] = -y[0] / (until - end); };
+      lsoda          short_of {end, std::vector<double> {1.0}, until};
+      const bool     answered {run(short_of, until, decay).status == lsoda_status::success};
+      EXPECT(!answered || near(short_of.state()[0], std::exp(-1.0), 1e-2));
+    }
+  }
   // a slope no step is short enough for
   const function wall = [](double t, std::span<const double>, std::span<double> dy) { std::ranges::fill(dy, t > 0.0 ? 1e40 : 0.0); };
   lsoda          steep {0.0, std::vector<double> {1.0}, 1.0};

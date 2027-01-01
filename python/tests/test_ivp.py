@@ -545,7 +545,7 @@ class BesideScipy(unittest.TestCase):
                     self.assertAlike(lambda M, m: M.solve_ivp(heat(m)[0], (0, 0.3), start, method=method, **options), tolerance=1e-3)
 
     def test_an_end_the_times_are_too_coarse_for(self):
-        for start, end in ((1e14, 1e14 + 2), (1e14 + 2, 1e14)):
+        for start, end in ((1e14, 1e14 + 2), (1e14 + 2, 1e14), (1e16, 1e16 + 2), (1e16, 1e16 + 8), (1e16 + 2, 1e16)):
             found = ni.solve_ivp(lambda t, y: -y, (start, end), [1.0], method="LSODA")
             self.assertFalse(found.success)
             self.assertIn("step size", found.message)
