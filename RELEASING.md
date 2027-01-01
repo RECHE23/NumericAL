@@ -78,5 +78,7 @@ six weeks have passed without one, six weekly long fuzzing campaigns green on x8
 
 | Last finding | What | Fixed in |
 | --- | --- | --- |
+| 2026-12-28 | `eigsh` with a `sigma` at an eigenvalue took the farther of two eigenvalues at nearly one distance on either side of it (`float32` 1, 2 and 3.003 about `sigma=2.000001`: 2 and 3.003) | Unreleased |
+| 2026-12-28 | a periodic `PPoly` or cubic interpolant was NaN at some finite points, and an integral over them too | Unreleased |
 | 2026-12-22 | `mgrid` and `ogrid` of a NumPy `float32` bound or step made an integer grid (`mgrid[np.float32(0):1:np.float32(.25)]`: four zeros), a `complex64` step counted no points | 2026.12.15 |
 | 2026-11-01 | `funm`'s error estimate missed the growth of Parlett's recurrence far from normality (7·10⁻¹³ said of an error of 10⁻⁴), and chose by it a share of clusters whose `sin` was wrong by 10⁻²; built for x86-64-v3 (Ubuntu 26.04's GCC default), the portable LU and inverse changed their bits with the number of threads | 2026.11.1 |
