@@ -445,9 +445,36 @@ class SmallDifferences(unittest.TestCase):
         self.assertEqual(solvers.minres(endless, b)[1], 0)
         for solve in (solvers.minres, solvers.tfqmr):
             solve(vast, b)  # no OverflowError
+        self.assertEqual(solvers.minres(vast, b)[1], 20)
         for solve in (solvers.lsqr, solvers.lsmr):
             self.assertEqual(solve(vast, b)[1], 7)
             self.assertIn(solve(endless, b)[1], (1, 2))
+
+    def test_minres_calls_no_solution_what_it_cannot_judge(self):
+        # the squares of the matrix's elements infinite, or lost below the smallest number: no estimate of its norm is left
+        # to hold a residual to, and x = 0 passed for the solution
+        minres = nl.sparse.linalg.minres
+        for dtype, lost, kept in ((nl.float64, (1e-300, 1e-200, 1e-160, 1e155, 1e200, 1e300), (1.0, 1e100, 1e150)),
+                                  (nl.float32, (1e-37, 1e-30, 1e-22, 1e20, 1e37), (1.0, 1e10, 1e18))):
+            b = nl.array([1.0, 1.0], dtype=dtype)
+            for scale in lost:
+                a = csr_array(nl.array([[scale, 0.0], [0.0, 2 * scale]], dtype=dtype))
+                with self.subTest(dtype=str(dtype), scale=scale):
+                    x, info = minres(a, b, maxiter=9)
+                    self.assertEqual(info, 9)
+                    self.assertEqual(x.tolist(), [0.0, 0.0])
+                    start = nl.array([3.0, 4.0], dtype=dtype)
+                    if scale > 1:
+                        self.assertEqual(minres(a, b, x0=start, maxiter=9)[1], 9)
+            for scale in kept:
+                a = csr_array(nl.array([[scale, 0.0], [0.0, 2 * scale]], dtype=dtype))
+                with self.subTest(dtype=str(dtype), scale=scale):
+                    x, info = minres(a, b)
+                    self.assertEqual(info, 0)
+                    self.assertTrue(nl.allclose(x * nl.array(scale, dtype=dtype), nl.array([1.0, 0.5], dtype=dtype), rtol=1e-4))
+        # a matrix of zeros is judged: no x leaves a smaller residual
+        x, info = minres(csr_array(nl.zeros((2, 2))), nl.array([1.0, 1.0]))
+        self.assertEqual((x.tolist(), info), ([0.0, 0.0], 0))
 
 
 if __name__ == "__main__":

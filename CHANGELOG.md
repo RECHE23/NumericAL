@@ -65,8 +65,10 @@ A change that can break code is listed under **Breaking** and held for a month's
 - **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
   not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
   a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.
-- **`minres`, `tfqmr` and `lsqr` raise no OverflowError for a matrix with elements near 1e200**; `minres` reports a matrix with an infinity
-  as not converged, and `lsqr` and `lsmr` no longer call a solution what they cannot judge.
+- **`minres`, `tfqmr` and `lsqr` raise no OverflowError for a matrix with elements near 1e200**, and `lsqr` and `lsmr` no longer call a
+  solution what they cannot judge. `minres` stops and reports the system as not converged where the squares of the matrix's elements are
+  infinite (past about 1e154) or all lost (below about 1e-154), or those of the right-hand side: for a small matrix 2027.1.0 answered 0,
+  converged, as SciPy does for both.
 - **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
 - **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
 - **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's

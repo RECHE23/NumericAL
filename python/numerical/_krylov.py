@@ -18,6 +18,11 @@ def _norm(x):
     return float(_nl.linalg.norm(x))
 
 
+def _largest(x):
+    """The largest magnitude in `x`, its elements not squared."""
+    return float(_nl.abs(x).max()) if x.size else 0.0
+
+
 def _square(x):
     """`x` squared: an infinity past the largest number, where ``**`` raises."""
     return x * x
@@ -921,7 +926,9 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         check: Whether to check that `A` and `M` are symmetric (``ValueError`` where they are not).
 
     Returns:
-        tuple: `x`, and 0 where it converged, the number of iterations where it did not.
+        tuple: `x`, and 0 where it converged, `maxiter` where it did not: after that many iterations, or as soon as the squares
+        of the matrix's elements leave the numbers' range (elements past about 1e154, or all below 1e-154), which leaves no norm
+        to hold the residual to.
 
     Examples:
         >>> from numerical.sparse.linalg import minres
@@ -942,8 +949,8 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
     beta1 = _dot(r1, y).real
     if beta1 < 0:
         raise ValueError("indefinite preconditioner")
-    if beta1 == 0:
-        return x, 0
+    if beta1 == 0:  # of a residual that is not zero, its squares lost below the smallest number
+        return x, maxiter if _largest(r1) > 0 and _largest(y) > 0 else 0
     if _norm(s.b) == 0:
         return s.b, 0
     beta1 = _math.sqrt(beta1)
@@ -963,6 +970,7 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
     dbar = epsln = rhs2 = tnorm2 = gmax = sn = 0.0
     a_norm = a_cond = r_norm = ar_norm = y_norm = 0.0
     gmin = _nl.finfo(s.dtype).max
+    least = _math.sqrt(_nl.finfo(s.dtype).tiny)
     cs = -1.0
     w = w2 = _nl.zeros(n, dtype=s.dtype)
     r2 = r1
@@ -972,7 +980,9 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         # the next Lanczos vector
         v = _over(1.0, beta) * y
         y = s.matvec(v) - shift * v
-        if iteration >= 2:
+        if iteration == 1:
+            unseen = 0 < _largest(y) < least  # its squares vanish, and the matrix passes for zero
+        else:
             y = y - beta / oldb * r1
         alfa = _dot(v, y).real
         y = y - _over(alfa, beta) * r2
@@ -983,6 +993,9 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
             raise ValueError("non-symmetric matrix")
         beta = _math.sqrt(beta)
         tnorm2 += _square(alfa) + _square(oldb) + _square(beta)
+        if unseen or not _math.isfinite(tnorm2):  # no norm to hold a residual to: x as it was, and not converged
+            stop = 7
+            break
         if iteration == 1 and beta / beta1 <= 10 * eps:
             stop = -1  # b is an eigenvector
         # the last rotation, then the next
@@ -1034,14 +1047,15 @@ def minres(A, b, x0=None, *, rtol=1e-5, shift=0.0, maxiter=None, M=None, callbac
         print(f"Exit  minres.    rnorm   =  {r_norm:12.4e}      ynorm =  {y_norm:12.4e}")
         print(f"Exit  minres.    Arnorm  =  {ar_norm:12.4e}")
         print("Exit  minres.   " + _MINRES_REASONS[stop + 1])
-    return x, maxiter if stop == 6 else 0
+    return x, maxiter if stop >= 6 else 0
 
 
 _MINRES_REASONS = (
     " beta2 = 0.  If M = I, b and x are eigenvectors    ", " beta1 = 0.  The exact solution is x0          ",
     " A solution to Ax = b was found, given rtol        ", " A least-squares solution was found, given rtol    ",
     " Reasonable accuracy achieved, given eps           ", " x has converged to an eigenvector                 ",
-    " acond has exceeded 0.1/eps                        ", " The iteration limit was reached                   ")
+    " acond has exceeded 0.1/eps                        ", " The iteration limit was reached                   ",
+    " The norm of A has no estimate: squares out of range")
 
 _REASONS = (
     "Ax - b is small enough, given atol, btol                  ", "The least-squares solution is good enough, given atol     ",
