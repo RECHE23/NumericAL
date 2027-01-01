@@ -25,7 +25,7 @@
 
 namespace numerical {
 
-  //! \brief What a step of \ref lsoda came to. After any other than `success` the solver is not to be stepped again.
+  //! \brief What a step of lsoda came to. After any other than `success` the solver is not to be stepped again.
   enum class lsoda_status
   {
     success,              //!< The step was taken.

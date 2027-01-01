@@ -1026,7 +1026,7 @@ namespace numerical {
     return detail::spline_from(std::move(t), c, n + k, k, y, extrapolation::periodic, fused);
   }
 
-  //! \brief How \ref least_squares_spline solves its problem.
+  //! \brief How least_squares_spline() solves its problem.
   enum class spline_solver
   {
     qr,               //!< The observations' rows reduced by Givens rotations, as FITPACK (SciPy's `method='qr'`).
