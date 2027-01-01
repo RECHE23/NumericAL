@@ -2412,7 +2412,7 @@ TEST(sums_of_sizes_past_the_type_are_refused)
   EXPECT_THROWS((void)numerical::triangle_indices(8, quarter, 0, false), numerical::dimension_error);
   const numerical::matrix<double> hollow {quarter, 0, numerical::buffer<double> {}};
   EXPECT_THROWS((void)numerical::block_diag(std::vector<numerical::matrix<double>> {numerical::matrix<double> {2, 1, {1.0, 2.0}}, hollow, hollow, hollow, hollow}),
-                  numerical::dimension_error);
+                numerical::dimension_error);
 }
 
 // triangle_indices lists the part to and below (above) the k diagonal in row-major order, as NumPy's tril_indices and
