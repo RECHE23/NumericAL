@@ -4,6 +4,7 @@
 // against its arm64 macOS build, both on every platform. The lists of subintervals, the break points' order, the
 // refusals of an invalid input.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -815,6 +816,53 @@ TEST(quadratures_refuse_a_limit_below_one_with_nothing_listed)
     EXPECT(r.value == 0.0 && r.error == 0.0);
     EXPECT(r.starts.empty() && r.ends.empty() && r.values.empty() && r.errors.empty() && r.order.empty());
   }
+}
+
+TEST(quadrature_lists_grow_with_the_subintervals_where_whole_ones_are_not_asked)
+{
+  // tolerances out of reach, and many subintervals: the same answers and lists, without the room the limit would take
+  const integrand           wild = [](double x) { return std::floor(7.3 * x) + std::sqrt(std::abs(x - 0.3)); };
+  const integrand           away = [](double x) { return (2.0 + std::floor(3.0 / (1.0 + x))) / (1.0 + (x * x)); };
+  const std::vector<double> many {[] {
+                                    std::vector<double> points;
+                                    for (int i {1}; i < 40; ++i) {
+                                      points.push_back(i / 40.0);
+                                    }
+                                    return points;
+                                  }()};
+  const auto               answers = [&](bool whole, int limit) {
+                                       const quadrature_options options {0.0, 1e-13, limit, false, whole};
+                                       const auto               waves   {numerical::quadrature_oscillatory(wild, 0.0, 1.0, 9.0, 1, 1, 50, options)};
+                                       return std::vector<std::pair<quadrature_result, std::vector<int>>> {
+                                         {numerical::quadrature_finite(wild, 0.0, 1.0, options), {}},
+                                         {numerical::quadrature_infinite(away, 0.0, 1, options), {}},
+                                         {numerical::quadrature_breakpoints(wild, 0.0, 1.0, {0.5}, options), {}},
+                                         {numerical::quadrature_breakpoints(wild, 0.0, 1.0, many, options), {}},
+                                         {numerical::quadrature_cauchy(wild, 0.0, 1.0, 0.55, options), {}},
+                                         {numerical::quadrature_algebraic(wild, 0.0, 1.0, 0.5, -0.5, 1, options), {}},
+                                         {waves, waves.moment_levels}};
+                                     };
+  std::size_t longest {0};
+  for (const int limit : {2, 15, 16, 17, 45, 1000}) {
+    const auto whole      {answers(true, limit)};
+    const auto short_ones {answers(false, limit)};
+    for (std::size_t i {0}; i < whole.size(); ++i) {
+      const auto&       [all, levels] = whole[i];
+      const auto&       [made, held]  = short_ones[i];
+      const std::size_t size {made.starts.size()};
+      const auto        same = [&](const auto& long_list, const auto& list) {
+                                 return list.size() == size && std::equal(list.begin(), list.end(), long_list.begin())
+                                        && std::all_of(long_list.begin() + static_cast<std::ptrdiff_t>(size), long_list.end(), [](auto e) { return e == 0; });
+                               };
+      longest = std::max(longest, static_cast<std::size_t>(made.intervals));
+      EXPECT(made.value == all.value && made.error == all.error && made.status == all.status && made.intervals == all.intervals);
+      EXPECT_EQ(all.starts.size(), static_cast<std::size_t>(limit));
+      EXPECT(size >= static_cast<std::size_t>(made.intervals) && size <= std::max<std::size_t>(16, 2 * static_cast<std::size_t>(made.intervals)));
+      EXPECT(same(all.starts, made.starts) && same(all.ends, made.ends) && same(all.values, made.values) && same(all.errors, made.errors));
+      EXPECT(same(all.order, made.order) && (levels.empty() || same(levels, held)) && (all.levels.empty() || same(all.levels, made.levels)));
+    }
+  }
+  EXPECT(longest > 32);
 }
 
 TEST(quadrature_lists_hold_the_subintervals_as_scipys)

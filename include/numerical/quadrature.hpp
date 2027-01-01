@@ -32,7 +32,7 @@ namespace numerical {
     int                 evaluations {0};   //!< The integrand's evaluations (`neval`).
     int                 status      {0};   //!< QUADPACK's `ier`: 0 converged, 1 to 7 its diagnostics.
     int                 intervals   {0};   //!< The subintervals the last step held (`last`).
-    std::vector<double> starts;            //!< Each subinterval's left end (`alist`), `limit` of them.
+    std::vector<double> starts;            //!< Each subinterval's left end (`alist`), `limit` of them unless `whole_lists` is false.
     std::vector<double> ends;              //!< Each subinterval's right end (`blist`).
     std::vector<double> values;            //!< Each subinterval's integral (`rlist`).
     std::vector<double> errors;            //!< Each subinterval's error estimate (`elist`).
@@ -49,6 +49,7 @@ namespace numerical {
     double relative_tolerance {1.49e-8}; //!< `epsrel`.
     int    limit              {50};      //!< The most subintervals.
     bool   fused              {false};   //!< Each `s + w · f` of the rules one fused multiply-add.
+    bool   whole_lists        {true};    //!< The result's lists `limit` long, zero past the subintervals made; else no longer than those need.
   };
 
   namespace detail {
@@ -387,17 +388,41 @@ namespace numerical {
       return !((epsabs <= 0.0) && (epsrel < std::fmax(50.0 * quadrature_epsilon, 0.5e-28)));
     }
 
-    //! \brief A result's lists, `limit` long, zero where QUADPACK leaves them unwritten.
-    [[nodiscard]] inline quadrature_result quadrature_lists(int limit)
+    //! \brief A result's lists and \p levels brought to \p size elements, zero past those written.
+    template <typename ... Levels>
+    void quadrature_resize(quadrature_result&  out,
+                           std::size_t         size,
+                           Levels&...          levels)
     {
+      out.starts.resize(size, 0.0);
+      out.ends.resize(size, 0.0);
+      out.values.resize(size, 0.0);
+      out.errors.resize(size, 0.0);
+      out.order.resize(size, 0);
+      (levels.resize(size, 0), ...);
+    }
+
+    //! \brief A result's lists, zero where QUADPACK leaves them unwritten: `limit` long, or for the first subintervals alone,
+    //!        quadrature_room() then making place for the others.
+    [[nodiscard]] inline quadrature_result quadrature_lists(const quadrature_options& options)
+    {
+      constexpr int     first {16};
       quadrature_result out;
-      const auto        size {static_cast<std::size_t>(limit)};
-      out.starts.assign(size, 0.0);
-      out.ends.assign(size, 0.0);
-      out.values.assign(size, 0.0);
-      out.errors.assign(size, 0.0);
-      out.order.assign(size, 0);
+      quadrature_resize(out, static_cast<std::size_t>(std::max(options.whole_lists ? options.limit : std::min(options.limit, first), 1)));
       return out;
+    }
+
+    //! \brief Place for \p made subintervals, no more than \p limit, in a result's lists and \p levels: their length doubles.
+    template <typename ... Levels>
+    void quadrature_room(quadrature_result&  out,
+                         int                 made,
+                         int                 limit,
+                         Levels&...          levels)
+    {
+      const auto needed {static_cast<std::size_t>(made)};
+      if (needed > out.starts.size()) {
+        quadrature_resize(out, std::min(std::max(needed, 2 * out.starts.size()), static_cast<std::size_t>(limit)), levels ...);
+      }
     }
 
     //! \brief QUADPACK's status as its routines report it: its internal 3 to 6 one less (4, the interval too small,
@@ -474,6 +499,7 @@ namespace numerical {
       bool         summed    {false}; // to the sum of the intervals' integrals (LINE115)
       for (;; ++L) { // L < limit: the last subinterval allowed sets ier, which ends the loop
         last = L + 1;
+        quadrature_room(out, last, limit);
         const double           a1      {alist[at(maxerr)]};
         const double           b1      {0.5 * (alist[at(maxerr)] + blist[at(maxerr)])};
         const double           a2      {b1};
@@ -1343,7 +1369,7 @@ namespace numerical {
                                                     const quadrature_options&  options = {})
   {
     const int         limit {options.limit};
-    quadrature_result out   {detail::quadrature_lists(std::max(limit, 1))};
+    quadrature_result out   {detail::quadrature_lists(options)};
     out.status = 6;
     if (limit < 1) {
       out.starts.clear();
@@ -1378,7 +1404,7 @@ namespace numerical {
                                                       const quadrature_options&  options = {})
   {
     const int         limit {options.limit};
-    quadrature_result out   {detail::quadrature_lists(std::max(limit, 1))};
+    quadrature_result out   {detail::quadrature_lists(options)};
     out.status = 6;
     if (limit < 1) {
       out.starts.clear();
@@ -1421,7 +1447,7 @@ namespace numerical {
   {
     const int         limit {options.limit};
     const int         npts2 {static_cast<int>(breaks.size()) + 2};
-    quadrature_result out   {detail::quadrature_lists(std::max(limit, 1))};
+    quadrature_result out   {detail::quadrature_lists(options)};
     out.status = 6;
     if (limit < 1) {
       out.starts.clear();
@@ -1433,7 +1459,7 @@ namespace numerical {
     }
     const auto at = [](int i) { return static_cast<std::size_t>(i); };
     out.points.assign(at(npts2), 0.0);
-    out.levels.assign(at(limit), 0);
+    out.levels.assign(out.starts.size(), 0);
     out.initial_estimates.assign(at(npts2), 0);
     auto&        alist = out.starts;
     auto&        blist = out.ends;
@@ -1464,6 +1490,7 @@ namespace numerical {
     }
     pts[at(npts + 1)] = std::fmax(a, b);
     const int nint {npts + 1};
+    detail::quadrature_room(out, nint, limit, level);
     double    a1   {pts[0]};
     if (npts != 0) {
       for (int i {0}; i < nint; ++i) {
@@ -1566,6 +1593,7 @@ namespace numerical {
     bool      summed {false};
     for (; L < limit; ++L) { // not entered for one piece and a limit of 1: qagpe checks the limit for several
       last = L + 1;
+      detail::quadrature_room(out, last, limit, level);
       const int                      levcur {level[at(maxerr)] + 1};
       const double                   lower  {alist[at(maxerr)]};
       const double                   b1     {0.5 * (alist[at(maxerr)] + blist[at(maxerr)])};
@@ -1752,7 +1780,7 @@ namespace numerical {
                                                     const quadrature_options&  options = {})
   {
     const int         limit {options.limit};
-    quadrature_result out   {detail::quadrature_lists(std::max(limit, 1))};
+    quadrature_result out   {detail::quadrature_lists(options)};
     out.status = 6;
     if (limit < 1) {
       out.starts.clear();
@@ -1814,6 +1842,7 @@ namespace numerical {
     int    L      {1};
     for (;; ++L) { // L < limit: the last subinterval allowed sets ier, which ends the loop
       last = L + 1;
+      detail::quadrature_room(out, last, limit);
       const double a1 {alist[at(maxerr)]};
       double       b1 {0.5 * (alist[at(maxerr)] + blist[at(maxerr)])};
       const double b2 {blist[at(maxerr)]};
@@ -1905,7 +1934,7 @@ namespace numerical {
                                                        const quadrature_options&  options = {})
   {
     const int         limit {options.limit};
-    quadrature_result out   {detail::quadrature_lists(std::max(limit, 1))};
+    quadrature_result out   {detail::quadrature_lists(options)};
     out.status = 6;
     if (limit < 1) {
       out.starts.clear();
@@ -1989,6 +2018,7 @@ namespace numerical {
     int    L      {2};
     for (;; ++L) { // L < limit: the last subinterval allowed sets ier, which ends the loop
       last = L + 1;
+      detail::quadrature_room(out, last, limit);
       const double a1   {alist[at(maxerr)]};
       const double b1   {0.5 * (alist[at(maxerr)] + blist[at(maxerr)])};
       const double a2   {b1};
@@ -2086,8 +2116,8 @@ namespace numerical {
   {
     const int          limit {options.limit};
     oscillatory_result out;
-    static_cast<quadrature_result&>(out) = detail::quadrature_lists(std::max(limit, 1));
-    out.moment_levels.assign(static_cast<std::size_t>(std::max(limit, 1)), 0);
+    static_cast<quadrature_result&>(out) = detail::quadrature_lists(options);
+    out.moment_levels.assign(out.starts.size(), 0);
     detail::oscillation_moments moments;
     moments.maxp1 = maxp1;
     moments.chebmo.assign(static_cast<std::size_t>(std::max(maxp1, 1)) * 25, 0.0);
@@ -2196,6 +2226,7 @@ namespace numerical {
     bool      summed {false};
     for (;; ++L) { // L < limit: the last subinterval allowed sets ier, which ends the loop
       last = L + 1;
+      detail::quadrature_room(out, last, limit, nnlog);
       const int                       nrmom  {nnlog[at(maxerr)] + 1};
       const double                    a1     {alist[at(maxerr)]};
       const double                    b1     {0.5 * (alist[at(maxerr)] + blist[at(maxerr)])};
@@ -2485,6 +2516,7 @@ namespace numerical {
     oscillatory_result  previous;
     quadrature_options  inner {options};
     inner.relative_tolerance = 0.0;
+    inner.whole_lists        = false;  // no cycle's lists are kept
     bool sum_of_cycles        {false}; // LINE80
     bool done                 {false}; // LINE60 reached by a goto
     for (int iter {0};; ++iter) { // iter < limlst: the last cycle allowed sets ier, which ends the loop

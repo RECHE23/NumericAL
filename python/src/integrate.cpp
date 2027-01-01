@@ -63,7 +63,7 @@ namespace {
         PyObject* args_;
     };
 
-    // The lists of the subintervals made alone: `limit` elements of each are held, zero past those, for an infodict few ask for.
+    // The lists of the subintervals made, without the room past them: an infodict's zeros are added where one is asked.
     template <typename... Lists>
     void cut(int intervals, Lists&... lists)
     {
@@ -91,7 +91,7 @@ namespace {
 
     numerical::quadrature_options options_of(double epsabs, double epsrel, int limit, bool fused)
     {
-        return numerical::quadrature_options {epsabs, epsrel, limit, fused};
+        return numerical::quadrature_options {epsabs, epsrel, limit, fused, false}; // the lists of the subintervals made alone
     }
 } // namespace
 

@@ -27,6 +27,7 @@ A change that can break code is listed under **Breaking** and held for a month's
   (`items`, `get`, `update`, `pop`…), `tolil` and `todok`. The other sparse arrays, and every `Tensor`, stay as they were made. One M1 Pro,
   against SciPy 1.18.1: 30 000 elements assigned one by one 18 ms for 26 (`lil`), 16 for 126 (`dok`); by arrays of positions, SciPy's are
   up to four times quicker. A value is always held in the array's dtype.
+- **`quadrature_options::whole_lists`** (C++): `false` keeps a result's lists to about the subintervals made, where they are `limit` long.
 
 ### Changed
 
