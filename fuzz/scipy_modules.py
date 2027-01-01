@@ -748,6 +748,27 @@ def mass_of_every_scale(rng):
     return "sigma" if options else "greatest"
 
 
+@family(2)
+def masses_of_many_sizes(rng):
+    """``A x = w M x`` with lumped masses over many orders of magnitude and `sigma` by the greatest eigenvalues: the nearest to it."""
+    n, single = int(rng.integers(12, 50)), rng.random() < 0.5
+    k, dtype, eps = int(rng.integers(1, 5)), np.float32 if single else np.float64, 1.2e-7 if single else 2.3e-16
+    a = rng.standard_normal((n, n)) if rng.random() < 0.5 else 2 * np.eye(n) - 2 * np.eye(n, k=1)
+    a = (a + a.T).astype(dtype)
+    masses = (10.0 ** (-float(rng.uniform(1, 7 if single else 13)) * rng.permutation(np.linspace(0, 1, n)))).astype(dtype)
+    by = 1 / np.sqrt(masses.astype(float))
+    whole = np.linalg.eigvalsh(a.astype(float) * by * by[:, None])
+    sigma = float(whole[rng.integers(n - 3, n)] * (1 + rng.choice([-1e-2, 1e-3, 1e-2, 0.1])))
+    label = f"eigsh n={n} k={k} {dtype.__name__} masses from {masses.min():.1e} to 1, sigma={sigma!r}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, M=ns.csc_array(np.diag(masses)), sigma=sigma))
+    if ended is not None:
+        check(isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
+        return "refused"
+    values, distances = arr(found[0]).astype(float), np.sort(np.abs(whole - sigma))
+    close(np.sort(np.abs(values - sigma)), distances[:k], 0, (2e-3 if single else 1e-7) * np.abs(whole).max(), label)
+    return "found"
+
+
 @family(3)
 def every_scale(rng):
     """A matrix times a number near either end of its dtype's range: the same eigenvalues and singular values, times it."""

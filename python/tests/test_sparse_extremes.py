@@ -317,6 +317,20 @@ class ARepeatedEigenvalue(unittest.TestCase):
                     self.assertLess(abs(got * scale / exact - 1), near, (dtype, scale))
                 self.assertTrue(close(v.T @ ((mass * scale).astype(dtype) @ v), nl.eye(4), 1e-3))
 
+    def test_masses_of_many_orders_of_magnitude(self):
+        for dtype, most, near in (("float64", 12.0, 1e-8), ("float32", 6.5, 1e-3)):
+            for seed in range(20):
+                n = 15 + seed
+                a = drawn(n, n, seed)
+                a = (a + a.T).astype(dtype)
+                masses = nl.asarray([10.0 ** (-most * ((7 * i) % n) / (n - 1)) for i in range(n)]).astype(dtype)
+                by = 1 / nl.sqrt(masses.astype("float64"))  # D⁻¹ᐟ² A D⁻¹ᐟ² has the same eigenvalues
+                whole = nl.linalg.eigvalsh(a.astype("float64") * by * by.reshape(n, 1)).tolist()
+                sigma = 1.01 * whole[-1]
+                w, _ = eigsh(csr_array(a), 2, M=csr_array(nl.diag(masses)), sigma=sigma)
+                for got, exact in zip(w.tolist(), sorted(sorted(whole, key=lambda x: abs(x - sigma))[:2])):
+                    self.assertLess(abs(got - exact), near * whole[-1], (dtype, seed))
+
     def test_a_complex_shift_in_single_precision(self):
         for seed in range(60):
             n = 5 + seed % 4

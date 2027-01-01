@@ -53,6 +53,8 @@ A change that can break code is listed under **Breaking** and held for a month's
   NumPy 2.6: both ended in a bare `IndexError`.
 - **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the
   farther of two at nearly one distance on either side.
+- **`eigsh` with `sigma` and a mass matrix over many orders of magnitude answers** where it raised `ArpackNoConvergence`: by the greatest
+  eigenvalues, the residual it judges a vector by is mostly the rounding of `w M v`, which its bound now counts.
 - **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
   not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
   a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.

@@ -382,8 +382,9 @@ def eigsh(A, k=6, M=None, sigma=None, which='LM', v0=None, ncv=None, maxiter=Non
     Returns:
         The eigenvalues, in increasing order, and a matrix of a unit eigenvector a column; or the eigenvalues alone. With a `sigma`
         nearly equal to an eigenvalue, above all a repeated one, the other eigenvalues are as accurate but their vectors may be less so:
-        ``A v - w v`` (``A v - w M v``) is held under the square root of the precision times the norms of the matrix and of `v` (1.5e-8 of
-        them in double precision).
+        ``A v - w v`` is held under the square root of the precision times the norms of the matrix and of `v` (1.5e-8 of them in double
+        precision), and ``A v - w M v`` under the same times ``|A| + |w| |M|``: where the masses span many orders of magnitude, the
+        greatest eigenvalues keep fewer digits, by the ratio of the masses, as the matrices themselves define them.
 
     Raises:
         ArpackNoConvergence: where `maxiter` restarts do not find them all, or a `sigma` at an eigenvalue hides one past that bound; it
@@ -546,8 +547,9 @@ def _polished(vectors, values, times, apply, weigh):
             values[j], left, columns[j], duals[j] = better, less, x, dual
     # One left far from an eigenvector is not an answer: a mixture of some, which the eigenvalue at the shift hid. Within the rounding's
     # square root of one, the eigenvalue is right to the rounding: its error is the residual's square. A vector is of unit length by the
-    # mass matrix, of any by itself, and its residual grows with that.
-    held = [_math.sqrt(eps) * size * _nl.linalg.norm(x).item() for x in columns]
+    # mass matrix, of any by itself, and its residual grows with that; the rounding of `w M v` passes the matrix's own where `w` is great.
+    heavy = 0.0 if weigh is None else _nl.linalg.norm(weigh(1.0 / _nl.linalg.norm(drawn).item() * drawn)).item()
+    held = [_math.sqrt(eps) * (size + abs(w) * heavy) * _nl.linalg.norm(x).item() for x, w in zip(columns, values)]
     order = sorted((j for j in range(len(values)) if quotient(columns[j], duals[j], values[j])[1] <= held[j]), key=values.__getitem__)
     if not order:
         return [], vectors[:, :0], order
