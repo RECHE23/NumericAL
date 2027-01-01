@@ -185,7 +185,7 @@ namespace {
         const std::size_t           width {columns_beside(x, cols)};
         std::vector<std::size_t>    shape {x.shape()};
         shape[0] = rows;
-        numerical::buffer<T> y(rows * width);
+        numerical::buffer<T> y(numerical::detail::checked_mul(rows, width));
         const T* const       from {x.data().data()};
         computed(work * width, [&] { times(from, width, y.data()); });
         return wrap(any_tensor {numerical::tensor<T> {std::move(shape), std::move(y)}});
@@ -440,7 +440,7 @@ PyObject* module_csr_times(PyObject* /*self*/, PyObject* args)
         const std::size_t        width {rank == 1 ? 1 : shape[1]};
         shape[0] = transposed != 0 ? a.cols : a.rows;
         const T* const       from {x.data().data()};
-        numerical::buffer<T> y(shape[0] * width);
+        numerical::buffer<T> y(numerical::detail::checked_mul(shape[0], width));
         computed(t.size() * width, [&] {
             transposed != 0 ? numerical::detail::csr_transposed_times(a, from, width, y.data()) : numerical::detail::csr_times(a, from, width, y.data());
         });

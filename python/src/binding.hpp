@@ -1156,7 +1156,7 @@ inline any_tensor identity_like(const any_tensor& v, std::size_t rows, std::size
 {
     return visit_numeric([&](const auto& t) -> any_tensor {
                           using T = element_of_t<std::decay_t<decltype(t)>>;
-                          numerical::buffer<T> values(rows * cols, T {});
+                          numerical::buffer<T> values(numerical::detail::checked_mul(rows, cols), T {});
                           for (std::size_t d = 0; d < std::min(rows, cols); ++d) {
                               values[(d * cols) + d] = T {1};
                           }
@@ -1175,7 +1175,7 @@ inline any_tensor stacked(const std::vector<any_tensor>& parts, const std::vecto
                           std::vector<std::size_t> shape {batch};
                           shape.insert(shape.end(), t.shape().begin(), t.shape().end());
                           numerical::buffer<T> values;
-                          values.reserve(parts.size() * t.size());
+                          values.reserve(numerical::detail::checked_mul(parts.size(), t.size()));
                           for (const any_tensor& part : parts) {
                               const auto& data {std::get<tensor_type>(part).data()};
                               values.insert(values.end(), data.begin(), data.end());
@@ -1283,7 +1283,7 @@ any_tensor into_batch(const std::vector<std::size_t>& batch, std::size_t count, 
                       const std::vector<std::size_t>& item, Write write)
 {
     const std::size_t    per {numerical::detail::element_count(item.begin(), item.end())};
-    numerical::buffer<T> out(count * per);
+    numerical::buffer<T> out(numerical::detail::checked_mul(count, per));
     for_batch(count, order, elements, [&](std::size_t i) { write(i, out.data() + (i * per)); });
     return any_tensor {numerical::tensor<T> {batch_shape(batch, item), std::move(out)}};
 }
@@ -4135,7 +4135,7 @@ inline std::optional<PyObject*> borrowed_transposed_product(const borrowed_opera
         {
             const sb::scoped_gil_release unlocked {releases_gil((m * k) + (k * n))};
             const auto product = [&]<typename T>(std::type_identity<T>) {
-                numerical::buffer<T> c(m * n);
+                numerical::buffer<T> c(numerical::detail::checked_mul(m, n));
                 const auto* const a {static_cast<const T*>(left.data)};
                 const auto* const b {static_cast<const T*>(right.data)};
                 if constexpr (std::is_same_v<T, double>) {

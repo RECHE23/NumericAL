@@ -44,7 +44,7 @@ namespace numerical::detail {
     //! \brief Room for \p capacity vectors of \p length elements.
     krylov_basis(std::size_t capacity,
                  std::size_t length)
-      : capacity_ {capacity}, length_ {length}, elements_(capacity * length)
+      : capacity_ {capacity}, length_ {length}, elements_(detail::checked_mul(capacity, length))
     {}
 
     //! \brief The number of vectors.

@@ -520,7 +520,7 @@ namespace numerical {
     {
       ++jacobians_;
       matrix_.ldab = options_.band.has_value() ? (2 * options_.band->lower) + options_.band->upper + 1 : n_;
-      matrix_.entries.assign(matrix_.ldab * n_, 0.0);
+      matrix_.entries.assign(detail::checked_mul(matrix_.ldab, n_), 0.0); // more than the state holds, and than the Jacobian will
       jacobian();
       row_sums_.assign(n_, 0.0);
       each_column([this](const double* entries, std::size_t j, std::size_t first, std::size_t last) {

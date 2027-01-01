@@ -2404,6 +2404,17 @@ TEST(triangle_keeps_one_side_of_a_diagonal)
                 numerical::dimension_error);
 }
 
+// Lengths whose sum wraps are refused: a triangle of a matrix past memory, and blocks that hold nothing.
+TEST(sums_of_sizes_past_the_type_are_refused)
+{
+  const std::size_t quarter {(std::numeric_limits<std::size_t>::max() / 4) + 1};
+  EXPECT_THROWS((void)numerical::triangle_indices(8, quarter, static_cast<std::ptrdiff_t>(quarter), true), numerical::dimension_error);
+  EXPECT_THROWS((void)numerical::triangle_indices(8, quarter, 0, false), numerical::dimension_error);
+  const numerical::matrix<double> hollow {quarter, 0, numerical::buffer<double> {}};
+  EXPECT_THROWS((void)numerical::block_diag(std::vector<numerical::matrix<double>> {numerical::matrix<double> {2, 1, {1.0, 2.0}}, hollow, hollow, hollow, hollow}),
+                  numerical::dimension_error);
+}
+
 // triangle_indices lists the part to and below (above) the k diagonal in row-major order, as NumPy's tril_indices and
 // triu_indices: square, wide, tall and empty matrices, k past either corner.
 TEST(triangle_indices_in_row_major_order)

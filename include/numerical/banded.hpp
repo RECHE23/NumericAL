@@ -867,7 +867,7 @@ namespace numerical {
   {
     const std::size_t m {c.size()};
     const std::size_t n {r.size()};
-    buffer<T>         out(m * n);
+    buffer<T>         out(detail::checked_mul(m, n));
     for (std::size_t i {0}; i < m; ++i) {
       for (std::size_t j {0}; j < n; ++j) {
         out[(i * n) + j] = i >= j ? c[i - j] : r[j - i];
@@ -881,7 +881,7 @@ namespace numerical {
   [[nodiscard]] matrix<T> circulant(const vector<T>& c)
   {
     const std::size_t n {c.size()};
-    buffer<T>         out(n * n);
+    buffer<T>         out(detail::checked_mul(n, n));
     for (std::size_t i {0}; i < n; ++i) {
       for (std::size_t j {0}; j < n; ++j) {
         out[(i * n) + j] = c[(i + n - j) % n];
@@ -900,7 +900,7 @@ namespace numerical {
   {
     const std::size_t m {c.size()};
     const std::size_t n {r.size()};
-    buffer<T>         out(m * n);
+    buffer<T>         out(detail::checked_mul(m, n));
     for (std::size_t i {0}; i < m; ++i) {
       for (std::size_t j {0}; j < n; ++j) {
         out[(i * n) + j] = i + j < m ? c[i + j] : r[i + j + 1 - m];
@@ -916,12 +916,12 @@ namespace numerical {
     std::size_t rows {0};
     std::size_t cols {0};
     for (const matrix<T>& block : blocks) {
-      rows += block.rows();
-      cols += block.cols();
+      rows = detail::checked_add(rows, block.rows());
+      cols = detail::checked_add(cols, block.cols());
     }
-    buffer<T>   out(rows * cols, T {});
-    std::size_t r0                 {0};
-    std::size_t c0                 {0};
+    buffer<T>   out(detail::checked_mul(rows, cols), T {});
+    std::size_t r0                                     {0};
+    std::size_t c0                                     {0};
     for (const matrix<T>& block : blocks) {
       for (std::size_t i {0}; i < block.rows(); ++i) {
         for (std::size_t j {0}; j < block.cols(); ++j) {

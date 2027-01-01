@@ -989,7 +989,7 @@ PyObject* join(const join_operands& operands, std::size_t along, bool transpose 
     const std::vector<std::size_t>& first {*operands.shapes.front()};
     std::size_t                     total {0};
     for (const std::vector<std::size_t>* shape : operands.shapes) {
-        total += (*shape)[along];
+        total = numerical::detail::checked_add(total, (*shape)[along]);
     }
     const std::size_t outer {numerical::detail::element_count(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(along))};
     const std::size_t inner {numerical::detail::element_count(first.begin() + static_cast<std::ptrdiff_t>(along) + 1, first.end())};

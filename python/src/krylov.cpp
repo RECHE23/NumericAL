@@ -176,7 +176,7 @@ PyObject* module_krylov_combine(PyObject* /*self*/, PyObject* args)
         const numerical::tensor<T>& factors {factors_of<T>(by)};
         const std::size_t           rows {factors.shape()[0]};
         const T* const              from {factors.data().data()};
-        numerical::buffer<T>        out(rows * basis.length());
+        numerical::buffer<T>        out(numerical::detail::checked_mul(rows, basis.length()));
         computed(factors.size() * basis.length(), [&] { basis.combine(from, rows, factors.shape()[1], out.data()); });
         return wrap(any_tensor {numerical::tensor<T> {{rows, basis.length()}, std::move(out)}});
     });

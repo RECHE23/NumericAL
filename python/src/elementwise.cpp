@@ -1397,7 +1397,7 @@ PyObject* module_quantile_linear(PyObject* /*self*/, PyObject* args)
             const std::size_t lines {t.size() / n};
             std::vector<std::size_t> out_shape(shape.begin(), shape.end() - 1);
             out_shape.push_back(m);
-            numerical::buffer<R> out(lines * m);
+            numerical::buffer<R> out(numerical::detail::checked_mul(lines, m));
             const T* const       in {t.data().data()};
             const double* const  qs {q->data().data()};
             {
@@ -3972,7 +3972,7 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
             PyObject* const   answer {std::visit([&](const auto& t) -> PyObject* {
                 using T = element_of_t<std::decay_t<decltype(t)>>;
                 const T* const       source {static_cast<const T*>(data_of(*v))};
-                numerical::buffer<T> out(outer * count * inner);
+                numerical::buffer<T> out(numerical::detail::element_count(out_shape.begin(), out_shape.end()));
                 const auto           gather = [&]<typename I>(const I* indices) {
                     if (outer == 0) { // no block to copy, the indices checked all the same, as NumPy checks them
                         inside = std::all_of(indices, indices + count, [extent](I index) {
@@ -4013,7 +4013,7 @@ PyObject* module_gather_index(PyObject* /*self*/, PyObject* args)
         return std::visit([&](const auto& t) {
             using T = element_of_t<std::decay_t<decltype(t)>>;
             const T* const       source {static_cast<const T*>(data_of(*v))};
-            numerical::buffer<T> out(rows.size() * inner);
+            numerical::buffer<T> out(numerical::detail::element_count(out_shape.begin(), out_shape.end()));
             for (std::size_t r = 0; r < rows.size(); ++r) {
                 std::copy_n(source + (rows[r] * inner), inner, out.data() + (r * inner));
             }

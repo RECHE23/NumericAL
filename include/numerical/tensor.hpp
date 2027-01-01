@@ -1346,7 +1346,7 @@ namespace numerical {
                                       std::size_t              cols,
                                       std::vector<std::size_t> out_shape)
     {
-      buffer<T> c(rows * cols); // the caller routes only an output of two elements or more here
+      buffer<T> c(checked_mul(rows, cols)); // the caller routes only an output of two elements or more here
       gemm(rows, cols, inner, a, lda, b, ldb, c.data(), cols, c_start::zero);
       return tensor<T> {std::move(out_shape), std::move(c)};
     }

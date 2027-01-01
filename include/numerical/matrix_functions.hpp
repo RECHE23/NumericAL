@@ -1423,7 +1423,7 @@ namespace numerical {
       return 0.0;
     }
     const std::size_t columns {n * n};
-    buffer<T>         k(columns * columns);
+    buffer<T>         k(detail::checked_mul(columns, columns));
     for (std::size_t i {0}; i < n; ++i) {
       for (std::size_t j {0}; j < n; ++j) {
         buffer<T> unit(columns, T {});

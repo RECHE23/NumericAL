@@ -646,7 +646,7 @@ namespace numerical {
         const std::size_t above  {low - block};
         const T* const    l      {out_.lower.values.data() + held.values + (above * held.height) + above}; // its element at row and column `low`
         const auto        pivots {std::span<const std::size_t>(pivots_).subspan(low, width)};
-        solved_.resize(parts.size() * width);
+        solved_.resize(checked_mul(parts.size(), width));
         for (std::size_t p {0}; p < width; ++p) {
           for (std::size_t c {0}; c < parts.size(); ++c) {
             solved_[(c * width) + p] = x_[(pivots[p] * panel_width) + parts[c].column];
@@ -772,7 +772,7 @@ namespace numerical {
         std::copy_if(below_.begin(), below_.end(), std::back_inserter(rows_), [this](std::size_t row) { return mark_[row] == search_step_; });
         held.height += more;
         held.zeros  += more * width;
-        out_.lower.values.resize(held.values + (width * held.height));
+        out_.lower.values.resize(held.values + checked_mul(width, held.height));
         T* const values {out_.lower.values.data() + held.values};
         for (std::size_t c {width}; c-- > 0;) {
           if (c != 0) {

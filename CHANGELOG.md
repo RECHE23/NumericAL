@@ -50,6 +50,12 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Fixed
 
+- **`tril_indices` and `triu_indices` of a shape past memory raise `numerical.error`**, where `tril_indices(8, 2**62, 2**62)` crashed the
+  interpreter; `concatenate` and `block_diag` of empty arrays whose lengths add up past 2^64 raise it too, for an answer of a wrong shape.
+- **32-bit builds refuse a result of 2^32 elements or more**, where its size wrapped and the writes went past a short array, or crashed:
+  the matrix product, `toeplitz`, `hankel`, `circulant`, `block_diag`, the complete `Q` and the whole `U` and `V` of a few rows or columns,
+  `lstsq` of a wide matrix, the eigenvectors of a tridiagonal one, the interpolants at many points, sparse products and formats, and
+  selections by indices. The size is checked before the result is allocated, and raises `numerical.error` (`dimension_error` in C++).
 - **`fft.rfftn` with no axis to transform**, as of an array of rank 0, gives its argument back, and `irfftn` says that it needs one, as in
   NumPy 2.6: both ended in a bare `IndexError`.
 - **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the

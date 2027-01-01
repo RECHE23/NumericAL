@@ -3779,6 +3779,7 @@ namespace numerical {
     {
       const std::size_t depth   {std::min(rows, cols)};
       const std::size_t width   {complete ? rows : depth};
+      static_cast<void>(checked_mul(rows, width)); // the complete Q of a few columns: refused before any work
       qr_reflections<T> factors {householder_reflect(std::move(a), rows, cols)};
       // Q = H₀ H₁ … applied to the columns [first, first + count) of I, each column's own product: the first `depth`
       // formed alone whether Q is complete or not, so that the complete Q's are the reduced one's to the bit (formed
@@ -4190,6 +4191,8 @@ namespace numerical {
       const std::size_t n {a.cols()};
       const std::size_t k {std::min(m, n)};
       detail::require_finite(a, "pivoted QR");
+      // The complete Q of a few columns is refused before any work.
+      static_cast<void>(detail::checked_mul(m, mode == qr_mode::complete ? m : k));
       buffer<T> w(m * n); // by columns, each contiguous: the steps' sums, updates and exchanges go down them
       detail::transpose_into(std::to_address(a.begin()), m, n, w.data());
       buffer<double> current(n);
@@ -6376,7 +6379,7 @@ namespace numerical {
                                    std::size_t          n,
                                    buffer<double>&      q)
     {
-      q.assign(n * n, 0.0);
+      q.assign(checked_mul(n, n), 0.0); // the vectors of two lines
       std::vector<divide_node> nodes;
       plan_divide(nodes, d, e, n, q.data(), n, 0);
       const auto               cut {static_cast<std::size_t>(std::bit_width(max_threads() - 1))};

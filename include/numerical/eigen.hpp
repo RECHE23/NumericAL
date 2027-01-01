@@ -3828,11 +3828,11 @@ namespace numerical {
     if (lower.rows() == 0) {
       throw dimension_error("band_tridiagonal: a band of at least one diagonal");
     }
-    const std::size_t    n                           {lower.cols()};
-    const std::size_t    u                           {std::min(lower.rows() - 1, n == 0 ? std::size_t {0} : n - 1)};
-    matrix<T>            trimmed                     {u + 1, n, buffer<T>(lower.begin(), lower.begin() + static_cast<std::ptrdiff_t>((u + 1) * n))};
-    detail::band_work<T> a                           {trimmed};
-    buffer<T>            turned(basis ? n * n : 0, T {});
+    const std::size_t    n                                               {lower.cols()};
+    const std::size_t    u                                               {std::min(lower.rows() - 1, n == 0 ? std::size_t {0} : n - 1)};
+    matrix<T>            trimmed                                         {u + 1, n, buffer<T>(lower.begin(), lower.begin() + static_cast<std::ptrdiff_t>((u + 1) * n))};
+    detail::band_work<T> a                                               {trimmed};
+    buffer<T>            turned(basis ? detail::checked_mul(n, n) : 0, T {});
     for (std::size_t i {0}; basis && i < n; ++i) {
       turned[(i * n) + i] = T {1};
     }

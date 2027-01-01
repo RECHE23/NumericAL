@@ -1860,6 +1860,7 @@ namespace numerical {
       // largest of those (exact in any order), then the quotients.
       // In the scalar's carried type: a long double matrix past double's range scaled into it, where its largest
       // magnitude read as a double was 0 or infinite (and the scale 1).
+      static_cast<void>(detail::checked_mul(rows, full ? rows : cols)); // the whole U of a few columns: refused before any work
       using carried = detail::carried_t<T>;
       const std::size_t    bands                  {(rows + detail::svd_band - 1) / detail::svd_band};
       std::vector<carried> largest(bands, carried {0});
@@ -2193,8 +2194,8 @@ namespace numerical {
         }
         values = std::move(sigma);
       }
-      const std::size_t k          {b.cols()};
-      buffer<T>         x(n * k, T {});
+      const std::size_t k                      {b.cols()};
+      buffer<T>         x(checked_mul(n, k), T {}); // of a wide A, more than both operands hold
       if (wide) { // x = Q [R⁻ᴴ B; 0]: the blocks applied last first
         const matrix<T>      inverse_adjoint {adjoint(matrix<T> {cols, cols, inverse})};
         const buffer<T>      right(b.begin(), b.end());
@@ -2296,7 +2297,7 @@ namespace numerical {
           coefficients[(d * sides) + c] = over_real(coefficients[(d * sides) + c], sigma[d]);
         }
       }
-      buffer<T> x(cols * sides);
+      buffer<T> x(checked_mul(cols, sides)); // of a wide A, more than both operands hold
       gemm(cols, sides, rank, right.data(), rank, coefficients.data(), sides, x.data(), sides, c_start::zero);
       return matrix<T> {cols, sides, std::move(x)};
     }
@@ -2821,7 +2822,7 @@ namespace numerical {
           return false;
         }
       }
-      z.resize(k * n);
+      z.resize(checked_mul(k, n));
       std::atomic<bool> converged {true};
       const std::size_t clusters  {starts.size() - 1};
       parallel_for(clusters, (k / clusters) * n * 64, [&](std::size_t c) { // some ten operations an entry a solve

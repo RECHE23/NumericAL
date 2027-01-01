@@ -340,7 +340,7 @@ namespace numerical {
       const std::size_t    n      {columns()};
       const std::size_t    k      {degrees()};
       const std::size_t    m      {c_.shape()[1]};
-      buffer<T>            out(count * n);
+      buffer<T>            out(detail::checked_mul(count, n));
       T*                   into   {out.data()};
       const T*             c      {c_.origin()};
       const std::size_t    chunks {(count + detail::elementwise_chunk - 1) / detail::elementwise_chunk};
@@ -377,13 +377,13 @@ namespace numerical {
       if (nu < 0) {
         return antiderivative(-nu);
       }
-      const std::size_t        k      {degrees()};
-      const std::size_t        row    {c_.size() / k};
-      const auto               drop   {static_cast<std::size_t>(nu)};
-      const std::size_t        kept   {drop < k ? k - drop : 0};
-      std::vector<std::size_t> shape  {c_.shape()};
+      const std::size_t        k                          {degrees()};
+      const std::size_t        row                        {c_.size() / k};
+      const auto               drop                       {static_cast<std::size_t>(nu)};
+      const std::size_t        kept                       {drop < k ? k - drop : 0};
+      std::vector<std::size_t> shape                      {c_.shape()};
       shape[0] = std::max<std::size_t>(kept, 1);
-      buffer<T> c(shape[0] * row, T   {});
+      buffer<T> c(detail::checked_mul(shape[0], row), T   {});
       for (std::size_t j {0}; j < kept; ++j) {
         const double factor {detail::rising_factorial(static_cast<double>(kept - j), nu)};
         for (std::size_t e {0}; e < row; ++e) {
@@ -409,10 +409,10 @@ namespace numerical {
       const std::size_t        m     {c_.shape()[1]};
       const std::size_t        n     {columns()};
       const std::size_t        row   {m * n};
-      const auto               added {static_cast<std::size_t>(nu)};
-      std::vector<std::size_t> shape {c_.shape()};
+      const auto               added                     {static_cast<std::size_t>(nu)};
+      std::vector<std::size_t> shape                     {c_.shape()};
       shape[0] = k + added;
-      buffer<T> c(shape[0] * row, T  {});
+      buffer<T> c(detail::checked_mul(shape[0], row), T  {});
       for (std::size_t j {0}; j < k; ++j) {
         const double factor {detail::rising_factorial(static_cast<double>(k - j), nu)};
         for (std::size_t e {0}; e < row; ++e) {

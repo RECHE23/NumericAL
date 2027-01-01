@@ -199,7 +199,7 @@ namespace numerical {
                                                    const std::vector<std::size_t>& l,
                                                    bool                            fused = false)
     {
-      buffer<double>      rows(x.size() * (degree + 1));
+      buffer<double>      rows(checked_mul(x.size(), degree + 1));
       std::vector<double> basis((2 * degree) + 2);
       with_degree(degree, [&](auto k) {
                     for (std::size_t i {0}; i < x.size(); ++i) {
@@ -300,11 +300,11 @@ namespace numerical {
                                        std::size_t           nu,
                                        extrapolation         extrapolate) const
     {
-      const tensor<double> flat             {points.contiguous() ? points : points.materialized()};
-      const std::size_t    count            {flat.size()};
-      const std::size_t    n                {columns()};
-      buffer<T>            out(count * n, T {});
-      const std::size_t    chunks           {(count + detail::elementwise_chunk - 1) / detail::elementwise_chunk};
+      const tensor<double> flat                                 {points.contiguous() ? points : points.materialized()};
+      const std::size_t    count                                {flat.size()};
+      const std::size_t    n                                    {columns()};
+      buffer<T>            out(detail::checked_mul(count, n), T {});
+      const std::size_t    chunks                               {(count + detail::elementwise_chunk - 1) / detail::elementwise_chunk};
       detail::parallel_for(chunks, detail::elementwise_chunk * (((k_ + 1) * ((2 * k_) + n)) + 16), [&](std::size_t part) {
                              const std::size_t first {part * detail::elementwise_chunk};
                              const std::size_t taken {std::min(count - first, detail::elementwise_chunk)};
@@ -330,9 +330,9 @@ namespace numerical {
       buffer<T>           c {padded()};
       const std::size_t   n {columns()};
       for (std::size_t step {0}; step < nu; ++step) {
-        const std::size_t k                           {k_ - step};
-        const std::size_t kept                        {t.size() - k - 2};
-        buffer<T>         below((t.size() - 2) * n, T {});
+        const std::size_t k                                             {k_ - step};
+        const std::size_t kept                                          {t.size() - k - 2};
+        buffer<T>         below(detail::checked_mul(t.size() - 2, n), T {});
         for (std::size_t j {0}; j < kept; ++j) {
           if (t[j + k + 1] == t[j + 1]) {
             throw argument_error("The spline has internal repeated knots and is not differentiable " + std::to_string(nu) + " times");
@@ -368,9 +368,9 @@ namespace numerical {
       buffer<T>           c {padded()};
       const std::size_t   n {columns()};
       for (std::size_t step {0}; step < nu; ++step) {
-        const std::size_t k                           {k_ + step};
-        const std::size_t kept                        {t.size() - k - 1};
-        buffer<T>         above((t.size() + 2) * n, T {});
+        const std::size_t k                                             {k_ + step};
+        const std::size_t kept                                          {t.size() - k - 1};
+        buffer<T>         above(detail::checked_mul(t.size() + 2, n), T {});
         for (std::size_t e {0}; e < n; ++e) {
           T sum {};
           for (std::size_t j {0}; j < kept; ++j) {
@@ -512,9 +512,9 @@ namespace numerical {
     [[nodiscard]] piecewise_polynomial<T> to_piecewise() const
     {
       const std::size_t        intervals {t_.size() - 1};
-      const std::size_t        row       {intervals * columns()};
+      const std::size_t        row       {detail::checked_mul(intervals, columns())};
       const tensor<double>     starts    {{intervals}, buffer<double>(t_.begin(), t_.end() - 1)};
-      buffer<T>                c((k_ + 1) * row);
+      buffer<T>                c(detail::checked_mul(k_ + 1, row));
       double                   factorial {1.0};
       for (std::size_t m {0}; m <= k_; ++m) {
         factorial *= m == 0 ? 1.0 : static_cast<double>(m);
@@ -630,13 +630,13 @@ namespace numerical {
   [[nodiscard]] b_spline<T> b_spline_of(const piecewise_polynomial<T>& p,
                                         std::vector<double>            t)
   {
-    const std::size_t k                    {p.degrees() - 1};
+    const std::size_t k                                        {p.degrees() - 1};
     detail::require_knots(t, k, "b_spline_of");
-    const std::size_t   m                  {p.breakpoints().size() - 1};
-    const std::size_t   columns            {p.columns()};
-    const std::size_t   n                  {t.size() - k - 1};
-    const T*            c                  {p.coefficients().origin()};
-    buffer<T>           out(n * columns, T {});
+    const std::size_t   m                                      {p.breakpoints().size() - 1};
+    const std::size_t   columns                                {p.columns()};
+    const std::size_t   n                                      {t.size() - k - 1};
+    const T*            c                                      {p.coefficients().origin()};
+    buffer<T>           out(detail::checked_mul(n, columns), T {});
     std::vector<double> symmetric(k + 1);
     for (std::size_t j {0}; j < n; ++j) {
       const std::size_t i  {std::min(j, m - 1)};
@@ -759,8 +759,8 @@ namespace numerical {
       return with_degree(degree, [&](auto k) {
                            const std::size_t   n     {l.size()};
                            const std::size_t   order {k + 1};
-                           buffer<double>      upper(n * order, 0.0); // U's rows, each from its diagonal
-                           std::vector<double> held((2 * k) + 1);     // the row at hand, from the column i − k
+                           buffer<double>      upper(checked_mul(n, order), 0.0); // U's rows, each from its diagonal
+                           std::vector<double> held((2 * k) + 1);                 // the row at hand, from the column i − k
                            for (std::size_t i {0}; i < n; ++i) {
                              std::ranges::fill(held, 0.0);
                              const std::size_t first {l[i] - k};                   // i − k ≤ first ≤ i: the points determine
@@ -919,7 +919,7 @@ namespace numerical {
       }
     }
     const std::size_t              diagonal  {(2 * k) + 1};
-    detail::band_storage<double>   ab        {.entries = buffer<double>(((3 * k) + 1) * n, 0.0), .ldab = (3 * k) + 1};
+    detail::band_storage<double>   ab        {.entries = buffer<double>(detail::checked_mul((3 * k) + 1, n), 0.0), .ldab = (3 * k) + 1};
     buffer<double>                 rhs(n * width);
     std::vector<double>            basis((2 * k) + 2);
     const auto                     fill = [&](std::size_t row, double at, std::size_t l, std::size_t order) {
@@ -1007,7 +1007,7 @@ namespace numerical {
         }
       }
     }
-    detail::band_storage<double> ab {.entries = buffer<double>(((3 * reach) + 1) * n, 0.0), .ldab = (3 * reach) + 1};
+    detail::band_storage<double> ab {.entries = buffer<double>(detail::checked_mul((3 * reach) + 1, n), 0.0), .ldab = (3 * reach) + 1};
     for (const entry& e : entries) { // a period of few points has a B-spline more than once at a point
       ab((2 * reach) + 1 + e.row - e.column, e.column + 1) += e.value;
     }
@@ -1076,9 +1076,9 @@ namespace numerical {
       }
     }
     detail::require_determined(x, intervals, rows, k, n, name);
-    buffer<double> c(n * width, 0.0);
+    buffer<double> c(detail::checked_mul(n, width), 0.0);
     if (solver == spline_solver::normal_equations) {
-      detail::band_storage<double> ab {.entries = buffer<double>(order * n, 0.0), .ldab = order};
+      detail::band_storage<double> ab {.entries = buffer<double>(detail::checked_mul(order, n), 0.0), .ldab = order};
       for (std::size_t i {0}; i < x.size(); ++i) {
         const std::size_t first {intervals[i] - k};
         const double*     row   {rows.data() + (i * order)};
@@ -1095,7 +1095,7 @@ namespace numerical {
       detail::band_cholesky_solve(ab, n, k, c, width);
       return detail::spline_from(std::move(t), c, n, k, y, extrapolation::extend, fused);
     }
-    buffer<double> r(n * order, 0.0); // R's rows, each from its diagonal, zero until a point's row reaches it
+    buffer<double> r(detail::checked_mul(n, order), 0.0); // R's rows, each from its diagonal, zero until a point's row reaches it
     for (std::size_t i {0}; i < x.size(); ++i) {
       double* const row   {rows.data() + (i * order)};
       double* const value {values.data() + (i * width)};

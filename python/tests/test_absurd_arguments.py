@@ -35,6 +35,18 @@ class AbsurdArguments(unittest.TestCase):
             with self.assertRaises(OverflowError):
                 numerical.clip(t, low, high)
 
+    def test_lengths_whose_sum_wraps_are_refused(self):
+        quarter = (sys.maxsize + 1) // 2
+        with self.assertRaises(numerical.error):
+            numerical.tril_indices(8, quarter, quarter)
+        with self.assertRaises(numerical.error):
+            numerical.triu_indices(8, 0, quarter)
+        hollow = numerical.zeros((quarter, 0))
+        with self.assertRaises(numerical.error):
+            numerical.concatenate([hollow] * 4 + [numerical.zeros((1, 0))])
+        with self.assertRaises(numerical.error):
+            numerical.block_diag(numerical.ones((2, 1)), *[hollow] * 4)
+
     def test_partition_of_nothing_checks_no_position_and_an_empty_list_is_no_integer(self):
         for shape, kth, axis in (((0,), 0, -1), ((0,), -1, -1), ((0,), 5, -1), ((0, 3), 3, 1)):
             self.assert_same(numerical.partition(numerical.zeros(shape), kth, axis=axis),

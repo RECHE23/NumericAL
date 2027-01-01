@@ -154,7 +154,7 @@ namespace numerical {
           out.offsets.push_back(static_cast<std::int64_t>(d) - static_cast<std::int64_t>(a.rows));
         }
       }
-      out.values.assign(out.offsets.size() * width, T {});
+      out.values.assign(checked_mul(out.offsets.size(), width), T {});
       for (std::size_t i {0}; i < a.rows; ++i) {
         for (std::size_t k {a.start(i)}; k < a.start(i + 1); ++k) {
           out.values[(static_cast<std::size_t>(place[a.column(k) + a.rows - i]) * width) + a.column(k)] = a.values[k];
@@ -193,7 +193,7 @@ namespace numerical {
           out.offsets.push_back(static_cast<std::int64_t>(d) - static_cast<std::int64_t>(a.rows));
         }
       }
-      out.values.assign(out.offsets.size() * b.cols, T {});
+      out.values.assign(checked_mul(out.offsets.size(), b.cols), T {});
       each([&](std::size_t p, std::size_t q, std::size_t begin, std::size_t end, const std::int64_t& at) {
              T* const       to    {out.values.data() + (static_cast<std::size_t>(at) * b.cols)};
              const T* const right {b.values + (q * b.width)};
@@ -234,7 +234,7 @@ namespace numerical {
     [[nodiscard]] csr_arrays<T> bsr_from_csr(const csr_view<T>& a,
                                              const block_shape& shape)
     {
-      const std::size_t        area {shape.rows * shape.cols};
+      const std::size_t        area {checked_mul(shape.rows, shape.cols)};
       std::vector<std::size_t> place(a.cols / shape.cols, 0); // of each column's block, where the row holds it
       csr_arrays<T>            out  {buffer<std::int64_t>(1, 0), {}, {}};
       for (std::size_t top {0}; top < a.rows; top += shape.rows) {
@@ -250,7 +250,7 @@ namespace numerical {
         for (std::size_t b {before}; b < out.columns.size(); ++b) {
           place[static_cast<std::size_t>(out.columns[b])] = b + 1;
         }
-        out.values.resize(out.columns.size() * area, T {});
+        out.values.resize(checked_mul(out.columns.size(), area), T {});
         for (std::size_t i {top}; i < top + shape.rows; ++i) {
           for (std::size_t k {a.start(i)}; k < a.start(i + 1); ++k) {
             const std::size_t block {place[a.column(k) / shape.cols] - 1};
@@ -287,7 +287,7 @@ namespace numerical {
       const std::size_t stored {a.start(a.rows) * area};
       csr_arrays<T>     out    {buffer<std::int64_t>(1, 0), buffer<std::int64_t>(stored), buffer<T>(stored)};
       std::size_t       at     {0};
-      out.offsets.reserve((a.rows * a.shape.rows) + 1);
+      out.offsets.reserve(checked_mul(a.rows, a.shape.rows) + 1);
       for (std::size_t i {0}; i < a.rows; ++i) {
         for (std::size_t r {0}; r < a.shape.rows; ++r) {
           for (std::size_t b {a.start(i)}; b < a.start(i + 1); ++b) {

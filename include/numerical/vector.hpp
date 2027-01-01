@@ -141,6 +141,17 @@ namespace numerical {
       return a * b;
     }
 
+    //! \brief `a + b`. \throws dimension_error If the sum overflows `std::size_t`, as the lengths of operands that hold
+    //!        nothing can, or the count of a triangle whose other extent is past memory.
+    [[nodiscard]] inline std::size_t checked_add(std::size_t a,
+                                                 std::size_t b)
+    {
+      if (b > std::numeric_limits<std::size_t>::max() - a) {
+        throw dimension_error("dimension sum overflows std::size_t");
+      }
+      return a + b;
+    }
+
     /*!
      * \brief The elements a shape's extents `[first, last)` hold: 0 where one of them is 0, whatever the others,
      *        else their product (\ref checked_mul). The extents a tensor keeps, past one it holds 0 of, may multiply

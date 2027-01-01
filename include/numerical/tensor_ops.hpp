@@ -4952,7 +4952,7 @@ namespace numerical {
     std::vector<std::size_t> shape {lead};
     shape.push_back(m);
     const std::size_t   lines      {std::accumulate(lead.begin(), lead.end(), std::size_t {1}, std::multiplies {})};
-    buffer<T>           out(lines * m);
+    buffer<T>           out(detail::element_count(shape.begin(), shape.end()));
     const T* const      in         {t.data().data()};
     const std::int64_t* at         {positions.data().data()};
     const std::size_t   block      {std::max<std::size_t>(1, 4096 / std::max<std::size_t>(count, 1))}; // rows a task takes
@@ -5245,7 +5245,7 @@ namespace numerical {
     std::vector<std::size_t> offsets(rows + 1, 0);
     for (std::size_t i {0}; i < rows; ++i) {
       const std::size_t split {detail::triangle_split(i, rows, cols, k, lower)};
-      offsets[i + 1] = offsets[i] + (lower ? split : cols - split);
+      offsets[i + 1] = detail::checked_add(offsets[i], lower ? split : cols - split);
     }
     const std::size_t     found {offsets.back()};
     buffer<std::int64_t>  row_of(found);
