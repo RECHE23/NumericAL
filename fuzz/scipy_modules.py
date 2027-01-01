@@ -1006,25 +1006,26 @@ def interpolants(rng):
         return "refused"
     ours, theirs = pair
     points = np.concatenate([x, rng.uniform(x[0] - 1, x[-1] + 1, 9), [np.nextafter(x[0], -9), np.nextafter(x[-1], 99)]])
+    periodic = theirs.extrapolate == "periodic"  # by `extrapolate`, or by `bc_type` where it is None
     step = np.diff(x).min()
     size, wild = np.abs(y).max() + 1e-300, (np.diff(x).max() / step) ** 2 + ((x[-1] - x[0] + 1) / step) ** 3
     for order in range(4):
         pair = both(lambda: ours(points, order), lambda: theirs(points, order), f"{label} derivative {order}")
         if pair is not None:
-            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
+            close(*kept_finite(pair, periodic, points, label), 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
     lo, hi = (float(v) for v in rng.uniform(x[0] - 1, x[-1] + 1, 2))
     for what, call in (("integrate", lambda p: p.integrate(lo, hi)), ("derivative", lambda p: p.derivative()(points)), ("antiderivative", lambda p: p.antiderivative()(points))):
         pair = both(lambda: call(ours), lambda: call(theirs), f"{label} {what}")
         if pair is not None:
-            kept = kept_finite(pair, options["extrapolate"], points, label) if what == "derivative" else pair  # an antiderivative ends
+            kept = kept_finite(pair, periodic, points, label) if what == "derivative" else pair  # an antiderivative ends
             close(*kept, 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
     return name
 
 
-def kept_finite(pair, extrapolate, points, label):
+def kept_finite(pair, periodic, points, label):
     """Both answers, without the points SciPy makes NaN of a periodic interpolant by a rounding of its bounds: ours never are."""
     ours, theirs = map(arr, pair)
-    if extrapolate != "periodic" or not np.isfinite(points).all():
+    if not periodic or not np.isfinite(points).all():
         return ours, theirs
     check(np.isfinite(ours).all(), f"{label}: a finite point of a periodic interpolant is NaN")
     return np.where(np.isnan(theirs), 0, ours), np.where(np.isnan(theirs), 0, theirs)
