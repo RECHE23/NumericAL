@@ -329,7 +329,7 @@ class Building(unittest.TestCase):
                                (lambda: ns.csr_array(([1], [0], [0, 1]), shape=(2, 2)), "index pointer size 2 should be 3"),
                                (lambda: ns.csr_array(([1], [3], [0, 1]), shape=(1, 2)), "outside the shape"),
                                (lambda: ns.csr_array(([1, 2], [0], [0, 1])), "differ in length"), (lambda: ns.csr_array(([1], [0], [0, 2])), "must rise from 0"),
-                               (lambda: ns.csr_array((-1, 2)), "cannot be negative"), (lambda: ns.csr_array([[1]]).asformat("lil"), "Format lil is unknown"),
+                               (lambda: ns.csr_array((-1, 2)), "cannot be negative"), (lambda: ns.csr_array([[1]]).asformat("ell"), "Format ell is unknown"),
                                (lambda: ns.csr_array([[1]]).reshape(2, 1), "cannot reshape"), (lambda: ns.csr_array([[1]]).reshape(-1, -1), "one unknown"),
                                (lambda: ns.csr_array([[1]]).reshape(-1, 2), "cannot reshape"), (lambda: ns.csr_array([[1]]).reshape((1, 1), order="A"), "must be 'C' or 'F'"),
                                (lambda: ns.csr_array([[1]]).transpose((0, 1)), "only logical permutation")):

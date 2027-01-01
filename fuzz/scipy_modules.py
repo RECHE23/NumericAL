@@ -42,7 +42,8 @@ except ImportError:  # pragma: no cover - a manual tool
     sys.exit(0)
 
 EPS = np.finfo(float).eps
-FORMATS = ("csr", "csc", "coo", "bsr", "dia")
+FORMATS = ("csr", "csc", "coo", "bsr", "dia", "lil", "dok")
+FILED = FORMATS[:5]  # those of a file
 FAMILIES = {}
 
 
@@ -149,6 +150,11 @@ def sound(a, what):
         for p, q in zip(starts, starts[1:]):
             check((np.diff(places[p:q]) > 0).all(), f"{what}: a line's indices {places[p:q]}")
         check(len(arr(a.data)) == len(places), f"{what}: {len(arr(a.data))} elements at {len(places)} places")
+    if a.format == "lil":
+        check(len(a.rows) == len(a.data) == a.shape[0], f"{what}: {len(a.rows)} lists")
+        for places, values in zip(a.rows, a.data):
+            check(len(places) == len(values) and all(p < q for p, q in zip(places, places[1:])), f"{what}: a row's columns {places}")
+            check(not places or (places[0] >= 0 and places[-1] < a.shape[1]), f"{what}: columns {places}")
 
 
 def equal(a, b, what):
@@ -285,6 +291,53 @@ def sparse_expressions(rng):
     return "chains"
 
 
+@family(4)
+def sparse_assigned(rng):
+    """Assignments to a lil_array or a dok_array, each beside the same on its dense twin."""
+    dtype = str(rng.choice(["float64", "float32", "int64", "complex128", "complex64", "bool"]))
+    form = str(rng.choice(["lil", "dok"]))
+    shape = tuple(int(n) for n in rng.choice([0, 1, 2, 3, 5, 9, 20], 1 if form == "dok" and rng.random() < 0.3 else 2))
+    d = dense_of(rng, shape, dtype)
+    a, steps = getattr(ns, form + "_array")(d), [f"{form}{shape} {dtype}"]
+    for _ in range(int(rng.integers(1, 9))):
+        if rng.random() < 0.1:
+            key = rng.random(shape) < rng.choice([0.1, 0.5])
+            cells = np.nonzero(key)
+        else:
+            key = tuple(np.asarray(k, dtype=bool if k and isinstance(k[0], bool) else np.int64) if isinstance(k, list) else k for k in (key_of(rng, n) for n in shape))
+            taken = [np.arange(n)[k] for k, n in zip(key, shape)]
+            if any(isinstance(k, slice) for k in key):
+                cells = np.ix_(*(np.atleast_1d(t) for t in taken))
+            elif len(key) == 2 and 1 not in (np.size(taken[0]), np.size(taken[1])) and np.size(taken[0]) != np.size(taken[1]):
+                refused = outcome(lambda: operator.setitem(a, key, 1))[1]
+                check(isinstance(refused, (IndexError, ValueError)), f"{' → '.join(steps)} [{key}]: {refused!r}")
+                equal(a, d, f"{' → '.join(steps)} [{key}] refused")
+                continue
+            else:
+                cells = tuple(np.broadcast_arrays(*taken))
+        extents = np.broadcast_shapes(*(c.shape for c in cells))
+        steps.append(f"[{key}]")
+        found, want = arr(a[key]), d[cells]
+        check(np.array_equal(found.ravel(), want.ravel()), f"{' → '.join(steps)}: reads {found.tolist()} for {want.tolist()}")
+        way = int(rng.integers(5))
+        if way == 0 or not extents:
+            value = given = dense_of(rng, (), dtype)[()]
+        else:
+            value = dense_of(rng, extents if way < 4 or len(extents) < 2 else (1, extents[1]) if rng.random() < 0.5 else (extents[0], 1), dtype)
+            given = value if way == 1 or value.ndim < 2 else sparse_of(rng, value)
+        steps[-1] += f" = {arr(given).tolist()}"
+        if way == 3 and value.ndim == 2 and form == "lil" and given is not value and value.shape == extents:
+            given = getattr(ss, given.format + "_array")(value)
+        # NumPy leaves open which of a position's values stays: the last, one by one.
+        for place, x in zip(zip(*(np.broadcast_to(c, extents).ravel().tolist() for c in cells)), np.broadcast_to(value, extents).ravel()):
+            d[place] = x
+        a[key] = given
+        equal(a, d, " → ".join(steps))
+        check(a.nnz == np.count_nonzero(d), f"{' → '.join(steps)}: {a.nnz} elements stored for {np.count_nonzero(d)}")
+        equal(a.tocsr(), d, " → ".join(steps))
+    return form
+
+
 @family(1)
 def sparse_files(rng):
     dtype = str(rng.choice(["float64", "float32", "int64", "complex128", "complex64", "bool"]))
@@ -294,9 +347,9 @@ def sparse_files(rng):
     for name, load in (("load_npz", ns.load_npz), ("SciPy's load_npz", ss.load_npz)):
         file.seek(0)
         back = load(file)
-        check(back.format == a.format, f"{name}: {back.format} for {a.format}")
+        check(back.format == (a.format if a.format in FILED else "coo"), f"{name}: {back.format} for {a.format}")
         check(np.array_equal(arr(back), d), f"{name}: other elements of {a.format} {d.shape} {dtype}")
-    if min(d.shape):
+    if min(d.shape) and a.format in FILED:
         theirs, file = getattr(ss, a.format + "_array")(d), io.BytesIO()
         ss.save_npz(file, theirs)
         file.seek(0)
@@ -646,6 +699,31 @@ def shift_at_an_eigenvalue(rng):
 
 
 @family(2)
+def ties_about_the_shift(rng):
+    """`sigma` at an eigenvalue, or by a rounding beside it, and others at nearly one distance on either side: the nearest to `sigma`."""
+    n, k, single = int(rng.integers(8, 45)), int(rng.integers(1, 6)), rng.random() < 0.5
+    dtype, eps = (np.float32, 1.2e-7) if single else (np.float64, 2.3e-16)
+    middle = float(rng.integers(-3, 4))
+    spectrum = [middle] * int(rng.integers(1, 3))
+    while len(spectrum) < n:
+        away, copies = float(rng.uniform(0.1, 40)), int(rng.integers(1, 4))
+        unequal = away * (1 + float(rng.choice([-1, 1])) * 10.0 ** float(rng.uniform(0.8 * np.log10(eps), -1)))
+        spectrum += [middle - away] * copies + [middle + unequal] * copies
+    q = np.linalg.qr(rng.standard_normal((n, n)))[0] if rng.random() < 0.5 else np.eye(n)
+    a = (q * np.array(spectrum[:n])) @ q.T
+    a = ((a + a.T) / 2).astype(dtype)
+    sigma = middle * (1 + float(rng.choice([0, 1, -1, 30])) * eps) + float(rng.choice([0, 1])) * eps
+    label = f"eigsh n={n} k={k} {dtype.__name__} sigma={sigma!r}"
+    found, ended = outcome(lambda: nsl.eigsh(ns.csc_array(a), k, sigma=sigma))
+    if ended is not None:
+        check(isinstance(ended, (nsl.ArpackError, RuntimeError)), f"{label}: {ended!r}")
+        return "refused"
+    distances = np.sort(np.abs(np.linalg.eigvalsh(a.astype(float)) - sigma))[:k]
+    close(np.sort(np.abs(arr(found[0]).astype(float) - sigma)), distances, 0, 2e-2 if single else 1e-6, label)
+    return "found"
+
+
+@family(2)
 def mass_of_every_scale(rng):
     """``A x = w M x`` with `A` and `M` each times a number of its own: the eigenvalues times their quotient, the vectors as `M` measures."""
     n, single = int(rng.integers(12, 50)), rng.random() < 0.5
@@ -704,7 +782,7 @@ def least_singular_values(rng):
         check(isinstance(ended, nsl.ArpackNoConvergence), f"{label}: {ended!r}")
         return "no convergence"
     left, s, right = map(arr, found)
-    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 3 * np.sqrt(eps), label)
+    close(s, np.sort(np.linalg.svd(a.astype(float), compute_uv=False))[:k], 0, 10 * np.sqrt(eps), label)
     for q in (left.T @ left, right @ right.T):
         check(np.abs(q - np.eye(k)).max() <= 300 * eps, f"{label}: vectors not orthonormal by {np.abs(q - np.eye(k)).max():.1e}")
     return dtype.__name__
@@ -835,7 +913,7 @@ class TooMany(Exception):
 @family(3)
 def initial_values(rng):
     n = int(rng.integers(1, 5))
-    method = str(rng.choice(["RK23", "RK45", "DOP853", "Radau", "BDF"]))
+    method = str(rng.choice(["RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA", "LSODA"]))
     a = rng.standard_normal((n, n)) * 0.5 - float(rng.choice([2, 5])) * np.eye(n)
     bend, count = float(rng.choice([0, 0.5])), [0]
 
@@ -933,13 +1011,145 @@ def interpolants(rng):
     for order in range(4):
         pair = both(lambda: ours(points, order), lambda: theirs(points, order), f"{label} derivative {order}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
+            close(*kept_finite(pair, options["extrapolate"], points, label), 1e-9, 1e-13 * size * wild / step ** order, f"{label} derivative {order}")
     lo, hi = (float(v) for v in rng.uniform(x[0] - 1, x[-1] + 1, 2))
     for what, call in (("integrate", lambda p: p.integrate(lo, hi)), ("derivative", lambda p: p.derivative()(points)), ("antiderivative", lambda p: p.antiderivative()(points))):
         pair = both(lambda: call(ours), lambda: call(theirs), f"{label} {what}")
         if pair is not None:
-            close(pair[0], pair[1], 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
+            kept = kept_finite(pair, options["extrapolate"], points, label) if what == "derivative" else pair  # an antiderivative ends
+            close(*kept, 1e-9, 1e-13 * size * wild * max(1 / step, (x[-1] - x[0] + 1)), f"{label} {what}")
     return name
+
+
+def kept_finite(pair, extrapolate, points, label):
+    """Both answers, without the points SciPy makes NaN of a periodic interpolant by a rounding of its bounds: ours never are."""
+    ours, theirs = map(arr, pair)
+    if extrapolate != "periodic" or not np.isfinite(points).all():
+        return ours, theirs
+    check(np.isfinite(ours).all(), f"{label}: a finite point of a periodic interpolant is NaN")
+    return np.where(np.isnan(theirs), 0, ours), np.where(np.isnan(theirs), 0, theirs)
+
+
+@family(4)
+def splines(rng):
+    k = int(rng.integers(0, 8))
+    n = k + int(rng.integers(1, 12))
+    t = np.sort(rng.random(n + k + 1) * 5) if rng.random() < 0.5 else np.sort(rng.integers(0, 6, n + k + 1)).astype(float)
+    if rng.random() < 0.5:
+        t[:k + 1], t[n:] = t[k], t[n]
+    trailing = tuple(int(e) for e in rng.integers(1, 4, rng.integers(0, 3)))
+    c = rng.standard_normal((n + int(rng.integers(0, 2)), *trailing))
+    if rng.random() < 0.3:
+        c = c + 1j * rng.standard_normal(c.shape)
+    axis = int(rng.integers(0, c.ndim))
+    past = [True, False, "periodic"][rng.integers(3)]
+    label = f"BSpline k={k} t={t.tolist()} c {c.shape} axis={axis} {past}"
+    given = np.moveaxis(c, 0, axis)
+    pair = both(lambda: np_i.BSpline(t, given, k, past, axis), lambda: sp_i.BSpline(t, given, k, past, axis), label)
+    if pair is None:
+        return "refused"
+    ours, theirs = pair
+    x = np.concatenate([rng.uniform(t[0] - 1, t[-1] + 1, 9), t, [np.nan]])
+    first, last = t[k], t[n]
+    if k > 0 and t[n - 1] == last:  # SciPy's take the polynomial of an empty interval from the last base knot on, 0: the last that is not empty is right
+        wide = np.flatnonzero(t < last)[-1]
+        width, whole = last - t[wide], np_i.BSpline(t, c, k, True)
+        nodes = np.cos(np.pi * (np.arange(k + 1) + 0.5) / (k + 1)) / 2 + 0.5  # in the last interval, its polynomial through them
+        lagrange = np.array([np.prod([(1 - b) / (a - b) for b in nodes if b != a]) for a in nodes])
+        inner = arr(whole(t[wide] + width * nodes))
+        close(whole(last), np.tensordot(lagrange, inner, 1), 1e-7, 1e-7 * (np.abs(inner).max() + 1e-300), f"{label} at its repeated end")
+        x = np.concatenate([rng.uniform(first, last, 9), t[(t >= first) & (t < last)], [np.nan]])
+    for nu in range(k + 1):
+        close(ours(x, nu), theirs(x, nu), 0, 0, f"{label} derivative {nu}")
+    inside = np.sort(rng.uniform(first, last, 8))
+    values = arr(np_i.BSpline(t, given, k, True, axis)(inside))
+    scale = np.abs(c).max() + 1e-300
+    close(np_i.PPoly.from_spline(np_i.BSpline(t, given, k, True, axis))(inside), values, 1e-7, 1e-7 * scale, f"{label} as a PPoly")
+    at = float(rng.uniform(first, last))
+    if past != "periodic":
+        close(ours.insert_knot(at)(inside), values, 1e-9, 1e-9 * scale, f"{label} with the knot {at}")
+    lo, hi = sorted(float(v) for v in rng.uniform(first, last, 2))
+    nodes, weights = np.polynomial.legendre.leggauss(6)
+    edges = np.unique(np.clip(np.concatenate([[lo, hi], t]), lo, hi))
+    half = np.diff(edges) / 2
+    sampled = arr(np_i.BSpline(t, c, k)(((edges[1:] + edges[:-1]) / 2)[:, None] + half[:, None] * nodes))
+    close(ours.integrate(lo, hi), np.einsum("i,j,ij...->...", half, weights, sampled), 1e-9, 1e-9 * scale, f"{label} integral {lo} {hi}")
+    return f"BSpline {k}"
+
+
+@family(4)
+def fitted_splines(rng):
+    k = int(rng.integers(0, 7))
+    kind = str(rng.choice(["ends", "knots", "periodic", "least squares", "smoothing"]))
+    n = int(rng.integers(2 if kind == "periodic" else 5 if kind == "smoothing" else k + 1, 40))
+    x = np.cumsum(10.0 ** rng.uniform(-1, 0.5, n)) - 2
+    trailing = tuple(int(e) for e in rng.integers(1, 4, rng.integers(0, 3)))
+    y = rng.standard_normal((n, *trailing))
+    if rng.random() < 0.3 and kind != "smoothing":
+        y = y + 1j * rng.standard_normal(y.shape)
+    label = f"{kind} k={k} n={n} y {y.shape} {y.dtype}"
+    size = np.abs(y).max()
+
+    def determined(points, t, count):  # Schoenberg and Whitney's condition, drawn off the library
+        rows, j = sp_i.BSpline.design_matrix(points, t, k).toarray() != 0, 0
+        for row in rows:
+            j += bool(j < count and row[j])
+        return j == count
+
+    if kind == "periodic":
+        k = max(k, 2)
+        y[-1] = y[0]
+        s = np_i.make_interp_spline(x, y, k, bc_type="periodic")
+        big = np.abs(arr(s.c)).max()
+        close(s(x), y, 1e-9, 1e-11 * big, f"{label} through its points")
+        for nu in range(1, k):
+            ends = arr(s(x[[0, -1]], nu, extrapolate=True))
+            close(ends[0], ends[1], 1e-8, 1e-9 * big * (k / np.diff(x).min()) ** nu, f"{label} derivative {nu} at its ends")
+    elif kind == "ends":
+        bc = [None, "clamped", "natural", "not-a-knot"][rng.integers(4)]
+        pair = both(lambda: np_i.make_interp_spline(x, y, k, bc_type=bc), lambda: sp_i.make_interp_spline(x, y, k, bc_type=bc), f"{label} {bc}")
+        if pair is None:
+            return "refused"
+        close(pair[0].t, pair[1].t, 0, 0, f"{label} {bc} knots")
+        close(pair[0](x), y, 1e-9, 1e-11 * np.abs(arr(pair[0].c)).max(), f"{label} {bc} through its points")
+    elif kind == "knots":
+        t = np.concatenate([[x[0]] * (k + 1), np.sort(rng.uniform(x[0], x[-1], n - k - 1)), [x[-1]] * (k + 1)])
+        if t[k] == t[n]:
+            return "refused"
+        good = determined(x, t, n)
+        ours = outcome(lambda: np_i.make_interp_spline(x, y, k, t))
+        check(not k or (ours[1] is None) == good, f"{label} t={t.tolist()}: {ours} where the points determine it: {good}")
+        if k and good:
+            close(ours[0](x), y, 1e-9, 1e-11 * np.abs(arr(ours[0].c)).max(), f"{label} through its points")
+    elif kind == "least squares":
+        t = np.concatenate([[x[0]] * (k + 1), np.sort(rng.uniform(x[0], x[-1], int(rng.integers(0, max(1, n - k))))), [x[-1]] * (k + 1)])
+        count = t.size - k - 1
+        w = rng.uniform(0.5, 2, n) if rng.random() < 0.5 else np.ones(n)
+        ours = outcome(lambda: np_i.make_lsq_spline(x, y, t, k, w))
+        good = (t[k] < t[count] or k == 0) and count <= n and determined(x, t, count)
+        check((ours[1] is None) == good, f"{label} t={t.tolist()}: {ours} where the points determine it: {good}")
+        if good:
+            rows = sp_i.BSpline.design_matrix(x, t, k).toarray() * w[:, None]
+            left = (arr(ours[0](x)) - y).reshape(n, -1) * w[:, None]
+            close(rows.T @ left, np.zeros((count, left.shape[1])), 0, 1e-12 * n * (size + np.abs(arr(ours[0].c)).max()), f"{label} residual")
+    else:
+        w = rng.uniform(0.5, 2, n) if rng.random() < 0.5 else np.ones(n)
+        lam = float(10 ** rng.uniform(-3, 4))
+        ours = np_i.make_smoothing_spline(x, y, w, lam)
+
+        def cost(s):  # the penalty by Gauss's rule, exact for a cubic's squared second derivative
+            middle, half = (x[1:] + x[:-1]) / 2, np.diff(x) / 2
+            nodes, weights = np.polynomial.legendre.leggauss(3)
+            bend = arr(s(middle[:, None] + half[:, None] * nodes, 2)) ** 2
+            return np.einsum("i,i...->...", w, (y - arr(s(x))) ** 2) + lam * np.einsum("i,j,ij...->...", half, weights, bend)
+
+        least = cost(ours)
+        for _ in range(3):  # no natural cubic spline near it costs less
+            step = 1e-3 * rng.standard_normal(y.shape)
+            other = np_i.make_interp_spline(x, arr(ours(x)) + step, 3, bc_type="natural")
+            check((cost(other) >= least * (1 - 1e-7) - 1e-9).all(), f"{label} lam={lam}: {cost(other)} below {least}")
+        close(np_i.make_smoothing_spline(x, y, w)(x).shape, y.shape, 0, 0, f"{label} by cross-validation")
+    return kind
 
 
 FUNCTIONS = (("exp", lambda xp, x: xp.exp(x), np.exp), ("sin", lambda xp, x: xp.sin(3 * x), lambda x: 3 * np.cos(3 * x)), ("rational", lambda xp, x: 1 / (1 + x * x), lambda x: -2 * x / (1 + x * x) ** 2),

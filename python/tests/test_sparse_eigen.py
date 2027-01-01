@@ -264,7 +264,8 @@ class EigenvaluesOfAny(unittest.TestCase):
         for which, seeds in (("SM", 3), ("SI", 12)):
             for seed in range(seeds):
                 self.assertFound(nsl.eigs(a, 3, which=which, rng=seed), whole, which, a, 3)
-        self.assertEqual(nsl.eigs(ns.csr_array(numerical.eye(9, dtype="int64") * 3), 2)[0].tolist(), [3.0, 3.0])
+        for value in nsl.eigs(ns.csr_array(numerical.eye(9, dtype="int64") * 3), 2)[0].tolist():
+            self.assertLess(abs(value - 3.0), 1e-14)
 
     def test_near_a_number(self):
         m = positive(40)

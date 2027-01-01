@@ -455,5 +455,29 @@ class ExactValues(unittest.TestCase):
         self.assertEqual(printed.getvalue(), "*** Printing table only supported for integrals of a single data set.\n")
 
 
+
+class ArgumentsAndWarnings(unittest.TestCase):
+    def test_no_moment_is_refused(self):
+        for bounds in ((0.0, 1.0), (0.0, math.inf)):
+            for maxp1 in (0, -1):
+                self.assertRaises(ValueError, ni.quad, math.exp, *bounds, weight="cos", wvar=1.0, maxp1=maxp1, full_output=1)
+
+    def test_the_lists_hold_limit_elements(self):
+        info = ni.quad(lambda x: abs(x - 0.3) ** 0.5, 0, 1, limit=60, full_output=1)[2]
+        for name in ("alist", "blist", "rlist", "elist", "iord"):
+            self.assertEqual(info[name].shape, (60,))
+            self.assertEqual(info[name].tolist()[info["last"]:], [0] * (60 - info["last"]))
+
+    @unittest.skipIf(si is None, "SciPy is not installed")
+    def test_a_filter_on_scipys_warning_takes_ours(self):
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            warnings.simplefilter("ignore", si.IntegrationWarning)
+            ni.quad(lambda x: 1.0 / x if x else 0.0, 0, 1)
+        self.assertEqual(seen, [])
+        with self.assertWarns(ni.IntegrationWarning):
+            ni.quad(lambda x: 1.0 / x if x else 0.0, 0, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

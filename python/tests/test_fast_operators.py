@@ -2,6 +2,7 @@
 or a float or complex Tensor and a weak Python number, computed in C as the promoting path computes them; NumPy's
 answers, and the promoting path's for every operand the short path leaves to it."""
 
+import contextlib
 import itertools
 import math
 import operator
@@ -353,7 +354,7 @@ class FunctionsInC(unittest.TestCase):
             for x in operands:
                 for y in operands:
                     with self.subTest(function=name, x=repr(x)[:40], y=repr(y)[:40]):
-                        with np.errstate(all="ignore"):  # the operands' zeros, on purpose
+                        with np.errstate(all="ignore") if np else contextlib.nullcontext():  # the operands' zeros, on purpose
                             want = self.outcome(lambda: python_function(x, y))
                             self.assertEqual(self.outcome(lambda: ours(x, y)), want)
             t = numerical.asarray([1.0, 2.0])

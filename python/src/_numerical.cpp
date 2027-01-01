@@ -132,13 +132,21 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
     m.def<&rsf2csf>("rsf2csf", "rsf2csf(T, Z) -> (T, Z)\nA real Schur form made complex, as scipy.linalg.rsf2csf.");
     m.def<&solve_toeplitz>("solve_toeplitz", "solve_toeplitz(c, r, b) -> Tensor\nThe solution of a Toeplitz system by Levinson's recursion, as scipy.linalg.solve_toeplitz.");
     m.def<&solve_circulant>("solve_circulant", "solve_circulant(c, b, least_squares, tol) -> Tensor\nThe solution of a circulant system by the FFT, as scipy.linalg.solve_circulant.");
-    m.def<&ppoly_call>("_ppoly_call", "_ppoly_call(c, x, points, nu, extrapolate, fused) -> Tensor\nThe nu-th derivative of a piecewise polynomial at the points, as scipy.interpolate.PPoly.__call__.");
     m.def<&ppoly_derivative>("_ppoly_derivative", "_ppoly_derivative(c, x, nu, fused) -> Tensor\nThe coefficients of a piecewise polynomial's nu-th derivative (its antiderivative for a negative nu), as scipy.interpolate.PPoly's.");
-    m.def<&ppoly_integrate>("_ppoly_integrate", "_ppoly_integrate(c, x, a, b, extrapolate, fused) -> Tensor\nA piecewise polynomial's integral from a to b, as scipy.interpolate.PPoly.integrate.");
     m.def<&cubic_hermite>("_cubic_hermite", "_cubic_hermite(x, y, dydx) -> Tensor\nThe coefficients of scipy.interpolate.CubicHermiteSpline.");
     m.def<&cubic_spline>("_cubic_spline", "_cubic_spline(x, y, start, start_value, end, end_value) -> Tensor\nThe coefficients of scipy.interpolate.CubicSpline, each end 0 not-a-knot, 1 periodic, 2 first or 3 second derivative.");
     m.def<&pchip>("_pchip", "_pchip(x, y) -> Tensor\nThe coefficients of scipy.interpolate.PchipInterpolator.");
     m.def<&akima>("_akima", "_akima(x, y, modified) -> Tensor\nThe coefficients of scipy.interpolate.Akima1DInterpolator (makima where modified).");
+    m.def<&bspline_derivative>("_bspline_derivative", "_bspline_derivative(t, c, k, nu) -> Tensor\nThe coefficients of a spline's nu-th derivative (its antiderivative for a negative nu).");
+    m.def<&bspline_insert>("_bspline_insert", "_bspline_insert(t, c, k, x, periodic, knots) -> Tensor\nThe knots, or the coefficients, of a spline with the knot x once more.");
+    m.def<&bspline_piecewise>("_bspline_piecewise", "_bspline_piecewise(t, c, k, fused) -> Tensor\nThe coefficients of a spline as a piecewise polynomial over its knots.");
+    m.def<&bspline_of>("_bspline_of", "_bspline_of(c, x, t) -> Tensor\nThe coefficients over the knots t of a piecewise polynomial.");
+    m.def<&bspline_basis>("_bspline_basis", "_bspline_basis(t, k, points, extrapolate, fused) -> Tensor\nThe k + 1 B-splines not zero at each point.");
+    m.def<&spline_knots>("_spline_knots", "_spline_knots(x, k, kind) -> Tensor\nThe knots of the spline of degree k through x: not-a-knot, derivatives given, periodic.");
+    m.def<&spline_interpolate>("_spline_interpolate", "_spline_interpolate(x, y, t, k, left, left_values, right, right_values) -> Tensor\nThe coefficients of scipy.interpolate.make_interp_spline.");
+    m.def<&spline_periodic>("_spline_periodic", "_spline_periodic(x, y, k) -> Tensor\nThe coefficients of scipy.interpolate.make_interp_spline(..., bc_type='periodic').");
+    m.def<&spline_least_squares>("_spline_least_squares", "_spline_least_squares(x, y, t, k, w, normal) -> Tensor\nThe coefficients of scipy.interpolate.make_lsq_spline.");
+    m.def<&spline_smoothing>("_spline_smoothing", "_spline_smoothing(x, y, w, lam) -> Tensor\nThe coefficients of scipy.interpolate.make_smoothing_spline.");
     m.def<&structured>("_structured", "_structured(c, r, kind) -> Tensor\nToeplitz (0), Hankel (1) or circulant (2) matrix of vectors of one dtype, as scipy.linalg's.");
     m.raw("_block_diag", module_block_diag, METH_VARARGS, "_block_diag(blocks) -> Tensor\nThe block diagonal matrix of matrices of one dtype, as scipy.linalg.block_diag.");
     m.def<&qr_pivoted>("qr_pivoted", "qr_pivoted(a, complete) -> (Q, R, P)\nQR with column pivoting, A[:, P] = Q R, as scipy.linalg.qr(a, pivoting=True).");
@@ -202,6 +210,31 @@ SCIFORGE_MODULE(_numerical, "numerical.error", m)
           "_bsr_times(cols, offsets, columns, blocks, x) -> Tensor\nThe product of a matrix by blocks with a vector or a matrix.");
     m.raw("_solve_sparse_triangular", module_solve_sparse_triangular, METH_VARARGS,
           "_solve_sparse_triangular(lower, across, unit, offsets, columns, values, b) -> Tensor\nA triangular system by rows, or by columns (across).");
+    m.raw("_krylov_basis", module_krylov_basis, METH_VARARGS,
+          "_krylov_basis(capacity, x) -> capsule\nRoom for that many vectors of the length and dtype of x, none held yet.");
+    m.raw("_krylov_add", module_krylov_add, METH_VARARGS,
+          "_krylov_add(basis, x, scale) -> Tensor\nAdds scale x to the basis; that vector.");
+    m.raw("_krylov_components", module_krylov_components, METH_VARARGS,
+          "_krylov_components(basis, x) -> Tensor\nThe inner product of each vector, conjugated, with x.");
+    m.raw("_krylov_subtract", module_krylov_subtract, METH_VARARGS,
+          "_krylov_subtract(basis, by, x) -> Tensor\nx less the combination of the vectors by `by`.");
+    m.raw("_krylov_clear", module_krylov_clear, METH_VARARGS,
+          "_krylov_clear(basis, x) -> (Tensor, Tensor, float, float)\nx less its components along the vectors, taken twice; those; its length before and after.");
+    m.raw("_krylov_combine", module_krylov_combine, METH_VARARGS,
+          "_krylov_combine(basis, by) -> Tensor\nThe combinations of the first vectors by the rows of `by`.");
+    m.raw("_krylov_turn", module_krylov_turn, METH_VARARGS,
+          "_krylov_turn(basis, by) -> None\nThose in the place of the basis, the vector after the first ones kept last.");
+    m.raw("_ppoly", module_ppoly, METH_VARARGS, "_ppoly(c, x, fused) -> capsule\nA piecewise polynomial checked once, for _curve_call and _curve_integrate.");
+    m.raw("_bspline", module_bspline, METH_VARARGS, "_bspline(t, c, k, fused) -> capsule\nA spline checked once, for _curve_call and _curve_integrate.");
+    m.raw("_curve_call", module_curve_call, METH_VARARGS,
+          "_curve_call(curve, points, nu, extrapolate) -> Tensor\nThe nu-th derivative at the points, extrapolate 0 (none), 1 (extend) or 2 (periodic).");
+    m.raw("_curve_integrate", module_curve_integrate, METH_VARARGS, "_curve_integrate(curve, a, b, extrapolate) -> Tensor\nThe integral from a to b.");
+    m.raw("_lsoda", module_lsoda, METH_VARARGS,
+          "_lsoda(t0, y0, end, rtol, atol, first_step, min_step, max_step, lower, upper) -> capsule\nODEPACK's lsoda from t0, where the state is y0, to end; lower -1 for a full Jacobian.");
+    m.raw("_lsoda_step", module_lsoda_step, METH_VARARGS,
+          "_lsoda_step(solver, fun, read, jac) -> (status, t, y, evaluations, jacobians)\nOne step. read(value) makes fun's answer a vector where it is not one; jac(t, y) answers a float64 matrix, or is None.");
+    m.raw("_lsoda_interpolant", module_lsoda_interpolant, METH_VARARGS,
+          "_lsoda_interpolant(solver) -> (h, Tensor)\nThe last step's polynomial in (t - end) / h, a column for each power.");
     m.raw("_csr_from_coo", module_csr_from_coo, METH_VARARGS,
           "_csr_from_coo(rows, cols, row, column, values) -> (offsets, columns, values)\nThe matrix of these triplets by compressed rows, canonical.");
     m.raw("_csr_from_arrays", module_csr_from_arrays, METH_VARARGS,

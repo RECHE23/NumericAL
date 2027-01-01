@@ -2373,10 +2373,45 @@ any_tensor do_eigvalsh(const numerical::tensor<T>& a, bool upper)
 // axis as NumPy does.
 any_tensor fft_axis(const any_tensor& v, std::size_t n, std::size_t axis, int norm, bool inverse); // in fft.cpp
 
+// The other operand's tensor, of the first one's element type.
+template <typename T>
+const numerical::tensor<T>& of_dtype(PyObject* obj)
+{
+    const any_tensor* const held {as_tensor(obj)};
+    if (held == nullptr) {
+        throw sb::error_already_set {};
+    }
+    const auto* const t {std::get_if<numerical::tensor<T>>(held)};
+    if (t == nullptr) {
+        throw dtype_not_taken("the operands share one dtype");
+    }
+    return *t;
+}
+
+// `f()`, the GIL released where `work` elements pay for it.
+template <typename F>
+auto computed(std::size_t work, const F& f)
+{
+    const sb::scoped_gil_release unlocked {releases_gil(work)};
+    return f();
+}
+
 // The sparse matrices of numerical.sparse, by compressed rows.
 PyObject* module_from_bytes(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_splu_solve(PyObject* self, PyObject* args); // in sparse.cpp
+PyObject* module_krylov_basis(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_add(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_components(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_subtract(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_clear(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_combine(PyObject* self, PyObject* args); // in krylov.cpp
+PyObject* module_krylov_turn(PyObject* self, PyObject* args); // in krylov.cpp
+
+// ODEPACK's lsoda, a step at a time, its state in a capsule the solver alone holds.
+PyObject* module_lsoda(PyObject* self, PyObject* args); // in integrate.cpp
+PyObject* module_lsoda_step(PyObject* self, PyObject* args); // in integrate.cpp
+PyObject* module_lsoda_interpolant(PyObject* self, PyObject* args); // in integrate.cpp
 PyObject* module_spilu(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_times(PyObject* self, PyObject* args); // in sparse.cpp
 PyObject* module_dia_product(PyObject* self, PyObject* args); // in sparse.cpp
@@ -2507,14 +2542,27 @@ std::tuple<any_tensor, any_tensor, any_tensor, any_tensor, any_tensor, any_tenso
                                                                                       PyObject* select); // in eigen.cpp
 any_tensor solve_toeplitz(const any_tensor& c, const any_tensor& r, const any_tensor& b);              // in linalg.cpp
 any_tensor solve_circulant(const any_tensor& c, const any_tensor& b, bool least_squares, double tol);     // in linalg.cpp
-any_tensor ppoly_call(const any_tensor& c, const any_tensor& x, const any_tensor& points, int nu, int extrapolate, bool fused); // in interpolate.cpp
+PyObject* module_ppoly(PyObject* self, PyObject* args); // in interpolate.cpp
 any_tensor ppoly_derivative(const any_tensor& c, const any_tensor& x, int nu, bool fused);                                       // in interpolate.cpp
-any_tensor ppoly_integrate(const any_tensor& c, const any_tensor& x, double a, double b, int extrapolate, bool fused);            // in interpolate.cpp
+PyObject* module_bspline(PyObject* self, PyObject* args); // in interpolate.cpp
 any_tensor cubic_hermite(const any_tensor& x, const any_tensor& y, const any_tensor& dydx);                              // in interpolate.cpp
 any_tensor cubic_spline(const any_tensor& x, const any_tensor& y, int start, const any_tensor& start_value, int end,
                         const any_tensor& end_value);                                                                   // in interpolate.cpp
 any_tensor pchip(const any_tensor& x, const any_tensor& y);                                                             // in interpolate.cpp
 any_tensor akima(const any_tensor& x, const any_tensor& y, bool modified);                                              // in interpolate.cpp
+PyObject* module_curve_call(PyObject* self, PyObject* args); // in interpolate.cpp
+any_tensor bspline_derivative(const any_tensor& t, const any_tensor& c, int k, int nu);                                                   // in interpolate.cpp
+PyObject* module_curve_integrate(PyObject* self, PyObject* args); // in interpolate.cpp
+any_tensor bspline_insert(const any_tensor& t, const any_tensor& c, int k, double x, bool periodic, bool knots);                          // in interpolate.cpp
+any_tensor bspline_piecewise(const any_tensor& t, const any_tensor& c, int k, bool fused);                                                // in interpolate.cpp
+any_tensor bspline_of(const any_tensor& c, const any_tensor& x, const any_tensor& t);                                                     // in interpolate.cpp
+any_tensor bspline_basis(const any_tensor& t, int k, const any_tensor& points, bool extrapolate, bool fused);                                         // in interpolate.cpp
+any_tensor spline_knots(const any_tensor& x, int k, int kind);                                                                            // in interpolate.cpp
+any_tensor spline_interpolate(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& left, const any_tensor& left_values,
+                              const any_tensor& right, const any_tensor& right_values);                                                   // in interpolate.cpp
+any_tensor spline_periodic(const any_tensor& x, const any_tensor& y, int k);                                                              // in interpolate.cpp
+any_tensor spline_least_squares(const any_tensor& x, const any_tensor& y, const any_tensor& t, int k, const any_tensor& w, bool normal);  // in interpolate.cpp
+any_tensor spline_smoothing(const any_tensor& x, const any_tensor& y, const any_tensor& w, double lam);                                   // in interpolate.cpp
 
 // expm(a) -> Tensor, as scipy.linalg.expm (a stack's matrices each).
 any_tensor expm(const any_tensor& v); // in linalg.cpp

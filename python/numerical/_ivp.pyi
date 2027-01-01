@@ -82,6 +82,11 @@ class BDF(_Implicit):
                  atol: Any = 1e-6, jac: Any = None, jac_sparsity: Any = None, vectorized: bool = False,
                  first_step: float | None = None, **extraneous: Any) -> None: ...
 
+class LSODA(OdeSolver):
+    def __init__(self, fun: Callable[..., Any], t0: float, y0: Any, t_bound: float, first_step: float | None = None,
+                 min_step: float = 0.0, max_step: float = ..., rtol: Any = 1e-3, atol: Any = 1e-6, jac: Any = None,
+                 lband: int | None = None, uband: int | None = None, vectorized: bool = False, **extraneous: Any) -> None: ...
+
 class OdeResult(_RichResult): ...
 
 def solve_ivp(fun: Callable[..., Any], t_span: Any, y0: Any, method: str | type[OdeSolver] = "RK45", t_eval: Any = None,

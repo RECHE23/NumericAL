@@ -3296,7 +3296,7 @@ PyObject* element_binary(char op, T x, T y)
             if (y == static_cast<T>(0.5)) {
                 return wrap_element(numerical::detail::root(x));
             }
-            return wrap_element(y == T {-1} ? static_cast<T>(T {1} / x) : std::pow(x, y));
+            return wrap_element(y == T {-1} ? static_cast<T>(T {1} / x) : numerical::detail::element_power(x, y));
         default: return nullptr;
         }
     }

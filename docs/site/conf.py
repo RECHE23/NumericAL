@@ -89,11 +89,11 @@ _COVERS = (
     ("scipy.linalg", "numerical", "guide/linalg",
      "LU, LDL, Schur and QZ decompositions, banded and Toeplitz solvers, <code>expm</code>, <code>logm</code>, Sylvester and Riccati equations"),
     ("numpy.fft, scipy.fft", "numerical.fft", "reference/python/fft", "FFTs of any length, real and complex, DCT and DST"),
-    ("scipy.sparse", "numerical.sparse", "guide/scipy", "CSR, CSC, COO, BSR and DIA arrays, <code>.npz</code> files"),
+    ("scipy.sparse", "numerical.sparse", "guide/scipy", "CSR, CSC, COO, BSR, DIA, LIL and DOK arrays, <code>.npz</code> files"),
     ("scipy.sparse.linalg", "numerical.sparse.linalg", "guide/scipy",
      "CG, GMRES, MINRES and nine more iterative solvers, sparse LU, <code>eigsh</code>, <code>eigs</code>, <code>svds</code>"),
     ("scipy.integrate", "numerical.integrate", "guide/scipy", "Adaptive quadrature (<code>quad</code>), ODE solvers (<code>solve_ivp</code>), Simpson and Romberg rules"),
-    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "Piecewise polynomials, cubic splines, PCHIP, Akima"),
+    ("scipy.interpolate", "numerical.interpolate", "guide/scipy", "B-splines, cubic and smoothing splines, piecewise polynomials, PCHIP, Akima"),
     ("scipy.differentiate", "numerical.differentiate", "guide/scipy", "Finite-difference derivatives, Jacobians and Hessians"),
 )
 

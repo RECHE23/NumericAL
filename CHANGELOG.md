@@ -8,6 +8,64 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ## Unreleased
 
+### Added
+
+- **`numerical.integrate.LSODA`, and `solve_ivp(..., method="LSODA")`**, ODEPACK's solver as `scipy.integrate`'s: Adams methods up to order 12,
+  the backward differentiation formulas where the problem is stiff, the change made along the way, a full or a band Jacobian (`lband`, `uband`)
+  given or by differences; in C++, `ode.hpp`'s `lsoda`. Where the problem is not stiff the steps and states have the bits of SciPy's x86-64 build.
+  `min_step` is kept to, which SciPy 1.18 leaves out, and a right-hand side that gives NaN is a step to take shorter. One M1 Pro, against
+  SciPy 1.18.1: the heat equation at 10 000 points, tridiagonal, 57 ms for 74; Van der Pol's oscillator at mu = 1000, two components, 4.9 ms
+  for 3.1, most of it in the arithmetic of the right-hand side's scalars.
+- **`numerical.interpolate.BSpline`, `make_interp_spline`, `make_lsq_spline` and `make_smoothing_spline`**, splines of any degree in the
+  B-spline basis, as `scipy.interpolate`'s, with `PPoly.from_spline`; in C++, `bspline.hpp`. Values, derivatives, inserted knots and design
+  matrices have SciPy's bits. Points that leave a coefficient undetermined raise `LinAlgError`, where SciPy 1.18 may answer with what
+  rounding left; complex values may be periodic, and integrated. One M1 Pro, against SciPy 1.17: a smoothing spline of 1000 points with
+  its penalty found 3.7 ms for 269, least squares of 100 000 points by 5004 coefficients 10 ms for 6.6 s, 100 000 points of a spline 1.2 ms for
+  4.3; the derivative of 100 000 coefficients is SciPy's quicker, 0.4 ms for 0.15.
+- **`numerical.sparse.lil_array` and `dok_array`**, whose elements are assigned: `a[i, j] = x`, and by slices, arrays and masks, from
+  numbers, dense or sparse arrays, `+=` and its kin in place, with `rows`, `data`, `getrow`, `getrowview` and `resize`, the methods of a dictionary
+  (`items`, `get`, `update`, `pop`…), `tolil` and `todok`. The other sparse arrays, and every `Tensor`, stay as they were made. One M1 Pro,
+  against SciPy 1.18.1: 30 000 elements assigned one by one 18 ms for 26 (`lil`), 16 for 126 (`dok`); by arrays of positions, SciPy's are
+  up to four times quicker. A value is always held in the array's dtype.
+
+### Changed
+
+- **`take` with an array of booleans warns** (`DeprecationWarning`): over the first axis it selects where they are true, where a list of
+  them, another axis and NumPy read them as the positions 1 and 0; from 2027.2.0 it does too. `a[mask]` selects, on every version.
+- **A value of an interpolant no longer costs its breakpoints**: a `PPoly` and the cubic interpolants are checked and copied at their
+  first call alone.
+- **`splu`, `spsolve` and `sparse_lu_decomposition` are up to ten times as fast**: columns are eliminated sixteen at a time, by matrix
+  products, those of nearly one pattern together, and the search of what each reaches skips what a later column tells (Eisenstat and
+  Liu). The last bits of the factors change, and an element that comes to exactly zero is no longer stored. One M1 Pro, against SciPy
+  1.18.1: a 300 × 300 grid 252 ms (it was 510; SciPy 268), a 25 × 25 × 25 grid 459 (1845; 1179), a random matrix of order 2000 44 (452;
+  134), a complex 20 × 20 × 20 grid 251 (SciPy 806). A band of 11 diagonals or a 100 × 100 grid still takes 1.1 to 1.4 times SciPy's
+  time. One right-hand side is solved in half the time it took, and `eigsh` with `sigma` on a 100 × 100 grid in 63 ms for 97.
+- **`splu` and `spsolve` put a column nearly full last**, as SciPy's: a diagonal and one full column of order 20 000 take 2.4 ms for 690 on
+  one M1 Pro, and `quad`'s time follows its `limit` no more.
+- **`eigsh`, `eigs` and `svds` take about half the time**: the vectors kept lie in one array, orthogonalised against and turned in place, where
+  each step gathered them anew. One M1 Pro, against SciPy 1.18.1, six eigenvalues of a 100 × 100 grid: `eigsh` 211 ms (it was 498; SciPy
+  393), `eigs` 118 (313; 392); of a 30 × 30 one, 10.8 (25.1; 12.3) and 11.9 (25.1; 22.5). With `sigma`, `eigsh` still takes 1.1 to 1.4
+  times SciPy's time, most of it in the factorisation and its solutions. The last bits change, and the first vector drawn by default.
+
+### Fixed
+
+- **`fft.rfftn` with no axis to transform**, as of an array of rank 0, gives its argument back, and `irfftn` says that it needs one, as in
+  NumPy 2.6: both ended in a bare `IndexError`.
+- **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the
+  farther of two at nearly one distance on either side.
+- **Sparse arrays as SciPy's in small things**: a bool given twice counts once in `sum`; the sum of a complex line with an infinite part is
+  not NaN in the other; `float32` times a dense bool array stays `float32`, times a `float64` number of NumPy's is `float64`; `setdiag` of
+  a vector widens a `coo_array`; arrays with spare room after the last element are taken; `resize`, `prune` and `check_format` are there.
+- **`minres`, `tfqmr` and `lsqr` raise no OverflowError for a matrix with elements near 1e200**; `minres` reports a matrix with an infinity
+  as not converged, and `lsqr` and `lsmr` no longer call a solution what they cannot judge.
+- **`load_npz` raises `ValueError` for a damaged file** whatever the damage; a few let `zlib.error` or `NotImplementedError` through.
+- **A finite point of a periodic `PPoly` or cubic interpolant is never NaN**, nor is an integral over it, falling breakpoints included.
+- **`quad` refuses `maxp1` under 1**; its `IntegrationWarning` is SciPy's too where that is loaded; `CubicSpline`'s `bc_type` takes NumPy's
+  integers; `derivative` reports a NaN `step_direction` as failed; `eigsh` refuses `mode='cayley'` or `'buckling'` with a `sigma` of 0.
+- **Complex sums of products keep their last bits when the C++ headers are compiled by GCC 14 or 16 at `-O3` for a processor with ARMv8.3's
+  complex instructions** (`-mcpu=apple-m1`): in `y += f · x` the elements past the vectors had a product fused into its sum, so that an
+  element's last bit followed its place in the row. The Python wheels and Clang's builds were not affected.
+
 ## 2027.1.0 — 2027-01-01
 
 SciPy's sparse arrays and solvers, quadrature, initial value problems, cubic interpolants and finite differences, under SciPy's names:

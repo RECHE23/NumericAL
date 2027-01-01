@@ -227,6 +227,8 @@ def _real_shape_and_axes(tensor, s, axes, inverse):
     given = s is not None
     s, axes = _shape_and_axes(tensor, s, axes)
     s = [tensor.shape[axis] if size == -1 else size for size, axis in _builtins.zip(s, axes)]
+    if inverse and not axes:
+        raise ValueError("N-D transforms need at least one axis to transform.")
     if inverse and not given:
         s[-1] = (tensor.shape[axes[-1]] - 1) * 2
     return s, axes
@@ -237,8 +239,12 @@ def rfftn(a, s=None, axes=None, norm=None, out=None):
     :func:`fft` along the others, the last first."""
     _no_out(out)
     lent = _lent(a, "f")
-    tensor = _real(a, "rfft_n_even") if lent is None else lent
+    tensor = _operand(a) if lent is None else lent
     s, axes = _real_shape_and_axes(tensor, s, axes, False)
+    if not axes:  # nothing to transform: `a` itself, complex or not
+        return _transform_n(a, s, axes, norm, False)
+    if lent is None:
+        tensor = _real(a, "rfft_n_even")
     first = _borrowed(1, tensor, s[-1], axes[-1], norm, False, None)
     tensor = _real_transform(tensor, s[-1], axes[-1], norm, False) if first is NotImplemented else first
     for points, axis in reversed(list(_builtins.zip(s[:-1], axes[:-1]))):

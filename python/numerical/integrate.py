@@ -9,7 +9,7 @@ so its bits: :func:`trapezoid` (summed in the dtype of `y` and a float, as SciPy
 the last interval for an even number of samples), :func:`cumulative_simpson` and :func:`romb` (Richardson's
 extrapolation over ``2**k + 1`` samples).
 
-:func:`solve_ivp` solves initial value problems by SciPy's solvers written in Python (RK23, RK45, DOP853, Radau, BDF), step
+:func:`solve_ivp` solves initial value problems by SciPy's solvers (RK23, RK45, DOP853, Radau, BDF, LSODA), step
 for step.
 """
 
@@ -23,11 +23,11 @@ import warnings as _warnings
 
 import numerical as _nl
 from numerical import _numerical
-from numerical._ivp import (BDF, DOP853, RK23, RK45, DenseOutput, OdeSolution, OdeSolver, Radau, solve_ivp)
+from numerical._ivp import (BDF, DOP853, LSODA, RK23, RK45, DenseOutput, OdeSolution, OdeSolver, Radau, solve_ivp)
 
 
 __all__ = ["quad", "dblquad", "tplquad", "nquad", "IntegrationWarning", "trapezoid", "cumulative_trapezoid", "simpson", "cumulative_simpson", "romb",
-           "solve_ivp", "OdeSolver", "DenseOutput", "OdeSolution", "RK23", "RK45", "DOP853", "Radau", "BDF"]
+           "solve_ivp", "OdeSolver", "DenseOutput", "OdeSolution", "RK23", "RK45", "DOP853", "Radau", "BDF", "LSODA"]
 
 
 def _set(key, axis, index):
@@ -351,7 +351,13 @@ def romb(y, dx=1.0, axis=-1, show=False):
 
 
 class IntegrationWarning(UserWarning):
-    """Warning on issues during integration, as ``scipy.integrate.IntegrationWarning``."""
+    """Warning on issues during integration, as ``scipy.integrate.IntegrationWarning``. Where SciPy's is loaded, the warning issued is
+    also one of its class, so that a filter set on that takes it."""
+
+
+def _integration_warning():
+    theirs = getattr(_sys.modules.get("scipy.integrate"), "IntegrationWarning", None)
+    return _nl._beside(IntegrationWarning, theirs) if isinstance(theirs, type) else IntegrationWarning
 
 
 _scipy_quad_fused = None
@@ -372,14 +378,19 @@ def _fuses():
     return _scipy_quad_fused
 
 
-def _infodict(outcome, breaks):
+def _filled(values, limit, dtype):
+    """One of an infodict's lists: `limit` elements, zero past the last subinterval's."""
+    return _nl.asarray(values + [0] * (limit - len(values)), dtype)
+
+
+def _infodict(outcome, breaks, limit):
     """SciPy's infodict of a QUADPACK run: its evaluations, its subintervals and their order (and the break points,
-    their levels and first estimates' flags for ``qagpe``)."""
-    info = {"neval": outcome[2], "last": outcome[4], "iord": _nl.asarray(outcome[9], "int64"),
-            "alist": _nl.asarray(outcome[5], "float64"), "blist": _nl.asarray(outcome[6], "float64"),
-            "rlist": _nl.asarray(outcome[7], "float64"), "elist": _nl.asarray(outcome[8], "float64")}
+    their levels and first estimates' flags for ``qagpe``), `limit` elements each, zero past the last subinterval."""
+    info = {"neval": outcome[2], "last": outcome[4], "iord": _filled(outcome[9], limit, "int64"),
+            "alist": _filled(outcome[5], limit, "float64"), "blist": _filled(outcome[6], limit, "float64"),
+            "rlist": _filled(outcome[7], limit, "float64"), "elist": _filled(outcome[8], limit, "float64")}
     if breaks:
-        info.update({"pts": _nl.asarray(outcome[10], "float64"), "level": _nl.asarray(outcome[11], "int64"),
+        info.update({"pts": _nl.asarray(outcome[10], "float64"), "level": _filled(outcome[11], limit, "int64"),
                      "ndin": _nl.asarray(outcome[12], "int64")})
     return info
 
@@ -409,7 +420,7 @@ def _quadpack(func, a, b, args, full_output, epsabs, epsrel, limit, points):
     if limit < 1:
         return outcome[0], outcome[1], outcome[3]
     if full_output:
-        return outcome[0], outcome[1], _infodict(outcome, points is not None), outcome[3]
+        return outcome[0], outcome[1], _infodict(outcome, points is not None, limit), outcome[3]
     return outcome[0], outcome[1], outcome[3]
 
 
@@ -449,6 +460,8 @@ def _weighted(func, a, b, args, full_output, epsabs, epsrel, limlst, limit, maxp
     fused = _fuses()
     limit = _operator.index(limit)
     if weight in ['cos', 'sin']:
+        if _operator.index(maxp1) < 1:
+            raise ValueError("Chebyshev moment limit maxp1 must be >=1.")
         integr = strdict[weight]
         if b != _math.inf and a != -_math.inf:
             if wopts is None:
@@ -464,8 +477,8 @@ def _weighted(func, a, b, args, full_output, epsabs, epsrel, limlst, limit, maxp
             if limit < 1:
                 return outcome[0], outcome[1], outcome[3]
             if full_output:
-                info = _infodict(outcome, False)
-                info.update({"nnlog": _nl.asarray(outcome[10], "int64"), "momcom": outcome[11],
+                info = _infodict(outcome, False, limit)
+                info.update({"nnlog": _filled(outcome[10], limit, "int64"), "momcom": outcome[11],
                              "chebmo": _nl.reshape(_nl.asarray(outcome[12], "float64"), (25, maxp1))})
                 return outcome[0], outcome[1], info, outcome[3]
             return outcome[0], outcome[1], outcome[3]
@@ -502,7 +515,7 @@ def _weighted(func, a, b, args, full_output, epsabs, epsrel, limlst, limit, maxp
     if limit < 1:
         return outcome[0], outcome[1], outcome[3]
     if full_output:
-        return outcome[0], outcome[1], _infodict(outcome, False), outcome[3]
+        return outcome[0], outcome[1], _infodict(outcome, False, limit), outcome[3]
     return outcome[0], outcome[1], outcome[3]
 
 
@@ -575,7 +588,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
         if points is not None:
             msg = ("Break points cannot be specified when using weighted integrand.\n"
                    "Continuing, ignoring specified points.")
-            _warnings.warn(msg, IntegrationWarning, stacklevel=2)
+            _warnings.warn(msg, _integration_warning(), stacklevel=2)
         retval = _weighted(func, a, b, args, full_output, epsabs, epsrel, limlst, limit, maxp1, weight, wvar, wopts)
     if flip:
         retval = (-retval[0],) + retval[1:]
@@ -611,7 +624,7 @@ def quad(func, a, b, args=(), full_output=0, epsabs=1.49e-8, epsrel=1.49e-8, lim
     if ier in (1, 2, 3, 4, 5, 7):
         if full_output:
             return retval[:-1] + ((msg, explain) if cycles else (msg,))
-        _warnings.warn(msg, IntegrationWarning, stacklevel=2)
+        _warnings.warn(msg, _integration_warning(), stacklevel=2)
         return retval[:-1]
     # ier 6, the input refused: SciPy's diagnosis of it
     if epsabs <= 0:

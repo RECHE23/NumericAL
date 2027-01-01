@@ -29,13 +29,13 @@ class Stacks(unittest.TestCase):
     def setUp(self):
         self.rng = np.random.default_rng(2)
 
-    def general(self, shape, dtype=np.float64):
+    def general(self, shape, dtype="float64"):
         a = self.rng.standard_normal(shape)
         if np.dtype(dtype).kind == "c":
             a = a + 1j * self.rng.standard_normal(shape)
         return a.astype(dtype)
 
-    def hermitian_positive(self, shape, dtype=np.float64):
+    def hermitian_positive(self, shape, dtype="float64"):
         a = self.general(shape, dtype)
         return (a @ np.swapaxes(a.conj(), -1, -2) + shape[-1] * np.eye(shape[-1])).astype(dtype)
 

@@ -79,11 +79,41 @@ class FreeThreading(unittest.TestCase):
             res = integrate.solve_ivp(lambda t, y: [y[1], 5.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]], (0.0, 3.0), [2.0, 0.0], method=method, dense_output=True)
             return res.t, res.y, res.sol(x[:9])
 
-        self.assert_threads_alike([lambda: solved("RK45"), lambda: solved("BDF"), lambda: solved("Radau"),
+        self.assert_threads_alike([lambda: solved("RK45"), lambda: solved("BDF"), lambda: solved("Radau"), lambda: solved("LSODA"),
                                    lambda: integrate.quad(lambda u: math.exp(-u * u), 0.0, math.inf), lambda: integrate.quad(math.sqrt, 0.0, 2.0, weight="cos", wvar=9.0),
                                    lambda: integrate.dblquad(lambda v, u: u * v * v, 0.0, 1.0, 0.0, 2.0), lambda: (curve(x + 0.05), curve.derivative()(x), curve.integrate(0.5, 5.0)),
                                    lambda: (interpolate.PchipInterpolator(x, numerical.cos(x))(x[1:] - 0.03),),
                                    lambda: (differentiate.derivative(numerical.exp, x[:5]).df,)], 4)
+
+    def test_threads_step_one_lsoda(self):
+        def begun():
+            return integrate.LSODA(lambda t, y: [y[1], -y[0]], 0.0, [1.0, 0.0], 1e6)
+
+        def stepped(solver):
+            return numerical._numerical._lsoda_step(solver._solver, solver._right, solver._read, None)  # pylint: disable=protected-access
+
+        shared, alone = begun(), begun()
+        taken, others = [], []
+        begin = threading.Barrier(8)
+
+        def worker():
+            begin.wait()
+            for _ in range(400):
+                try:
+                    _, t, y, *_ = stepped(shared)
+                    taken.append((t, y.tolist()))
+                except RuntimeError as raised:
+                    others.append(str(raised))
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(taken) + len(others), 3200)
+        self.assertEqual(set(others) - {"a step of this solver is being taken"}, set())
+        expected = [(t, y.tolist()) for _, t, y, *_ in (stepped(alone) for _ in taken)]
+        self.assertEqual(sorted(taken), expected)
 
 
 if __name__ == "__main__":

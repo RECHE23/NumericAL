@@ -90,6 +90,8 @@ def save_npz(file, matrix, compressed=True):
         matrix = _FORMATS.get(getattr(matrix, "format", None), coo_array)(matrix)
     if not isinstance(matrix, sparray):
         raise TypeError(f"save_npz writes a sparse array, not {type(matrix).__name__}")
+    if matrix.format in ("lil", "dok"):  # SciPy has no file of either
+        matrix = matrix.tocoo()
     if matrix.format in ("csr", "csc", "bsr"):
         parts = {"indices": matrix.indices, "indptr": matrix.indptr}
     elif matrix.format == "dia":
@@ -130,10 +132,16 @@ def load_npz(file):
         ValueError: for one that holds no sparse array.
     """
     import zipfile
+    import zlib
     try:
         with zipfile.ZipFile(file) as archive:
-            held = {name[:-4]: _parsed(name, archive.read(name)) for name in archive.namelist() if name.endswith(".npy")}
-    except zipfile.BadZipFile as wrong:
+            names = [name for name in archive.namelist() if name.endswith(".npy")]
+            try:
+                read = [archive.read(name) for name in names]
+            except OverflowError as far:  # an offset past what a 32-bit system addresses
+                raise zipfile.BadZipFile("an entry past the end of the file") from far
+        held = {name[:-4]: _parsed(name, content) for name, content in zip(names, read)}
+    except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError) as wrong:  # damaged, or packed or locked as none is
         raise ValueError(f"The file {file} does not contain a sparse array or matrix.") from wrong
     form = held.get("format")
     if form is None or "data" not in held or "shape" not in held:

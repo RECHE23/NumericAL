@@ -292,6 +292,17 @@ class ARepeatedEigenvalue(unittest.TestCase):
                     self.assertLessEqual(max(nl.linalg.norm(left[:, j]).item() for j in range(4)), 1.01 * 3 * bound)
                     self.assertLess(max(min(abs(x - s) for s in spectrum.tolist()) for x in w.tolist()), 1e-12 if dtype == "float64" else 1e-4)
 
+    def test_the_nearest_are_the_caller_s(self):
+        """A shift moved off an eigenvalue: those kept are the nearest to the one given, copies of one past it too."""
+        for dtype, away, off in (("float32", 3e-3, 1e-6), ("float64", 1e-6, 1e-14)):
+            for above in ([3 + away], [3 + away] * 4, [3 + away] * 9):
+                for flip in (1.0, -1.0):
+                    spectrum = [flip * v for v in [1.0, 2.0, *above, *(10.0 * (i + 1) for i in range(8))]]
+                    a = csr_array(nl.diag(spectrum).astype(dtype))
+                    w, v = eigsh(a, 2, sigma=flip * (2.0 + off))
+                    self.assertEqual([round(abs(x), 4) for x in sorted(w.tolist(), key=abs)], [1.0, 2.0])
+                    self.assertTrue(close(v.T @ v, nl.eye(2), 1e-5))
+
     def test_a_mass_matrix_of_any_scale(self):
         n = 60
         beside = nl.eye(n, k=1) + nl.eye(n, k=-1)
@@ -315,6 +326,114 @@ class ARepeatedEigenvalue(unittest.TestCase):
             found = eigs(csr_array(a), 2, sigma=0.3 + 0.4j, return_eigenvectors=False).tolist()
             for v in found:
                 self.assertTrue(math.isfinite(abs(v)) and min(abs(v), abs(v - 1)) < 1e-2, (seed, found))
+
+
+
+class DamagedFiles(unittest.TestCase):
+    def test_a_changed_bit_raises_what_the_docstring_names(self):
+        file = io.BytesIO()
+        save_npz(file, csr_array(nl.arange(30.0).reshape(5, 6)))
+        whole, state, refused = file.getvalue(), 7, 0
+        for _ in range(1500):
+            state = (state * 6364136223846793005 + 1442695040888963407) % 2**64
+            damaged = bytearray(whole)
+            damaged[(state >> 20) % len(whole)] ^= 1 << ((state >> 60) % 8)
+            try:
+                load_npz(io.BytesIO(bytes(damaged)))
+            except (OSError, ValueError):
+                refused += 1
+        self.assertGreater(refused, 500)
+
+    def test_an_offset_no_system_addresses(self):
+        class Far(io.BytesIO):  # as a 32-bit system's, past the directory
+            def seek(self, offset, whence=0):
+                if offset == 0 and whence == 0 and self.armed:
+                    raise OverflowError("Python int too large to convert to C ssize_t")
+                return super().seek(offset, whence)
+
+        file = Far()
+        file.armed = False
+        save_npz(file, csr_array(nl.eye(3)))
+        file.armed = True
+        with self.assertRaisesRegex(ValueError, "does not contain a sparse array"):
+            load_npz(file)
+
+
+class AFullColumn(unittest.TestCase):
+    def test_it_is_eliminated_last(self):
+        n = 3000
+        a = nl.sparse.diags_array([nl.arange(1.0, n + 1)], offsets=[0], shape=(n, n)) + csr_array(
+            (nl.ones(n), (nl.arange(n), nl.full(n, 700))), shape=(n, n))
+        for whole in (a.tocsc(), (a + a.T).tocsc()):
+            factors = nl.sparse.linalg.splu(whole)
+            self.assertLessEqual(factors.nnz, whole.nnz + n)  # no fill
+            self.assertEqual(factors.perm_c.tolist()[700], n - 1)
+            x = drawn(1, n, 3)[0]
+            self.assertTrue(close(factors.solve(whole @ x), x, 1e-9))
+
+    def test_a_transformation_that_tells_nothing_apart_is_refused(self):
+        for mode in ("cayley", "buckling"):
+            self.assertRaises(ValueError, eigsh, csr_array(nl.eye(8)), 2, sigma=0, mode=mode)
+
+
+class SmallDifferences(unittest.TestCase):
+    """What SciPy answers and these arrays did not."""
+
+    def test_sums(self):
+        twice = coo_array((nl.asarray([True, True]), (nl.asarray([0, 0]), nl.asarray([0, 0]))), shape=(1, 1))
+        self.assertEqual(twice.sum(), 1)
+        self.assertEqual(twice.sum(axis=0).tolist(), [1])
+        endless = csr_array([[complex(math.inf, 0), 1], [complex(0, math.inf), 1]])
+        self.assertEqual(endless.sum(axis=1).tolist(), [complex(math.inf, 0), complex(1, math.inf)])
+        self.assertRaises(ValueError, endless.sum, axis=())
+
+    def test_dtypes(self):
+        a = csr_array(nl.eye(2, dtype="float32"))
+        self.assertEqual((a * nl.ones((2, 2), dtype="bool")).dtype, "float32")
+        self.assertEqual((csr_array(nl.eye(2, dtype="bool")) * nl.ones((2, 2), dtype="float32")).dtype, "float32")
+        self.assertEqual((a * nl.asarray(2.0)).dtype, "float64")
+        self.assertEqual((a * 2.0).dtype, "float32")
+
+    def test_setdiag(self):
+        for make, dtype, held in ((coo_array, "float64", [[1.5, 0], [0, 2.5]]), (csr_array, "int64", [[1, 0], [0, 2]])):
+            a = make([[1, 0], [0, 1]])
+            a.setdiag([1.5, 2.5])
+            self.assertEqual((a.dtype, a.toarray().tolist()), (dtype, held))
+            a = make([[1, 0], [0, 1]])
+            a.setdiag(2.5)
+            self.assertEqual((a.dtype, a.toarray().tolist()), ("int64", [[2, 0], [0, 2]]))
+
+    def test_spare_room_is_left_out(self):
+        a = csr_array(([1.0, 2.0, 9.0], [0, 1, 7], [0, 1, 2]), shape=(2, 2))
+        self.assertEqual((a.nnz, a.toarray().tolist()), (2, [[1.0, 0.0], [0.0, 2.0]]))
+        self.assertRaises(ValueError, csr_array, ([1.0], [0], [0, 1, 2]), (2, 2))
+
+    def test_resize_prune_and_check_format(self):
+        for form in ("coo", "csr", "csc", "dia", "bsr"):
+            a = csr_array([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]).asformat(form)
+            a.resize(3, 2)
+            self.assertEqual((a.format, a.shape, a.toarray().tolist()), (form, (3, 2), [[0.0, 1.0], [3.0, 4.0], [0.0, 0.0]]))
+            a.resize((1, 4))
+            self.assertEqual(a.toarray().tolist(), [[0.0, 1.0, 0.0, 0.0]])
+            for wrong in ((3,), (-1, 2)):
+                self.assertRaises(ValueError, a.resize, wrong)
+        for a in (csr_array(nl.eye(2)), csr_array(nl.eye(2)).tocsc(), csr_array(nl.eye(2)).asformat("bsr")):
+            a.prune()
+            a.check_format()
+            self.assertEqual(a.nnz, 2)
+
+    def test_the_solvers_tell_what_they_cannot_judge(self):
+        b = [1.0] * 4
+        endless, vast = (nl.diag([1.0, 2.0, 3.0, 4.0]) + value * (nl.eye(4, k=1) + nl.eye(4, k=-1)) for value in (0.0, 1e200))
+        broken = csr_array(([1.0, math.inf, math.inf, 2.0, 3.0, 4.0], [0, 1, 0, 1, 2, 3], [0, 2, 4, 5, 6]), shape=(4, 4))
+        solvers = nl.sparse.linalg
+        self.assertEqual(solvers.minres(broken, b)[1], 20)
+        self.assertEqual(solvers.minres(endless, b)[1], 0)
+        for solve in (solvers.minres, solvers.tfqmr):
+            solve(vast, b)  # no OverflowError
+        for solve in (solvers.lsqr, solvers.lsmr):
+            self.assertEqual(solve(vast, b)[1], 7)
+            self.assertIn(solve(endless, b)[1], (1, 2))
 
 
 if __name__ == "__main__":

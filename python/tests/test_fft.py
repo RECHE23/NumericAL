@@ -128,6 +128,19 @@ class FourierTransforms(unittest.TestCase):
 
 
 
+class NoAxisToTransform(unittest.TestCase):
+    def test_the_real_transforms(self):
+        for x in (numerical.asarray(2.5), numerical.asarray(2.5, "float32"), numerical.asarray(2 + 1j)):
+            y = numerical.fft.rfftn(x)
+            self.assertEqual((y.dtype, y.shape, y.item()), (x.dtype, (), x.item()))
+            with self.assertRaisesRegex(ValueError, "at least one axis"):
+                numerical.fft.irfftn(x)
+        table = numerical.asarray([[1.0, 2.0], [3.0, 5.0]])
+        self.assertEqual(numerical.fft.rfftn(table, axes=()).tolist(), table.tolist())
+        with self.assertRaisesRegex(ValueError, "at least one axis"):
+            numerical.fft.irfftn(table, axes=())
+
+
 class ShiftsKeepTheDtype(unittest.TestCase):
     def test_integers_past_2_to_the_53_and_bools(self):
         for extent in range(1, 6):

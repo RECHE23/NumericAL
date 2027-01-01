@@ -8,17 +8,23 @@ The names of ``scipy.interpolate``, ``scipy.integrate`` and ``scipy.differentiat
 numerical.interpolate
 ---------------------
 
-``scipy.interpolate``'s piecewise polynomials and the cubic interpolants built on them, to SciPy's bits.
+``scipy.interpolate``'s piecewise polynomials and the cubic interpolants built on them, to SciPy's bits, and its splines in the
+B-spline basis.
 
 .. module:: numerical.interpolate
 
 .. autoclass:: numerical.interpolate.PPoly
-   :members: __call__, derivative, antiderivative, integrate, construct_fast
+   :members: __call__, derivative, antiderivative, integrate, construct_fast, from_spline
 .. autoclass:: numerical.interpolate.CubicHermiteSpline
 .. autoclass:: numerical.interpolate.CubicSpline
 .. autoclass:: numerical.interpolate.PchipInterpolator
 .. autofunction:: numerical.interpolate.pchip_interpolate
 .. autoclass:: numerical.interpolate.Akima1DInterpolator
+.. autoclass:: numerical.interpolate.BSpline
+   :members: __call__, derivative, antiderivative, integrate, insert_knot, design_matrix, basis_element, from_power_basis, construct_fast, tck
+.. autofunction:: numerical.interpolate.make_interp_spline
+.. autofunction:: numerical.interpolate.make_lsq_spline
+.. autofunction:: numerical.interpolate.make_smoothing_spline
 
 numerical.integrate
 -------------------
@@ -47,6 +53,7 @@ Initial value problems, as ``scipy.integrate``'s:
 .. autoclass:: numerical.integrate.DOP853
 .. autoclass:: numerical.integrate.Radau
 .. autoclass:: numerical.integrate.BDF
+.. autoclass:: numerical.integrate.LSODA
 .. autoclass:: numerical.integrate.OdeSolver
    :members: step, dense_output, fun, step_size
 .. autoclass:: numerical.integrate.DenseOutput

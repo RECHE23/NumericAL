@@ -436,6 +436,7 @@ class HugeEmptyShapes(unittest.TestCase):
         with self.assertRaises(OverflowError):  # an extent past Py_ssize_t
             numerical.zeros((sys.maxsize + 1, 0))
 
+    @unittest.skipIf(np is None, "NumPy is not installed")
     def test_empty_matrices_decompose_as_numpys(self):
         # svd of 0 × 0 read the largest of no band of rows; each factor has NumPy's shape, thin or full
         for shape in ((0, 0), (0, 3), (3, 0)):
