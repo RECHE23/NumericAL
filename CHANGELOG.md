@@ -49,6 +49,10 @@ A change that can break code is listed under **Breaking** and held for a month's
 
 ### Fixed
 
+- **A matrix product reads no column of its second operand past those it is given.** With a last group of columns narrower than a kernel's, it
+  read the elements beside them and threw them away: the answer was right, but where another thread was writing those elements, as the
+  blocks of a solve with many right-hand sides do, the two raced. Real and complex products
+  were concerned, on x86-64 and arm64. On Apple's coprocessor such a group is now copied first, unless it is half a kernel's width.
 - **`fft.rfftn` with no axis to transform**, as of an array of rank 0, gives its argument back, and `irfftn` says that it needs one, as in
   NumPy 2.6: both ended in a bare `IndexError`.
 - **`eigsh` with a `sigma` at an eigenvalue keeps the nearest to that `sigma`**: moved off the eigenvalue to see the others, it could take the

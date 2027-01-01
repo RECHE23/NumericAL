@@ -1260,42 +1260,24 @@ namespace numerical::detail {
                    std::size_t cols,
                    T*          out)
   {
-    // A sliver's row copied whole, then its padding: element by element under a test of the width, the loop took 0.48 ns
-    // an element (one M1 Pro core, 512 × 32 floats: 7.9 µs, most of a thin product on the AMX). A row of a known width
-    // is copied by a copy of that size, which the compiler makes its loads and stores: a call to the C library's
-    // memmove and memset a row, a few elements each, was 40 % of a thin product (20 × 526 by 526 × 10 doubles on the
-    // AMX, B 10 columns wide and packed: 9.9 → 7.5 µs). A partial sliver's row is read whole too, past its width into
-    // B's next row, and its padding's bytes masked to zero (an element's zero is all zero bits), where that read stays
-    // inside the block (from its first element to its last row's last); its last rows element by element.
+    // A whole sliver's row is one copy of its known size, which the compiler makes its loads and stores: a call to the C
+    // library's memmove a row, a few elements each, was a large part of a thin product. A partial sliver's row is read
+    // to its width and no further (copy_few): what lies past it in B's storage may be another task's columns, being
+    // written (a triangular solve by blocks of right-hand sides), and a read of them is a race even when masked away.
     for (std::size_t jr {0}; jr < cols; jr += Nr) {
       const std::size_t width  {std::min(Nr, cols - jr)};
       T*                sliver {out + (jr * kc)};
-      std::size_t       p      {0};
       if (width == Nr) {
-        for (; p < kc; ++p) {
+        for (std::size_t p {0}; p < kc; ++p) {
           std::memcpy(sliver + (p * Nr), b + (p * ldb) + jr, Nr * sizeof(T));
         }
         continue;
       }
-      // The block's elements from b + jr on, and a mask of all ones over the sliver's columns, zero past them.
-      const std::size_t readable             {((kc - 1) * ldb) + width};
-      static_assert(std::is_trivially_copyable_v<T>, "a row read and masked as bytes");
-      constexpr std::size_t            bytes {Nr * sizeof(T)};
-      std::array<unsigned char, bytes> keep  {};
-      std::fill_n(keep.begin(), width * sizeof(T), static_cast<unsigned char>(0xFFU));
-      // Never the last row (kc ≥ 1, each panel's depth): its read of Nr elements passes its width, the block's end.
-      for (; (p * ldb) + Nr <= readable; ++p) {
-        std::array<unsigned char, bytes> row {};
-        std::memcpy(row.data(), b + (p * ldb) + jr, bytes);
-        for (std::size_t j {0}; j < bytes; ++j) {
-          row[j] = static_cast<unsigned char>(row[j] & keep[j]);
-        }
-        std::memcpy(sliver + (p * Nr), row.data(), bytes);
-      }
-      for (; p < kc; ++p) {
-        T* const row {sliver + (p * Nr)};
-        std::copy_n(b + (p * ldb) + jr, width, row);
-        std::fill(row + width, row + Nr, T {});
+      static_assert(Nr * sizeof(T) <= 128, "a sliver's row within copy_few's reach");
+      constexpr std::array<T, Nr> zeros {};
+      for (std::size_t p {0}; p < kc; ++p) {
+        std::memcpy(sliver + (p * Nr), zeros.data(), sizeof(zeros));
+        copy_few(b + (p * ldb) + jr, width, sliver + (p * Nr));
       }
     }
   }
@@ -1860,8 +1842,9 @@ namespace numerical::detail {
       return ldb <= amx_in_place_stride;
     }
 
-    //! \brief B's last partial sliver read in place (\ref reads_partial_b_in_place): a tile stores only its columns.
-    static constexpr bool partial_b_in_place {true};
+    //! \brief The columns of a last partial sliver of B read in place: one register's, the only width whose loads end
+    //!        at the sliver's last column.
+    static constexpr std::size_t partial_b_columns {nr / 2};
 
     //! \brief A's slivers for this tile, written past the L1 (\ref amx_pack_a).
     static void pack_a(const double* a,
@@ -1918,8 +1901,9 @@ namespace numerical::detail {
       return ldb <= 2 * amx_in_place_stride;
     }
 
-    //! \brief B's last partial sliver read in place (\ref reads_partial_b_in_place): a tile stores only its columns.
-    static constexpr bool partial_b_in_place {true};
+    //! \brief The columns of a last partial sliver of B read in place: one register's, the only width whose loads end
+    //!        at the sliver's last column.
+    static constexpr std::size_t partial_b_columns {nr / 2};
 
     static void pack_a(const float* a,
                        std::size_t  lda,
@@ -2936,10 +2920,14 @@ namespace numerical::detail {
                                             Kernel::tile_a_in_place(z, x, z, z, x, z, y, z, z, z);
                                           }};
 
-  //! \brief Whether \p Kernel reads B's last partial sliver in place (\c Kernel::partial_b_in_place): a tile that stores
-  //!        only its columns inside C, its loads past them landing in accumulators it never stores (the AMX's).
+  //! \brief The width of a last partial sliver of B that \p Kernel reads in place, touching nothing past its columns
+  //!        (\c Kernel::partial_b_columns, the AMX's); zero where it reads none.
   template <typename Kernel>
-  inline constexpr bool reads_partial_b_in_place {requires { requires Kernel::partial_b_in_place; }};
+  inline constexpr std::size_t partial_b_in_place {0};
+
+  template <typename Kernel>
+  requires requires { Kernel::partial_b_columns; }
+  inline constexpr std::size_t partial_b_in_place<Kernel> {Kernel::partial_b_columns};
 
   //! \brief Whether \ref gemm_packed packs A for \p Kernel: unless given packed (\p a_packed).
   template <typename Kernel,
@@ -3147,11 +3135,9 @@ namespace numerical::detail {
     // B's whole slivers unpacked: rows close enough, or few enough rows of A whatever B's stride
     // (Kernel::b_in_place_rows), where the kernel reads B in place at all.
     const bool               in_place {B::template in_place<Kernel>(ldb) || (m <= Kernel::b_in_place_rows && B::template in_place<Kernel>(1))};
-    // B's last partial sliver in place too, where the kernel reads it so (\ref reads_partial_b_in_place): a row's load
-    // of \p nr elements runs past the sliver's last column into B's next row (its rows \p nr apart at least), inside
-    // B, but from B's last row, which alone is packed. Packing the sliver whole took most of a thin product on the AMX
-    // (one M1 Pro core, 21 × 639 by 639 × 104 floats: 12.3 µs, 5.8 for 96 columns).
-    const bool               partial_in_place {in_place && reads_partial_b_in_place<Kernel> && ldb >= nr};
+    // B's last partial sliver in place too, where its width is one the kernel's loads end with (\ref
+    // partial_b_in_place): any other is packed, since a load past its last column may meet another task's writes.
+    const bool               partial_in_place {in_place && n % nr != 0 && n % nr == partial_b_in_place<Kernel>};
     for (std::size_t jc {0}; jc < n; jc += nc_max) {
       const std::size_t nc      {std::min(nc_max, n - jc)};
       const std::size_t slivers {((nc + nr) - 1) / nr};
@@ -3182,9 +3168,6 @@ namespace numerical::detail {
                          if (whole < width && !partial_in_place) { // a partial sliver is packed even so: its outside zero
                            B::template pack<nr>(b, ldb, pc, jc + jr + whole, kc, width - whole, packed.b() + ((jr + whole) * kc));
                          }
-                         else if (whole < width && pc + kc == k) { // B's last row alone
-                           B::template pack<nr>(b, ldb, k - 1, jc + jr + whole, 1, width - whole, packed.b() + ((jr + whole) * kc));
-                         }
                        }
                        else {
                          const std::size_t ic {(piece - groups) * Kernel::block_rows};
@@ -3204,22 +3187,9 @@ namespace numerical::detail {
                        for (std::size_t ir {ic}; ir < ic_end; ir += mr) {
                          for (std::size_t s {first}; s < last; ++s) {
                            const std::size_t jr {s * nr};
-                           const bool direct {in_place && jr + nr <= nc};
+                           const bool direct {in_place && (partial_in_place || jr + nr <= nc)};
                            if (ir + mr < ic_end) { // the next row's tile of C, while this one computes
                              prefetch_next_row<Kernel>(c + ((ir + mr) * ldc) + jc + jr, ldc);
-                           }
-                           if constexpr (reads_partial_b_in_place<Kernel>) {
-                             if (partial_in_place && !direct) { // B's last row, if in this panel, after the others
-                               const std::size_t ahead {pc + kc == k ? kc - 1 : kc};
-                               T* const          tile  {c + (ir * ldc) + jc + jr};
-                               packed_tile<Kernel>(ahead, a_tiles + (ir * kc), b + (pc * ldb) + jc + jr, ldb, tile, ldc, std::min(mr, m - ir),
-                                                   nc - jr, fresh);
-                               if (ahead < kc) { // its accumulators stored and loaded again: each sum goes on from its value
-                                 Kernel::tile(1, a_tiles + (ir * kc) + (ahead * mr), packed.b() + (jr * kc), nr, tile, ldc,
-                                              std::min(mr, m - ir), nc - jr);
-                               }
-                               continue;
-                             }
                            }
                            const T* const    b_tile {direct ? b + (pc * ldb) + jc + jr : packed.b() + (jr * kc)};
                            const std::size_t b_ld {direct ? ldb : nr};

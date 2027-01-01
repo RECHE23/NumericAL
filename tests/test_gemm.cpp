@@ -437,8 +437,8 @@ TEST(packed_product_equals_the_ascending_sum_to_the_bit)
 
 namespace {
   // gemm of B whose rows lie n + 3 apart, the three elements between them NaN, against the ascending sum of B
-  // contiguous: a last partial sliver of B read in place (the AMX's tiles) loads past its last column into those
-  // NaNs and into the next row, and none of it reaches C; B's last row, packed, after the others.
+  // contiguous: a last partial sliver of B, read in place (the AMX's tiles, one register wide) or packed, brings none
+  // of them to C.
   template <typename T>
   bool partial_sliver_in_place_is_exact(std::size_t m,
                                         std::size_t n,
@@ -504,7 +504,8 @@ TEST(a_last_partial_sliver_of_b_read_in_place_gives_the_ascending_sum)
 {
   for (const auto& [m, n, k] : {std::array<std::size_t, 3> {21, 105, 639}, std::array<std::size_t, 3> {40, 70, 513},
                                 std::array<std::size_t, 3> {130, 47, 100}, std::array<std::size_t, 3> {130, 19, 600},
-                                std::array<std::size_t, 3> {5, 41, 1025}}) {
+                                std::array<std::size_t, 3> {5, 41, 1025}, std::array<std::size_t, 3> {130, 40, 600},
+                                std::array<std::size_t, 3> {130, 48, 513}}) {
     EXPECT(on_every_path([&] { return partial_sliver_in_place_is_exact<double>(m, n, k); }));
     EXPECT(on_every_path([&] { return partial_sliver_in_place_is_exact<float>(m, n, k); }));
   }
@@ -512,8 +513,8 @@ TEST(a_last_partial_sliver_of_b_read_in_place_gives_the_ascending_sum)
 
 namespace {
   // gemm of a B whose rows lie n apart, closer than a sliver's width, in a vector of exactly its k × n elements: its
-  // slivers packed, a partial one's rows read whole past their width into B's next row up to the last row's last
-  // element (past it, under AddressSanitizer, an overflow), against the ascending sum.
+  // slivers packed (a row read past the last one's last element is an overflow under AddressSanitizer), against the
+  // ascending sum.
   template <typename T>
   bool narrow_packed_b_is_exact(std::size_t m,
                                 std::size_t n,
