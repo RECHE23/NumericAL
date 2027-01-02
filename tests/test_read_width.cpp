@@ -63,6 +63,18 @@ namespace {
     }
   }
 
+  template <typename T>
+  bool is_mark(const T& x,
+               const T& mark) // the very bits; of a long double, whose bytes are not all its value's, a NaN still
+  {
+    if constexpr (std::is_same_v<T, long double> || std::is_same_v<T, std::complex<long double>>) {
+      return !is_number(x);
+    }
+    else {
+      return std::ranges::equal(std::as_bytes(std::span<const T, 1>(&x, 1)), std::as_bytes(std::span<const T, 1>(&mark, 1)));
+    }
+  }
+
   // `rows × cols` elements, each row between two stretches of others that no kernel may touch.
   template <typename T>
   class walled
@@ -109,7 +121,7 @@ namespace {
       const T    mark {beside<T>()};
       each_wall([&same, &mark](const T* from, std::size_t count) {
                   for (const T& x : std::span<const T>(from, count)) {
-                    same = same && std::ranges::equal(std::as_bytes(std::span<const T, 1>(&x, 1)), std::as_bytes(std::span<const T, 1>(&mark, 1)));
+                    same = same && is_mark(x, mark);
                   }
                 });
       for (std::size_t i {0}; i < rows_; ++i) {
@@ -153,7 +165,7 @@ namespace {
     for (const c_start start : {c_start::kept, c_start::zero}) {
       walled<T> c {m, n};
       numerical::detail::gemm(m, n, k, a.data(), a.ld(), b.data(), b.ld(), c.data(), c.ld(), start);
-      if constexpr (!std::is_integral_v<T>) { // the integers' products take their operands as they lie
+      if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float> || numerical::detail::split_complex<T>) { // the others' products take their operands as they lie
         numerical::detail::gemm_bt(m, n, k, a.data(), a.ld(), bt.data(), bt.ld(), c.data(), c.ld(), start);
         numerical::detail::gemm_at(m, n, k, at.data(), at.ld(), b.data(), b.ld(), c.data(), c.ld(), start);
         numerical::detail::gemm_atbt(m, n, k, at.data(), at.ld(), bt.data(), bt.ld(), c.data(), c.ld(), start);
@@ -288,6 +300,9 @@ TEST(products_touch_their_operands_alone)
   EXPECT(on_every_path(every_product_keeps_to<std::complex<double>>));
   EXPECT(on_every_path(every_product_keeps_to<std::complex<float>>));
   EXPECT(on_every_path(every_product_keeps_to<std::int64_t>));
+  EXPECT(on_every_path(every_product_keeps_to<std::int16_t>));
+  EXPECT(on_every_path(every_product_keeps_to<long double>));
+  EXPECT(on_every_path(every_product_keeps_to<std::complex<long double>>));
 }
 
 TEST(row_kernels_touch_their_operands_alone)

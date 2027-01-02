@@ -1273,11 +1273,15 @@ namespace numerical::detail {
         }
         continue;
       }
-      static_assert(Nr * sizeof(T) <= 128, "a sliver's row within copy_few's reach");
       constexpr std::array<T, Nr> zeros {};
       for (std::size_t p {0}; p < kc; ++p) {
         std::memcpy(sliver + (p * Nr), zeros.data(), sizeof(zeros));
-        copy_few(b + (p * ldb) + jr, width, sliver + (p * Nr));
+        if constexpr (sizeof(T) >= 4 && Nr * sizeof(T) <= 128) { // within copy_few's reach
+          copy_few(b + (p * ldb) + jr, width, sliver + (p * Nr));
+        }
+        else {
+          std::copy_n(b + (p * ldb) + jr, width, sliver + (p * Nr));
+        }
       }
     }
   }
