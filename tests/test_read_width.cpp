@@ -48,7 +48,7 @@ namespace {
       return std::numeric_limits<T>::max();
     }
     else {
-      return T(std::numeric_limits<double>::quiet_NaN());
+      return T(std::numeric_limits<decltype(std::abs(T {}))>::quiet_NaN());
     }
   }
 
@@ -300,7 +300,7 @@ TEST(products_touch_their_operands_alone)
   EXPECT(on_every_path(every_product_keeps_to<std::complex<double>>));
   EXPECT(on_every_path(every_product_keeps_to<std::complex<float>>));
   EXPECT(on_every_path(every_product_keeps_to<std::int64_t>));
-  EXPECT(on_every_path(every_product_keeps_to<std::int16_t>));
+  EXPECT(on_every_path(every_product_keeps_to<std::int32_t>));
   EXPECT(on_every_path(every_product_keeps_to<long double>));
   EXPECT(on_every_path(every_product_keeps_to<std::complex<long double>>));
 }
