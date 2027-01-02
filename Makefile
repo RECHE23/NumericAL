@@ -112,7 +112,8 @@ tsan:
 	@if $(TSAN_RUN) $(BUILD)/tsan/planted_race > $(BUILD)/tsan/planted_race.log 2>&1 || true; \
 	   ! grep -q "WARNING: ThreadSanitizer: data race" $(BUILD)/tsan/planted_race.log; then \
 	   cat $(BUILD)/tsan/planted_race.log; echo "tsan: the planted race was not reported"; exit 1; fi
-	$(CMAKE) -S . -B $(BUILD)/tsan/suite -DCMAKE_CXX_COMPILER=$(TSAN_CXX) -DNUMERICAL_TSAN=ON
+	$(CMAKE) -S . -B $(BUILD)/tsan/suite -DCMAKE_CXX_COMPILER=$(TSAN_CXX) -DNUMERICAL_TSAN=ON \
+	    -DSCIFORGE_INCLUDE_DIR=$(abspath $(SCIFORGE_INCLUDE))
 	$(CMAKE) --build $(BUILD)/tsan/suite --parallel $(JOBS)
 	$(TSAN_RUN) $(BUILD)/tsan/suite/numerical_tests_bin
 
